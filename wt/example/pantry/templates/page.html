@@ -24,11 +24,11 @@
 		</header>
 
 		<section class="toolbar" aria-label="Pantry controls">
-			<form class="filters" hx-get="/items" hx-target="#pantry" hx-swap="outerHTML"
+			<form class="filters" hx-get="/items" hx-target="#pantry" hx-swap="innerHTML"
 				hx-trigger="input changed delay:250ms, change, search" hx-indicator="#search-status">
 				<label class="field search-field">
 					<span>Search the shelves</span>
-					<input type="search" name="q" value="{{.Pantry.Q}}" placeholder="Coffee, oats, milk…" autocomplete="off">
+					<input type="search" name="q" aria-label="Search the shelves" value="{{.Pantry.Q}}" placeholder="Coffee, oats, milk…" autocomplete="off">
 				</label>
 				<label class="field">
 					<span>Show</span>
@@ -41,19 +41,19 @@
 				<span id="search-status" class="htmx-indicator search-status">searching…</span>
 			</form>
 
-			<form class="add-form" hx-post="/items" hx-target="#pantry" hx-swap="outerHTML"
+			<form class="add-form" hx-post="/items" hx-target="#pantry" hx-swap="innerHTML"
 				hx-disabled-elt="find button" hx-on::after-request="if(event.detail.successful && !event.detail.xhr.getResponseHeader('X-Pantry-Error')) this.reset()">
 				<label class="field grow">
 					<span>New item</span>
-					<input name="name" required maxlength="80" placeholder="What did you bring home?" autocomplete="off">
+					<input name="name" aria-label="New item name" required maxlength="80" placeholder="What did you bring home?" autocomplete="off">
 				</label>
 				<label class="field qty-field">
 					<span>Qty</span>
-					<input name="quantity" type="number" min="0" max="9999" value="1" inputmode="numeric">
+					<input name="quantity" aria-label="Quantity" type="number" min="0" max="9999" value="1" inputmode="numeric">
 				</label>
 				<label class="field unit-field">
 					<span>Unit</span>
-					<input name="unit" maxlength="16" value="pcs" autocomplete="off">
+					<input name="unit" aria-label="Unit" maxlength="16" value="pcs" autocomplete="off">
 				</label>
 				<label class="field">
 					<span>Shelf</span>
@@ -63,7 +63,7 @@
 				</label>
 				<label class="field threshold-field">
 					<span>Low at</span>
-					<input name="low_at" type="number" min="0" max="9999" value="1" inputmode="numeric">
+					<input name="low_at" aria-label="Low stock threshold" type="number" min="0" max="9999" value="1" inputmode="numeric">
 				</label>
 				<button class="button primary" type="submit">Add</button>
 			</form>

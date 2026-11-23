@@ -33,19 +33,19 @@
 					</p>
 				</div>
 				<div class="item-actions">
-					<form hx-post="/items/{{.ID}}/adjust" hx-target="#pantry" hx-swap="outerHTML" hx-disabled-elt="find button">
+					<form hx-post="/items/{{.ID}}/adjust" hx-target="#pantry" hx-swap="innerHTML" hx-disabled-elt="find button">
 						<input type="hidden" name="delta" value="-1">
 						<input type="hidden" name="q" value="{{$.Q}}">
 						<input type="hidden" name="filter" value="{{$.Filter}}">
 						<button class="button stepper" type="submit" aria-label="Use one {{.Name}}">−</button>
 					</form>
-					<form hx-post="/items/{{.ID}}/adjust" hx-target="#pantry" hx-swap="outerHTML" hx-disabled-elt="find button">
+					<form hx-post="/items/{{.ID}}/adjust" hx-target="#pantry" hx-swap="innerHTML" hx-disabled-elt="find button">
 						<input type="hidden" name="delta" value="1">
 						<input type="hidden" name="q" value="{{$.Q}}">
 						<input type="hidden" name="filter" value="{{$.Filter}}">
 						<button class="button stepper" type="submit" aria-label="Add one {{.Name}}">+</button>
 					</form>
-					<form hx-post="/items/{{.ID}}/delete" hx-target="#pantry" hx-swap="outerHTML" hx-disabled-elt="find button"
+					<form hx-post="/items/{{.ID}}/delete" hx-target="#pantry" hx-swap="innerHTML" hx-disabled-elt="find button"
 						hx-confirm="Remove {{.Name}} from the pantry?">
 						<input type="hidden" name="q" value="{{$.Q}}">
 						<input type="hidden" name="filter" value="{{$.Filter}}">

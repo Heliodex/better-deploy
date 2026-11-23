@@ -13,6 +13,20 @@ import (
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
 )
 
+// TestSwapsReplaceThePantryContents keeps the HTMX actions targeting the persistent container, since accepting an outerHTML swap would remove #pantry and break every later request.
+func TestSwapsReplaceThePantryContents(t *testing.T) {
+	for _, name := range []string{"templates/page.html", "templates/pantry.html"} {
+		body, err := templateFiles.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if strings.Contains(string(body), `hx-swap="outerHTML"`) {
+			t.Errorf("%s swaps outerHTML, which removes #pantry; use innerHTML", name)
+		}
+	}
+}
+
 func doForm(t *testing.T, handler http.Handler, path string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 
