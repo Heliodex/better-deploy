@@ -364,6 +364,51 @@ func TestLoopbackListen(t *testing.T) {
 	}
 }
 
+func TestTokenlessPublicListen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg config
+		want string
+	}{
+		{
+			name: "loopback listener only",
+			cfg: config{listen: "127.0.0.1:8080"},
+		},
+		{
+			name: "public main listener",
+			cfg: config{listen: "0.0.0.0:8080"},
+			want: "0.0.0.0:8080",
+		},
+		{
+			name: "public admin listener",
+			cfg: config{listen: "127.0.0.1:8080", adminListen: "tcp:0.0.0.0:8081"},
+			want: "tcp:0.0.0.0:8081",
+		},
+		{
+			name: "loopback admin listener",
+			cfg: config{listen: "127.0.0.1:8080", adminListen: "127.0.0.1:8081"},
+		},
+		{
+			name: "unix admin listener",
+			cfg: config{listen: "127.0.0.1:8080", adminListen: "unix:/run/wt/admin.sock"},
+		},
+		{
+			name: "bootstrap token",
+			cfg: config{listen: "127.0.0.1:8080", adminListen: "0.0.0.0:8081", token: "secret"},
+		},
+		{
+			name: "untrusted auth required",
+			cfg: config{listen: "127.0.0.1:8080", adminListen: "0.0.0.0:8081", tenantMode: tenantUntrusted},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tokenlessPublicListen(tc.cfg); got != tc.want {
+				t.Errorf("tokenlessPublicListen() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestMain doubles as a fake wasmtime: tests launch the test binary itself, and it serves health checks instead of running tests.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == runnerArg {

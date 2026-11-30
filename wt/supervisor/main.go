@@ -227,6 +227,27 @@ func loopbackListen(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func tokenlessPublicListen(cfg config) string {
+	if cfg.token != "" || cfg.untrusted() {
+		return ""
+	}
+
+	if !loopbackListen(cfg.listen) {
+		return cfg.listen
+	}
+
+	if cfg.adminListen == "" {
+		return ""
+	}
+
+	network, address, err := parseAdminListen(cfg.adminListen)
+	if err != nil || network == "unix" || loopbackListen(address) {
+		return ""
+	}
+
+	return cfg.adminListen
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == runnerArg {
 		runnerMain()

@@ -53,7 +53,7 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 	bindString("WT_WASMTIME", "wasmtime", "wasmtime binary", &cfg.wasmtime, "wasmtime")
 	bindString("WT_WASMTIME_COMPILER", "wasmtime-compiler", "wasmtime binary with the compile subcommand, used to rebuild stale artifacts", &cfg.wasmtimeCompiler, wasmtimeDefault)
 	bindString("WT_WASMTIME_TARGET", "wasmtime-target", "wasmtime target triple (must match the compiler)", &cfg.wasmtimeTarget, "x86_64-unknown-linux-musl")
-	bindString("WT_TOKEN", "token", "deploy bearer token (required off loopback and in untrusted mode)", &cfg.token, "")
+	bindString("WT_TOKEN", "token", "deploy bearer token (required for public TCP listeners and in untrusted mode)", &cfg.token, "")
 	bindString("WT_TLS_CERT", "tls-cert", "TLS certificate (with --tls-key)", &cfg.tlsCert, "")
 	bindString("WT_TLS_KEY", "tls-key", "TLS private key (with --tls-cert)", &cfg.tlsKey, "")
 	bindString("WT_TENANT_MODE", "tenant-mode", "tenant trust model: trusted or untrusted", &cfg.tenantMode, tenantTrusted)
@@ -161,8 +161,8 @@ func warnConfig(cfg config) {
 		return
 	}
 
-	if cfg.token == "" && !loopbackListen(cfg.listen) {
-		log.Fatalf("WT_TOKEN is required when listening on %s", cfg.listen)
+	if address := tokenlessPublicListen(cfg); address != "" {
+		log.Fatalf("WT_TOKEN is required when listening on %s", address)
 	}
 
 	if cfg.token == "" {
