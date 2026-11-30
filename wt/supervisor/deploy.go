@@ -424,6 +424,12 @@ func (s *supervisor) installBundle(w http.ResponseWriter, name string, cfg appCo
 // receiveBundle parses an uploaded bundle into a temporary directory and returns its app config.
 func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name string) (dir string, cfg appConfig, cleanup func(), ok bool) {
 	cleanup = func() {}
+	defer func() {
+		if !ok {
+			cleanup()
+		}
+	}()
+
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 
 	if err := r.ParseMultipartForm(16 << 20); err != nil {
@@ -445,43 +451,13 @@ func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name 
 
 	defer file.Close()
 
-	archive, err := os.CreateTemp(s.cfg.appsDir, ".upload-*.tar.gz")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "create temp file")
+	archiveName, archiveCleanup, received := receiveBundleArchive(w, file, s.cfg.appsDir)
+	if !received {
 		return "", appConfig{}, cleanup, false
 	}
 
-	archiveName := archive.Name()
-	cleanup = func() {
-		_ = os.Remove(archiveName)
-	}
-
-	if _, err := io.Copy(archive, io.LimitReader(file, maxUploadBytes)); err != nil {
-		_ = archive.Close()
-
-		writeError(w, http.StatusBadRequest, "read artifact: "+err.Error())
-
-		return "", appConfig{}, cleanup, false
-	}
-
-	if err := archive.Close(); err != nil {
-		writeError(w, http.StatusInternalServerError, "close temp file")
-		return "", appConfig{}, cleanup, false
-	}
-
-	dir, err = os.MkdirTemp(s.cfg.appsDir, "."+name+".upload-")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "create upload directory")
-		return "", appConfig{}, cleanup, false
-	}
-
-	cleanup = func() {
-		_ = os.Remove(archiveName)
-		_ = os.RemoveAll(dir)
-	}
-
-	if err := extractTarGz(archiveName, dir); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	dir, cleanup, ok = extractBundleArchive(w, name, archiveName, archiveCleanup, s.cfg.appsDir)
+	if !ok {
 		return "", appConfig{}, cleanup, false
 	}
 
@@ -504,6 +480,62 @@ func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name 
 	}
 
 	return dir, cfg, cleanup, true
+}
+
+func receiveBundleArchive(w http.ResponseWriter, file io.Reader, appsDir string) (archiveName string, cleanup func(), ok bool) {
+	cleanup = func() {}
+
+	archive, err := os.CreateTemp(appsDir, ".upload-*.tar.gz")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "create temp file")
+		return "", cleanup, false
+	}
+
+	archiveName = archive.Name()
+	cleanup = func() {
+		_ = os.Remove(archiveName)
+	}
+
+	defer func() {
+		if !ok {
+			cleanup()
+		}
+	}()
+
+	if _, err := io.Copy(archive, io.LimitReader(file, maxUploadBytes)); err != nil {
+		_ = archive.Close()
+		writeError(w, http.StatusBadRequest, "read artifact: "+err.Error())
+		return "", cleanup, false
+	}
+
+	if err := archive.Close(); err != nil {
+		writeError(w, http.StatusInternalServerError, "close temp file")
+		return "", cleanup, false
+	}
+
+	return archiveName, cleanup, true
+}
+
+func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archiveCleanup func(), appsDir string) (dir string, cleanup func(), ok bool) {
+	cleanup = archiveCleanup
+
+	uploadDir, err := os.MkdirTemp(appsDir, "."+name+".upload-")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "create upload directory")
+		return "", cleanup, false
+	}
+
+	cleanup = func() {
+		archiveCleanup()
+		_ = os.RemoveAll(uploadDir)
+	}
+
+	if err := extractTarGz(archiveName, uploadDir); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return "", cleanup, false
+	}
+
+	return uploadDir, cleanup, true
 }
 
 // replayDeploy reads a persisted deploy response for an idempotency key.

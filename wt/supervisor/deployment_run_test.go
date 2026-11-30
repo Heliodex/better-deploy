@@ -81,6 +81,29 @@ func TestAsyncDeploymentRejectsBadBundle(t *testing.T) {
 	}
 }
 
+func TestRejectedBundleCleansTemporaryFiles(t *testing.T) {
+	s := newLifecycleSupervisor(t)
+	s.cfg.domain = "localhost"
+	s.deployments = newDeploymentManager(filepath.Join(s.cfg.stateDir, ".deployments"))
+	archive := writeTarGz(t, map[string]string{
+		"app.json": "{invalid",
+		"main.wasm": "wasm",
+	})
+
+	if rec := postDeployment(t, s, "demo", archive); rec.Code != http.StatusBadRequest {
+		t.Fatalf("deployment with invalid config = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+
+	entries, err := os.ReadDir(s.cfg.appsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 0 {
+		t.Errorf("rejected bundle left temporary files: %v", entries)
+	}
+}
+
 func TestAsyncDeploymentResource(t *testing.T) {
 	s := newLifecycleSupervisor(t)
 	s.cfg.domain = "localhost"
