@@ -550,6 +550,7 @@ func (r *runnerServer) start(request runnerStartRequest) {
 	if err := cmd.Start(); err != nil {
 		closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader, cmd)
 		sendError("start app: " + err.Error())
+
 		return
 	}
 

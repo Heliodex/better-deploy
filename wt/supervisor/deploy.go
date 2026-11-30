@@ -424,6 +424,7 @@ func (s *supervisor) installBundle(w http.ResponseWriter, name string, cfg appCo
 // receiveBundle parses an uploaded bundle into a temporary directory and returns its app config.
 func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name string) (dir string, cfg appConfig, cleanup func(), ok bool) {
 	cleanup = func() {}
+
 	defer func() {
 		if !ok {
 			cleanup()
@@ -504,7 +505,9 @@ func receiveBundleArchive(w http.ResponseWriter, file io.Reader, appsDir string)
 
 	if _, err := io.Copy(archive, io.LimitReader(file, maxUploadBytes)); err != nil {
 		_ = archive.Close()
+
 		writeError(w, http.StatusBadRequest, "read artifact: "+err.Error())
+
 		return "", cleanup, false
 	}
 
@@ -527,6 +530,7 @@ func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archi
 
 	cleanup = func() {
 		archiveCleanup()
+
 		_ = os.RemoveAll(uploadDir)
 	}
 
