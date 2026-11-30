@@ -50,6 +50,27 @@ func TestLoginLimiterPrunesExpiredAddresses(t *testing.T) {
 	}
 }
 
+func TestLoginLimiterCapsNewAddressesWhenFull(t *testing.T) {
+	limiter := newLoginLimiter()
+	start := time.Now()
+
+	for i := range loginMaxTrackedAddresses {
+		limiter.fail(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
+	}
+
+	for i := range loginMaxFailures {
+		limiter.fail(fmt.Sprintf("192.0.2.%d", i), start)
+	}
+
+	if got := len(limiter.attempts); got != loginMaxTrackedAddresses {
+		t.Errorf("tracked = %d, want cap %d", got, loginMaxTrackedAddresses)
+	}
+
+	if allowed, wait := limiter.allow("198.51.100.1", start.Add(time.Second)); allowed || wait <= 0 {
+		t.Errorf("overflow address allowed = %t, wait = %s; want blocked", allowed, wait)
+	}
+}
+
 func TestLoginRejectsWrongToken(t *testing.T) {
 	s := testSupervisor()
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"token":"wrong"}`))

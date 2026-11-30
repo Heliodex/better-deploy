@@ -18,6 +18,7 @@ type (
 	loginLimiter struct {
 		mu sync.Mutex
 		attempts map[string]loginAttempt
+		overflow loginAttempt
 	}
 
 	loginRequest struct {
@@ -35,19 +36,49 @@ const (
 	loginMaxTrackedAddresses = 10_000
 )
 
+func nextLoginAttempt(attempt loginAttempt, now time.Time) loginAttempt {
+	if attempt.firstFailure.IsZero() || now.Sub(attempt.firstFailure) > loginWindow {
+		attempt = loginAttempt{
+			firstFailure: now,
+		}
+	}
+
+	attempt.failures++
+
+	if attempt.failures >= loginMaxFailures {
+		attempt.blockedUntil = now.Add(loginLockout)
+	}
+
+	return attempt
+}
+
 // allow reports whether another attempt is permitted and how long to wait when it is not.
 func (l *loginLimiter) allow(key string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 
 	defer l.mu.Unlock()
 
-	attempt := l.attempts[key]
+	if len(l.attempts) >= loginMaxTrackedAddresses {
+		l.pruneLocked(now)
+	}
+
+	attempt, tracked := l.attempts[key]
+	usingOverflow := !tracked && !l.overflow.firstFailure.IsZero()
+
+	if usingOverflow {
+		attempt = l.overflow
+	}
+
 	if attempt.blockedUntil.After(now) {
 		return false, attempt.blockedUntil.Sub(now)
 	}
 
 	if !attempt.firstFailure.IsZero() && now.Sub(attempt.firstFailure) > loginWindow {
-		delete(l.attempts, key)
+		if usingOverflow {
+			l.overflow = loginAttempt{}
+		} else {
+			delete(l.attempts, key)
+		}
 	}
 
 	return true, 0
@@ -62,6 +93,10 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 
 		delete(l.attempts, key)
 	}
+
+	if !l.overflow.blockedUntil.After(now) && now.Sub(l.overflow.firstFailure) > loginWindow {
+		l.overflow = loginAttempt{}
+	}
 }
 
 // fail records one failed attempt and starts a lockout at the threshold.
@@ -70,24 +105,18 @@ func (l *loginLimiter) fail(key string, now time.Time) {
 
 	defer l.mu.Unlock()
 
-	if len(l.attempts) >= loginMaxTrackedAddresses {
+	_, tracked := l.attempts[key]
+
+	if !tracked && len(l.attempts) >= loginMaxTrackedAddresses {
 		l.pruneLocked(now)
 	}
 
-	attempt := l.attempts[key]
-	if attempt.firstFailure.IsZero() || now.Sub(attempt.firstFailure) > loginWindow {
-		attempt = loginAttempt{
-			firstFailure: now,
-		}
+	if _, tracked = l.attempts[key]; !tracked && (len(l.attempts) >= loginMaxTrackedAddresses || !l.overflow.firstFailure.IsZero()) {
+		l.overflow = nextLoginAttempt(l.overflow, now)
+		return
 	}
 
-	attempt.failures++
-
-	if attempt.failures >= loginMaxFailures {
-		attempt.blockedUntil = now.Add(loginLockout)
-	}
-
-	l.attempts[key] = attempt
+	l.attempts[key] = nextLoginAttempt(l.attempts[key], now)
 }
 
 // reset clears an address's failure window after a successful login.
@@ -96,7 +125,12 @@ func (l *loginLimiter) reset(key string) {
 
 	defer l.mu.Unlock()
 
-	delete(l.attempts, key)
+	if _, tracked := l.attempts[key]; tracked {
+		delete(l.attempts, key)
+		return
+	}
+
+	l.overflow = loginAttempt{}
 }
 
 func newLoginLimiter() *loginLimiter {
