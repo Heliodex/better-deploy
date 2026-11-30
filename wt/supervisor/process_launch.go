@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -100,117 +99,6 @@ func epochMismatch(output string) (bool, bool) {
 // execPermissionDenied recognises both a direct syscall error and the runner's string-wrapped start failure.
 func execPermissionDenied(err error) bool {
 	return errors.Is(err, syscall.EACCES) || strings.Contains(err.Error(), "permission denied")
-}
-
-// appEnv builds the --env pairs and the process environment, resolving secret references first.
-// appEnv resolves secret references and adds the storage, identity and app-fetch settings.
-func (s *supervisor) appEnv(a *app, cfg appConfig, namespaced bool) (extraArgs, env []string, err error) {
-	index := map[string]int{}
-	set := func(key, value string) {
-		if i, ok := index[key]; ok {
-			env[i] = key + "=" + value
-
-			return
-		}
-
-		index[key] = len(env)
-		extraArgs = append(extraArgs, "--env", key)
-		env = append(env, key+"="+value)
-	}
-
-	if namespaced {
-		// These paths exist inside the minimal root. App config can override them through the loop below.
-		set("TMPDIR", "/tmp")
-		set("HOME", "/data")
-	}
-
-	for _, key := range sortedKeys(cfg.Env) {
-		value := cfg.Env[key]
-
-		if name, ok := strings.CutPrefix(value, secretRefPrefix); ok {
-			secret, found := s.secrets.get(a.name, name)
-			if !found {
-				return nil, nil, fmt.Errorf("env %s: secret %q is not set for app %s", key, name, a.name)
-			}
-
-			value = secret
-		}
-
-		set(key, value)
-	}
-
-	if cfg.MemoryMB > 0 {
-		if cfg.Runtime == runtimeNative {
-			set("GOMEMLIMIT", fmt.Sprintf("%dMiB", cfg.MemoryMB))
-		} else {
-			extraArgs = append(extraArgs, "-W", fmt.Sprintf("max-memory-size=%d", cfg.MemoryMB<<20))
-		}
-	}
-
-	if cfg.Runtime == runtimeNative {
-		set("WT_APP_LISTEN", serveAddr)
-
-		if cfg.CPUMillicores > 0 {
-			set("GOMAXPROCS", strconv.Itoa(max(1, (cfg.CPUMillicores-1)/millicoresPerCPU+1)))
-		}
-
-		if namespaced {
-			set("WT_DATA_DIR", "/data")
-		} else {
-			dataDir := filepath.Join(s.cfg.stateDir, a.name)
-			tmpDir := filepath.Join(dataDir, ".tmp")
-
-			if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-				return nil, nil, fmt.Errorf("native app temp dir: %w", err)
-			}
-
-			set("HOME", dataDir)
-			set("TMPDIR", tmpDir)
-			set("WT_DATA_DIR", dataDir)
-		}
-	}
-
-	if s.storage != nil {
-		token := s.storage.tokenFor(a.name)
-
-		set("WT_STORAGE_URL", s.storage.url())
-		set("WT_STORAGE_TOKEN", token)
-		set(appTokenEnv, token)
-	}
-
-	if s.blobs != nil {
-		set(appNameEnv, a.name)
-		set(blobSecretEnv, s.blobs.secretFor(a.name))
-		set(blobPrefixEnv, blobPrefix)
-	}
-
-	if cfg.Identity == identityModePlatform {
-		if secret := s.identitySecretFor(a.name); secret != "" {
-			set(identitySecretEnv, secret)
-		}
-	}
-
-	if s.fetch != nil {
-		set(appNameEnv, a.name)
-		set(appFetchURLEnv, s.fetch.url())
-
-		apps := s.allApps()
-		names := make([]string, 0, len(apps))
-
-		for _, other := range apps {
-			if other.name != a.name {
-				names = append(names, other.name)
-			}
-		}
-
-		slices.Sort(names)
-
-		for _, name := range names {
-			set(appURLEnvName(name), s.fetch.appURL(name))
-		}
-	}
-
-	return extraArgs, env, nil
 }
 
 // appArgsFor rewrites the bundle, /data and tmp paths for a namespace launch.
