@@ -99,6 +99,24 @@ func hostWorkPID(parent, namespacePID int) int {
 	return 0
 }
 
+func closeRunnerFiles(files ...*os.File) {
+	for _, file := range files {
+		if file != nil {
+			_ = file.Close()
+		}
+	}
+}
+
+func closeRunnerCommandFiles(cmd *exec.Cmd) {
+	closeRunnerFiles(cmd.ExtraFiles...)
+	cmd.ExtraFiles = nil
+}
+
+func closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader *os.File, cmd *exec.Cmd) {
+	closeRunnerFiles(outputRead, outputWrite, goWriter, pidReader)
+	closeRunnerCommandFiles(cmd)
+}
+
 // newRunnerCommand builds the wasmtime or namespace-helper command and its pipes.
 func newRunnerCommand(request runnerStartRequest, output *os.File) (*exec.Cmd, *os.File, *os.File, error) {
 	if request.Namespaced {
@@ -109,19 +127,13 @@ func newRunnerCommand(request runnerStartRequest, output *os.File) (*exec.Cmd, *
 
 		goRead, goWrite, err := os.Pipe()
 		if err != nil {
-			_ = pidRead.Close()
-			_ = pidWrite.Close()
-
+			closeRunnerFiles(pidRead, pidWrite)
 			return nil, nil, nil, fmt.Errorf("start pipe: %w", err)
 		}
 
 		executable, err := os.Executable()
 		if err != nil {
-			_ = pidRead.Close()
-			_ = pidWrite.Close()
-			_ = goRead.Close()
-			_ = goWrite.Close()
-
+			closeRunnerFiles(pidRead, pidWrite, goRead, goWrite)
 			return nil, nil, nil, fmt.Errorf("resolve supervisor executable: %w", err)
 		}
 
@@ -536,33 +548,13 @@ func (r *runnerServer) start(request runnerStartRequest) {
 	}
 
 	if err := cmd.Start(); err != nil {
-		_ = outputRead.Close()
-		_ = outputWrite.Close()
-
-		if goWriter != nil {
-			_ = goWriter.Close()
-		}
-
-		if pidReader != nil {
-			_ = pidReader.Close()
-		}
-
-		for _, file := range cmd.ExtraFiles {
-			_ = file.Close()
-		}
-
+		closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader, cmd)
 		sendError("start app: " + err.Error())
-
 		return
 	}
 
-	_ = outputWrite.Close()
-
-	for _, file := range cmd.ExtraFiles {
-		_ = file.Close()
-	}
-
-	cmd.ExtraFiles = nil
+	closeRunnerFiles(outputWrite)
+	closeRunnerCommandFiles(cmd)
 	app := r.registerProcess(request, cmd, goWriter, pidReader)
 
 	r.send(runnerEvent{

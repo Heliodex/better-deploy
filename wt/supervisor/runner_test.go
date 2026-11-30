@@ -10,6 +10,38 @@ import (
 	"time"
 )
 
+func TestCloseFailedRunnerStart(t *testing.T) {
+	outputRead, outputWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	goRead, goWriter, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pidReader, pidWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := &exec.Cmd{ExtraFiles: []*os.File{goRead, pidWrite}}
+	files := []*os.File{outputRead, outputWrite, goRead, goWriter, pidReader, pidWrite}
+
+	closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader, cmd)
+
+	if cmd.ExtraFiles != nil {
+		t.Errorf("ExtraFiles = %v, want nil after closing", cmd.ExtraFiles)
+	}
+
+	for _, file := range files {
+		if _, err := file.Stat(); err == nil {
+			t.Errorf("file %q is still open", file.Name())
+		}
+	}
+}
+
 func TestInheritedListenerKeepsAddress(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
