@@ -64,7 +64,13 @@ func (s *supervisor) serveAdminOrProxy(w http.ResponseWriter, r *http.Request) {
 	route, _, allowed := routes.match(r.Method, r.URL.Path)
 
 	if route != nil {
+		if !s.adminHostAllowed(r) {
+			http.Error(w, "admin host must be loopback when authentication is disabled", http.StatusMisdirectedRequest)
+			return
+		}
+
 		routes.ServeHTTP(w, r)
+
 		return
 	}
 

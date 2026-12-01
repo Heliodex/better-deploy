@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +29,32 @@ func safeRequestMethod(method string) bool {
 	default:
 		return false
 	}
+}
+
+func (s *supervisor) adminHostAllowed(r *http.Request) bool {
+	if s.authRequired() {
+		return true
+	}
+
+	host := s.effectiveHost(r)
+	if host == "localhost" {
+		return true
+	}
+
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *supervisor) adminHostGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.adminHostAllowed(r) {
+			http.Error(w, "admin host must be loopback when authentication is disabled", http.StatusMisdirectedRequest)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // adminCSRFGuard blocks unsafe browser requests from other origins, including sibling app hosts that are same-site.

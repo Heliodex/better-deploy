@@ -375,6 +375,11 @@ func TestTokenlessPublicListen(t *testing.T) {
 			cfg: config{listen: "127.0.0.1:8080"},
 		},
 		{
+			name: "trusted proxy requires token",
+			cfg: config{listen: "127.0.0.1:8080", trustedProxies: mustTrustedProxies(t, "127.0.0.1")},
+			want: "127.0.0.1:8080 behind trusted proxies",
+		},
+		{
 			name: "public main listener",
 			cfg: config{listen: "0.0.0.0:8080"},
 			want: "0.0.0.0:8080",

@@ -54,6 +54,36 @@ func TestAdminCSRFGuardRequiresOriginForCookieMutation(t *testing.T) {
 	}
 }
 
+func TestTokenlessAdminRejectsRebindingHost(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.token = ""
+	req := httptest.NewRequest(http.MethodPost, "http://attacker.example.com/logout", nil)
+	req.Header.Set("Origin", "http://attacker.example.com")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusMisdirectedRequest {
+		t.Errorf("tokenless request for attacker host = %d, want 421", res.Code)
+	}
+}
+
+func TestTokenlessAdminAllowsLoopbackHost(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.token = ""
+	req := httptest.NewRequest(http.MethodPost, "http://localhost/logout", nil)
+	req.Header.Set("Origin", "http://localhost")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Errorf("tokenless localhost request = %d, want 204", res.Code)
+	}
+}
+
 func TestAdminCSRFGuardRejectsSameSiteFetch(t *testing.T) {
 	s := testSupervisor()
 	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)

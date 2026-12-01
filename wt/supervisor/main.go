@@ -236,6 +236,10 @@ func tokenlessPublicListen(cfg config) string {
 		return cfg.listen
 	}
 
+	if len(cfg.trustedProxies) > 0 {
+		return cfg.listen + " behind trusted proxies"
+	}
+
 	if cfg.adminListen == "" {
 		return ""
 	}
