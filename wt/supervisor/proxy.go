@@ -96,12 +96,12 @@ func (w *statusWriter) WriteHeader(status int) {
 
 // adminHandler serves admin/API routes on the separate admin listener.
 func (s *supervisor) adminHandler() http.Handler {
-	return s.adminRoutes()
+	return s.adminCSRFGuard(s.adminRoutes())
 }
 
 // adminMux holds the supervisor's own routes and never proxies app hosts.
 func (s *supervisor) adminMux() http.Handler {
-	return s.adminRoutes()
+	return s.adminCSRFGuard(s.adminRoutes())
 }
 
 // appForHost finds an exact host first, then a single-label wildcard such as *.apps.example.com.
@@ -413,7 +413,7 @@ func (s *supervisor) handleProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *supervisor) handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return s.adminCSRFGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := s.effectiveHost(r)
 		if !s.reservedHost(host) && s.isAppHost(host) {
 			s.handleProxy(w, r)
@@ -421,7 +421,7 @@ func (s *supervisor) handler() http.Handler {
 		}
 
 		s.serveAdminOrProxy(w, r)
-	})
+	}))
 }
 
 // publicHandler serves app hosts and the health check only. Admin routes live on the separate listener.

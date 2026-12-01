@@ -1,0 +1,69 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestAdminCSRFGuardRejectsSiblingOrigin(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+	req.Header.Set("Origin", "http://app.example.com")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("sibling-origin POST = %d, want 403", res.Code)
+	}
+
+	if cookies := res.Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("blocked request changed cookies: %+v", cookies)
+	}
+}
+
+func TestAdminCSRFGuardAllowsSameOriginRequest(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+	req.Header.Set("Origin", "http://supervisor.example.com")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("same-origin POST = %d: %s", res.Code, res.Body.String())
+	}
+}
+
+func TestAdminCSRFGuardRequiresOriginForCookieMutation(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Errorf("cookie POST without origin = %d, want 403", res.Code)
+	}
+}
+
+func TestAdminCSRFGuardRejectsSameSiteFetch(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Errorf("same-site POST = %d, want 403", res.Code)
+	}
+}
