@@ -162,7 +162,7 @@ func dirSize(dir string) (int64, error) {
 }
 
 func newStorageServerOn(dir string, listener net.Listener) (*storageServer, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := ensurePrivateStorageDir(dir); err != nil {
 		return nil, fmt.Errorf("storage dir: %w", err)
 	}
 

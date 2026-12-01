@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,6 +59,47 @@ func storageConnPragma(t *testing.T, conn *sql.Conn, query string) (value int64)
 	}
 
 	return
+}
+
+func TestStorageDatabaseFilesArePrivate(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	storage, err := newStorageServer(root, "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer storage.close()
+
+	db, err := storage.dbFor("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Ping(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		path string
+		want os.FileMode
+	}{
+		{root, 0o700},
+		{filepath.Join(root, "demo"), 0o700},
+		{storage.databasePath("demo"), 0o600},
+	} {
+		info, err := os.Stat(tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := info.Mode().Perm(); got != tc.want {
+			t.Errorf("permissions for %s = %o, want %o", tc.path, got, tc.want)
+		}
+	}
 }
 
 func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {

@@ -100,6 +100,36 @@ func runSQLiteBackup(conn *sql.Conn, start func(sqliteBackup) (*sqlite.Backup, e
 	})
 }
 
+func ensurePrivateStorageDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	return os.Chmod(dir, 0o700)
+}
+
+func secureStorageDatabase(path string, create bool) error {
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("storage database %s is not a regular file", path)
+		}
+
+		return os.Chmod(path, 0o600)
+	}
+
+	if !os.IsNotExist(err) || !create {
+		return err
+	}
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+
+	return file.Close()
+}
+
 // databasePath is the app's live SQLite file, outside the app's /data preopen.
 func (s *storageServer) databasePath(app string) string {
 	return filepath.Join(s.dir, app, "storage.db")
@@ -116,11 +146,16 @@ func (s *storageServer) dbFor(app string) (*sql.DB, error) {
 
 	dir := filepath.Join(s.dir, app)
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := ensurePrivateStorageDir(dir); err != nil {
 		return nil, fmt.Errorf("app storage dir: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", storageDSN(filepath.Join(dir, "storage.db"), false, s.quotas[app], s.tempDir))
+	path := filepath.Join(dir, "storage.db")
+	if err := secureStorageDatabase(path, true); err != nil {
+		return nil, fmt.Errorf("secure storage database: %w", err)
+	}
+
+	db, err := sql.Open("sqlite", storageDSN(path, false, s.quotas[app], s.tempDir))
 	if err != nil {
 		return nil, fmt.Errorf("open storage: %w", err)
 	}
@@ -154,11 +189,16 @@ func (s *storageServer) readDBFor(app string) (*sql.DB, error) {
 
 	dir := filepath.Join(s.dir, app)
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := ensurePrivateStorageDir(dir); err != nil {
 		return nil, fmt.Errorf("app storage dir: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", storageDSN(filepath.Join(dir, "storage.db"), true, s.quotas[app], s.tempDir))
+	path := filepath.Join(dir, "storage.db")
+	if err := secureStorageDatabase(path, true); err != nil {
+		return nil, fmt.Errorf("secure storage database: %w", err)
+	}
+
+	db, err := sql.Open("sqlite", storageDSN(path, true, s.quotas[app], s.tempDir))
 	if err != nil {
 		return nil, fmt.Errorf("open read storage: %w", err)
 	}
