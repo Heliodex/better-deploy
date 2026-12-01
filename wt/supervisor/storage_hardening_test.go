@@ -61,6 +61,20 @@ func storageConnPragma(t *testing.T, conn *sql.Conn, query string) (value int64)
 	return
 }
 
+func TestValidateStorageListen(t *testing.T) {
+	for _, value := range []string{"127.0.0.1:0", "localhost:9000", "[::1]:9000"} {
+		if err := validateStorageListen(value); err != nil {
+			t.Errorf("validateStorageListen(%q): %v", value, err)
+		}
+	}
+
+	for _, value := range []string{"", ":9000", "0.0.0.0:9000", "192.0.2.1:9000", "example.com:9000"} {
+		if err := validateStorageListen(value); err == nil {
+			t.Errorf("validateStorageListen(%q) accepted a non-loopback listener", value)
+		}
+	}
+}
+
 func TestStorageDatabaseFilesArePrivate(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o755); err != nil {

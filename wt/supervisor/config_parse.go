@@ -206,6 +206,10 @@ func applyConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB int64) {
 		log.Printf("warning: app namespaces in trusted mode need a non-root supervisor; launches will fail")
 	}
 
+	if err := validateStorageListen(cfg.storageListen); err != nil {
+		log.Fatalf("%v", err)
+	}
+
 	if err := validateAppFetchListen(cfg.appFetchListen); err != nil {
 		log.Fatalf("%v", err)
 	}

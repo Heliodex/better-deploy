@@ -482,6 +482,15 @@ func (s *supervisor) stopAll() {
 	wg.Wait()
 }
 
+// validateStorageListen keeps the per-app database service off public interfaces.
+func validateStorageListen(value string) error {
+	if !loopbackListen(value) {
+		return fmt.Errorf("storage listen %q must be loopback", value)
+	}
+
+	return nil
+}
+
 // validateAppFetchListen keeps the internal app-to-app endpoint on loopback, where apps reach it through their egress allow rules.
 func validateAppFetchListen(value string) error {
 	host, _, err := net.SplitHostPort(value)
