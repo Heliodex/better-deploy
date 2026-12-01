@@ -76,8 +76,14 @@ func (s *supervisor) adminCSRFGuard(next http.Handler) http.Handler {
 			return
 		}
 
-		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-			http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+			if site != "same-origin" {
+				http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+
 			return
 		}
 

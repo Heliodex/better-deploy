@@ -40,6 +40,21 @@ func TestAdminCSRFGuardAllowsSameOriginRequest(t *testing.T) {
 	}
 }
 
+func TestAdminCSRFGuardAllowsSameOriginFetch(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Errorf("same-origin fetch = %d, want 204", res.Code)
+	}
+}
+
 func TestAdminCSRFGuardRequiresOriginForCookieMutation(t *testing.T) {
 	s := testSupervisor()
 	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
