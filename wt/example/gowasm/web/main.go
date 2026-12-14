@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,9 +29,14 @@ func fetchGreeting(name string) (shared.Greeting, error) {
 	origin := js.Global().Get("location").Get("origin").String()
 	endpoint := origin + shared.GreetPath + "?" + url.Values{"name": {name}}.Encode()
 
-	resp, err := http.Get(endpoint)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
 	if err != nil {
-		return greeting, err
+		return greeting, fmt.Errorf("build request: %w", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return greeting, fmt.Errorf("send request: %w", err)
 	}
 
 	defer resp.Body.Close()
@@ -42,8 +48,11 @@ func fetchGreeting(name string) (shared.Greeting, error) {
 	}
 
 	err = json.NewDecoder(resp.Body).Decode(&greeting)
+	if err != nil {
+		return greeting, fmt.Errorf("decode greeting: %w", err)
+	}
 
-	return greeting, err
+	return greeting, nil
 }
 
 // ask sends the name to the server and shows the decoded greeting.

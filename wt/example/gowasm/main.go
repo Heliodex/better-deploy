@@ -35,8 +35,15 @@ func serveGreeting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, err := json.Marshal(greet(name))
+	if err != nil {
+		app.WriteError(w, http.StatusInternalServerError, "encode greeting")
+
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(greet(name))
+	_, _ = w.Write(body)
 }
 
 // route answers the health probe and the greeting API, and returns 404 for everything else.
