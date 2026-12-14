@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gowasm</title>
+<style>
+body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+input { font: inherit; box-sizing: border-box; width: 100%; padding: 0.4rem 0.6rem; }
+button { font: inherit; margin-top: 0.5rem; padding: 0.4rem 1rem; }
+.muted { color: #666; font-size: 0.9rem; }
+#reply { margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Go on both sides</h1>
+<p>This page is a Go program compiled to WebAssembly. The API it calls is a Go wasm component served by wt.</p>
+<label for="name">Your name</label>
+<input id="name" autocomplete="off">
+<p id="count" class="muted">Loading the Go runtime...</p>
+<button id="ask" type="button" disabled>Ask the server</button>
+<p id="reply"></p>
+<script src="wasm_exec.js"></script>
+<script>
+const go = new Go();
+fetch("app.wasm")
+	.then((response) => response.arrayBuffer())
+	.then((bytes) => WebAssembly.instantiate(bytes, go.importObject))
+	.then((result) => go.run(result.instance));
+</script>
+</body>
+</html>
