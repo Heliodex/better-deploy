@@ -28,7 +28,7 @@ The first request for a precompiled Go component is tens of milliseconds on a la
   - `packages/generate.sh` – regenerates `packages/binding`.
 - `example/` – example apps only.
   - `example/hello` – returns the method and path.
-  - `example/gowasm` – Go on both sides: a Go wasm component serves a JSON greeting API, and the static page is a Go program compiled with `GOOS=js GOARCH=wasm` that calls it. Both use the types in `gowasm/shared`. Run it with `wt dev --dir wt/example/gowasm`.
+  - `example/gowasm` – Go on both sides: a Go wasm component serves typed remote functions, and the static page is a Go program compiled with `GOOS=js GOARCH=wasm` that calls them through `Invoke`. Both sides share each `RemoteFunc` value and the request and response types in `gowasm/shared`, and run the same `Validate` checks. Run it with `wt dev --dir wt/example/gowasm`.
   - `example/notes` – JSON notes persisted in a real `notes` table through the supervisor's SQLite service.
   - `example/pantry` – server-rendered pantry inventory built with Go and HTMX: live search, low-stock filtering, inline quantity steppers and deletes, all as HTML fragments from SQLite. The HTMX runtime is vendored under `static/`, so the app has no JavaScript build step.
   - `example/shelf` – link shelf with tags, search, pagination and click analytics.

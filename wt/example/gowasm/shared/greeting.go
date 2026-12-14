@@ -13,7 +13,7 @@ type (
 		Name string `json:"name"`
 	}
 
-	// Greeting is the JSON body returned by GET /api/greet.
+	// Greeting is the JSON response from POST /api/Greet.
 	Greeting struct {
 		Message string `json:"message"`
 		Name string `json:"name"`
@@ -21,13 +21,8 @@ type (
 	}
 )
 
-const (
-	// GreetPath is the API route the frontend calls.
-	GreetPath = "/api/greet"
-
-	// MaxNameLength is the longest name, in characters, the API accepts.
-	MaxNameLength = 40
-)
+// MaxNameLength is the longest name, in characters, the API accepts.
+const MaxNameLength = 40
 
 // GreetFunc is the typed Greet API. The server sets its Callback, and the browser calls it through Invoke.
 var GreetFunc = RemoteFunc[GreetRequest, Greeting]{Name: "Greet"}

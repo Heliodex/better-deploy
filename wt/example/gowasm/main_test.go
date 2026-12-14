@@ -13,16 +13,16 @@ import (
 func TestGreetDefaultsBlankName(t *testing.T) {
 	t.Parallel()
 
-	got := greet("   ")
+	got := greet(shared.GreetRequest{Name: "   "})
 	if got.Name != "stranger" {
 		t.Fatalf("name = %q, want stranger", got.Name)
 	}
 }
 
-func TestGreetingRoute(t *testing.T) {
+func TestGreetRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	req := httptest.NewRequest(http.MethodGet, shared.GreetPath+"?name=Ada", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/"+shared.GreetFunc.Name, strings.NewReader(`{"name":"Ada"}`))
 	rec := httptest.NewRecorder()
 	route(rec, req)
 
@@ -40,16 +40,39 @@ func TestGreetingRoute(t *testing.T) {
 	}
 }
 
-func TestGreetingRejectsLongName(t *testing.T) {
+func TestGreetRejectsLongName(t *testing.T) {
 	t.Parallel()
 
 	long := strings.Repeat("x", shared.MaxNameLength+1)
-	req := httptest.NewRequest(http.MethodGet, shared.GreetPath+"?name="+long, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/"+shared.GreetFunc.Name, strings.NewReader(`{"name":"`+long+`"}`))
 	rec := httptest.NewRecorder()
 	route(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestGreetRejectsBadJSON(t *testing.T) {
+	t.Parallel()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/"+shared.GreetFunc.Name, strings.NewReader(`{"name":`))
+	rec := httptest.NewRecorder()
+	route(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+func TestGreetRejectsGet(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	route(rec, httptest.NewRequest(http.MethodGet, "/api/"+shared.GreetFunc.Name, nil))
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
 	}
 }
 
