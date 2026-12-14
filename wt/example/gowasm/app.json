@@ -1,0 +1,8 @@
+{
+	"build_component": "../../packages/generate.sh && go tool componentize-go -d ../../packages/wit -w wt:app/app build",
+	"health": "/healthz",
+	"host": "gowasm.localhost",
+	"memory_mb": 128,
+	"name": "gowasm",
+	"request_timeout": "5s"
+}
