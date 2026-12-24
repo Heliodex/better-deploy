@@ -419,3 +419,18 @@ func TestHandoverAfterDeployUsesInstalledDir(t *testing.T) {
 		t.Error("the adopted app has no digest")
 	}
 }
+
+// TestHandoverKeepsLiveConfig covers a static-only deploy, which changes the config without starting a new process.
+func TestHandoverKeepsLiveConfig(t *testing.T) {
+	s, socket := newRunnerDeploySupervisor(t)
+
+	deployDemo(t, s, `{"name":"demo","host":"demo.localhost","health":"/"}`)
+
+	if mode := deployDemo(t, s, `{"name":"demo","host":"demo.localhost","hosts":["alias.localhost"],"health":"/"}`); mode != "static" {
+		t.Fatalf("second deploy mode = %q, want static", mode)
+	}
+
+	if a := handOver(t, s, socket); len(a.cfg.Hosts) != 1 {
+		t.Errorf("hosts after handover = %v, want the alias", a.cfg.Hosts)
+	}
+}

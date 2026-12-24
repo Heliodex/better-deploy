@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -479,28 +478,9 @@ func (s *supervisor) spawn(name, dir string, cfg appConfig) (*app, error) {
 	return s.createApp(name, dir, cfg, false)
 }
 
-// storedAppConfig prefers the config a running app was started with, when it still normalises for this supervisor.
-func (s *supervisor) storedAppConfig(info runnerAppInfo, name string, cfg appConfig) appConfig {
-	if len(info.Config) == 0 {
-		return cfg
-	}
-
-	var stored appConfig
-
-	if err := json.Unmarshal(info.Config, &stored); err != nil {
-		return cfg
-	}
-
-	normalised, err := normaliseAppConfig(stored, name, s.cfg.domain, s.cfg.tenantMode)
-	if err != nil {
-		return cfg
-	}
-
-	return normalised
-}
-
 // loadAppEntry adopts the running app with this name, or creates it from its directory. Invalid apps are logged and skipped.
 // The runner's own Dir is not used, because a deploy starts the process from its upload directory and renames that afterwards.
+// Its config is not used either: config changes and static deploys update app.json without restarting the process.
 // An adopted app is removed from snapshot, so whatever remains in snapshot afterwards has no app directory.
 func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo) {
 	dir := filepath.Join(s.cfg.appsDir, name)
@@ -510,10 +490,6 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 	if err != nil {
 		log.Printf("app %s: %v (skipped)", name, err)
 		return
-	}
-
-	if running {
-		cfg = s.storedAppConfig(info, name, cfg)
 	}
 
 	if err := s.hostConflictError(cfg, name); err != nil {
