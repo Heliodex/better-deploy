@@ -144,3 +144,24 @@ func TestTestServerQueryRejectsWrites(t *testing.T) {
 		t.Errorf("write after a rejected query: %v", err)
 	}
 }
+
+func TestTestServerKeepsLargeIntegers(t *testing.T) {
+	server, err := NewTestServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer server.Close()
+
+	const want int64 = 1<<53 + 1
+
+	var got int64
+
+	if err := server.NewClient(server.Client()).QueryRow(t.Context(), `select ?`, want).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got != want {
+		t.Errorf("integer = %d, want %d", got, want)
+	}
+}

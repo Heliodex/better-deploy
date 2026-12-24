@@ -8,11 +8,11 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -58,7 +58,7 @@ type (
 
 	testRequest struct {
 		SQL string `json:"sql"`
-		Params []any `json:"params,omitempty"`
+		Params []jsontext.Value `json:"params,omitempty"`
 		MaxRows int `json:"max_rows,omitempty"`
 	}
 
@@ -76,7 +76,7 @@ type (
 
 	testStatement struct {
 		SQL string `json:"sql"`
-		Params []any `json:"params,omitempty"`
+		Params []jsontext.Value `json:"params,omitempty"`
 		Query bool `json:"query,omitempty"`
 	}
 
@@ -128,39 +128,30 @@ func testMigrationChecksum(request testMigration) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// testParams normalises JSON numbers and blob envelopes for database/sql.
-func testParams(values []any) []any {
+// testParams decodes JSON parameters for database/sql, keeping integers exact.
+func testParams(values []jsontext.Value) ([]any, error) {
 	out := make([]any, len(values))
 
 	for i, value := range values {
-		switch value := value.(type) {
-		case float64:
-			if value == math.Trunc(value) {
-				out[i] = int64(value)
-				continue
-			}
-
-			out[i] = value
-		case map[string]any:
-			if encoded, ok := value["$b64"].(string); ok {
-				if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
-					out[i] = decoded
-					continue
-				}
-			}
-
-			out[i] = value
-		default:
-			out[i] = value
+		decoded, err := decodeValue(value)
+		if err != nil {
+			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
 		}
+
+		out[i] = decoded
 	}
 
-	return out
+	return out, nil
 }
 
 // testExec runs one write and reports its counts.
 func testExec(ctx context.Context, q testExecer, statement testStatement) (testResponse, error) {
-	result, err := q.ExecContext(ctx, statement.SQL, testParams(statement.Params)...)
+	params, err := testParams(statement.Params)
+	if err != nil {
+		return testResponse{}, err
+	}
+
+	result, err := q.ExecContext(ctx, statement.SQL, params...)
 	if err != nil {
 		return testResponse{}, err
 	}
@@ -213,7 +204,12 @@ func testQuery(ctx context.Context, q testQueryer, request testRequest) (testRes
 		maxRows = 1000
 	}
 
-	rows, err := q.QueryContext(ctx, request.SQL, testParams(request.Params)...)
+	params, err := testParams(request.Params)
+	if err != nil {
+		return testResponse{}, err
+	}
+
+	rows, err := q.QueryContext(ctx, request.SQL, params...)
 	if err != nil {
 		return testResponse{}, err
 	}
