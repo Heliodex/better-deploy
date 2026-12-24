@@ -217,7 +217,7 @@ This is deliberately a single-operator model: there are no owners, namespaces or
 
 ## End-user identity
 
-Platform users are separate from operator tokens. An app opts in with `"identity": "platform"` in `app.json`; it then gets a login, logout, `GET /v1/me` and password-change surface on its own host, while other apps stay anonymous. The supervisor keeps users and sessions under `WT_STATE_DIR/.identity` (`0700`, `0600`) and stores only PBKDF2-SHA256 password hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` `wt_user` cookie with a 30-day lifetime, and a user keeps at most 100 of them, with the oldest dropped first; logout and password change require the `X-CSRF-Token` returned by login or `me`.
+Platform users are separate from operator tokens. An app opts in with `"identity": "platform"` in `app.json`; it then gets a login, logout, `GET /_wt/identity/me` and password-change surface on its own host, while other apps stay anonymous. The supervisor keeps users and sessions under `WT_STATE_DIR/.identity` (`0700`, `0600`) and stores only PBKDF2-SHA256 password hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` `wt_user` cookie with a 30-day lifetime, and a user keeps at most 100 of them, with the oldest dropped first; logout and password change require the `X-CSRF-Token` returned by login or `me`.
 
 ```text
 POST /identity/users                     admin: {"email","name","password","groups"}
@@ -233,7 +233,7 @@ GET  /_wt/identity/me                    app host: {"user":{...},"csrfToken":"..
 POST /_wt/identity/password              app host: {"currentPassword","newPassword"}
 ```
 
-`POST /v1/login`, `POST /v1/logout` and `GET /v1/me` are aliases on a platform app host, so a SvelteKit page can use the short paths. Those three paths are reserved while identity is enabled. There is no email delivery, so password reset is an admin action rather than a self-service link; add a mail provider before exposing one.
+There is no email delivery, so password reset is an admin action rather than a self-service link; add a mail provider before exposing one.
 
 On every proxied request to a platform app, the supervisor strips any client-supplied `X-WT-User-*` headers and the `wt_user` cookie, then injects `X-WT-User-Id`, `X-WT-User-Email`, `X-WT-User-Name`, `X-WT-User-Groups` and a `X-WT-User-Signature` HMAC. The app verifies them with `app.UserFromRequest(r)` using `WT_IDENTITY_SECRET`; the key is derived per app, so one app cannot forge another app's user headers. Apps that do not opt in receive neither the user headers nor the session cookie.
 
@@ -246,7 +246,7 @@ if !ok {
 // user.ID, user.Email, user.Name and user.Groups are verified.
 ```
 
-The browser signs in with `POST /v1/login`, reads `GET /v1/me` for the current user and CSRF token, and sends `X-CSRF-Token` on logout and password change. Static SvelteKit pages should fetch `GET /v1/me` after hydration and keep the user in client state; there is no server-side load. `example/blobbox` is a runnable reference: it sets `"identity": "platform"`, shows a login form and uses `app.UserFromRequest` to require a user for uploads and deletes.
+The browser signs in with `POST /_wt/identity/login`, reads `GET /_wt/identity/me` for the current user and CSRF token, and sends `X-CSRF-Token` on logout and password change. Static SvelteKit pages should fetch `GET /_wt/identity/me` after hydration and keep the user in client state; there is no server-side load. `example/blobbox` is a runnable reference: it sets `"identity": "platform"`, shows a login form and uses `app.UserFromRequest` to require a user for uploads and deletes.
 
 ## OAuth sign-in
 
