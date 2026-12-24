@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -161,22 +160,9 @@ func checkAPI(status int, body []byte) error {
 	return fmt.Errorf("status %d: %s", status, text)
 }
 
-func printRawOrJSON(cfg clientOptions, body []byte) {
-	if cfg.jsonOut {
-		fmt.Println(strings.TrimSpace(string(body)))
-		return
-	}
-
-	var value any
-
-	if err := json.Unmarshal(body, &value); err != nil {
-		fmt.Println(strings.TrimSpace(string(body)))
-		return
-	}
-
-	out, _ := json.Marshal(value)
-
-	fmt.Println(string(out))
+// printBody prints a response body as the supervisor sent it.
+func printBody(body []byte) {
+	fmt.Println(strings.TrimSpace(string(body)))
 }
 
 func supervisorURL(host, path string) string {

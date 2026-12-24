@@ -111,7 +111,7 @@ func backupImport(cfg clientOptions, name, archive string) error {
 		return err
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }
@@ -153,7 +153,7 @@ func runBackupCreate(cfg clientOptions, name string) error {
 		return err
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }
@@ -177,7 +177,7 @@ func runBackupList(cfg clientOptions, name string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -215,7 +215,7 @@ func runBackupRestore(cfg clientOptions, name, snapshot string) error {
 		return err
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }

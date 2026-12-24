@@ -53,8 +53,8 @@ func localHost(value string) bool {
 	return host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1" || host == "::1"
 }
 
-// printRawOrJSONJSON marshals a typed report for --json without re-encoding an API body.
-func printRawOrJSONJSON(value any) {
+// printReport marshals a typed report for --json without re-encoding an API body.
+func printReport(value any) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		fmt.Println(err)
@@ -229,7 +229,7 @@ func routeCheck(cfg clientOptions, args []string) error {
 	report.App = info.Name
 
 	if cfg.jsonOut {
-		printRawOrJSONJSON(report)
+		printReport(report)
 	} else {
 		printRouteReport(report)
 	}
@@ -296,7 +296,7 @@ func runDoctor(args []string) error {
 	report.Ready = info.Ready
 
 	if cfg.jsonOut {
-		printRawOrJSONJSON(report)
+		printReport(report)
 	} else {
 		printRouteReport(report)
 	}

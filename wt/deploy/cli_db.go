@@ -88,14 +88,14 @@ func runDBExec(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
 	var result storageQueryResponse
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -155,14 +155,14 @@ func runDBQuery(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
 	var result storageQueryResponse
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 

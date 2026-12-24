@@ -68,7 +68,7 @@ func runRuntime(args []string) error {
 			report["releaseMatch"] = runtimeRelease(local) == runtimeRelease(caps.Wasmtime)
 		}
 
-		printRawOrJSONJSON(report)
+		printReport(report)
 
 		if localErr != nil {
 			return localErr

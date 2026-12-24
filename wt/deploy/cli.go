@@ -60,7 +60,7 @@ func runApps(args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -141,7 +141,7 @@ func runRollback(args []string) error {
 		return err
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }

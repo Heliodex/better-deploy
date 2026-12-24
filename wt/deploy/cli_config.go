@@ -89,7 +89,7 @@ func patchConfig(cfg clientOptions, name, data, ifMatch string) error {
 		return err
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }
@@ -125,7 +125,7 @@ func runConfigShow(cfg clientOptions, name string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -133,7 +133,7 @@ func runConfigShow(cfg clientOptions, name string) error {
 		fmt.Fprintln(os.Stderr, "ETag:", etag)
 	}
 
-	printRawOrJSON(cfg, body)
+	printBody(body)
 
 	return nil
 }

@@ -191,7 +191,7 @@ func printLogs(cfg clientOptions, path string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 

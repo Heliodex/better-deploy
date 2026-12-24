@@ -433,7 +433,7 @@ func runInspect(args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSONJSON(report)
+		printReport(report)
 		return nil
 	}
 

@@ -110,7 +110,7 @@ func runBlobsGC(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -157,7 +157,7 @@ func runBlobsList(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 

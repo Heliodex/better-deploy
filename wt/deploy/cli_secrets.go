@@ -75,7 +75,7 @@ func runSecretsList(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -141,7 +141,7 @@ func runSecretsDelete(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -212,7 +212,7 @@ func runSecretsSet(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 

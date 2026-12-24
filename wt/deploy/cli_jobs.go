@@ -157,7 +157,7 @@ func jobsAction(cfg clientOptions, name, action string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -243,7 +243,7 @@ func jobsEnqueue(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, response)
+		printBody(response)
 		return nil
 	}
 
@@ -335,7 +335,7 @@ func jobsShow(cfg clientOptions, name string, args []string) error {
 	}
 
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
@@ -353,7 +353,7 @@ func jobsShow(cfg clientOptions, name string, args []string) error {
 // printJobs prints the newest jobs first, or the raw response with --json.
 func printJobs(cfg clientOptions, body []byte) error {
 	if cfg.jsonOut {
-		printRawOrJSON(cfg, body)
+		printBody(body)
 		return nil
 	}
 
