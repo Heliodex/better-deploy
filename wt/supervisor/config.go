@@ -189,7 +189,7 @@ func configResponse(cfg appConfig) appConfigResponse {
 
 // configRestartRequired reports whether the changes only take effect after the process restarts.
 func configRestartRequired(cfg, next appConfig) bool {
-	return !maps.Equal(cfg.Env, next.Env) || cfg.MemoryMB != next.MemoryMB || cfg.DiskMB != next.DiskMB || cfg.CPUMillicores != next.CPUMillicores || cfg.PidsMax != next.PidsMax || cfg.IOWeight != next.IOWeight || cfg.MaxConcurrent != next.MaxConcurrent || cfg.RequestTimeout != next.RequestTimeout || cfg.Network != next.Network || !slices.Equal(cfg.Egress, next.Egress)
+	return !maps.Equal(cfg.Env, next.Env) || cfg.MemoryMB != next.MemoryMB || cfg.DiskMB != next.DiskMB || cfg.CPUMillicores != next.CPUMillicores || cfg.PidsMax != next.PidsMax || cfg.IOWeight != next.IOWeight || cfg.MaxConcurrent != next.MaxConcurrent || cfg.RequestTimeout != next.RequestTimeout || cfg.Network != next.Network || cfg.Identity != next.Identity || !slices.Equal(cfg.Egress, next.Egress)
 }
 
 // etagMatches compares an If-Match style header against one ETag, accepting weak quotes and "*".
