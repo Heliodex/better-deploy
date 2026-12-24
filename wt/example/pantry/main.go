@@ -186,9 +186,9 @@ func (a *pantryApp) loadView(ctx context.Context, q, filter string) (pantryView,
 		Filter: strings.ToLower(strings.TrimSpace(filter)),
 		Categories: categoryOptions,
 	}
-	if len(view.Q) > 60 {
-		view.Q = view.Q[:60]
-	}
+
+	// Cutting by bytes can split a character, and storage rejects invalid UTF-8.
+	view.Q = strings.ToValidUTF8(view.Q[:min(len(view.Q), 60)], "")
 
 	if view.Filter != "low" {
 		view.Filter = "all"
