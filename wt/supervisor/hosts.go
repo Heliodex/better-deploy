@@ -109,6 +109,13 @@ func (s *supervisor) reservedHost(host string) bool {
 		return true
 	}
 
+	// Behind a proxy the listeners do not reveal the public name, so the operator names it.
+	for name := range strings.SplitSeq(s.cfg.adminHost, ",") {
+		if strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".") == host {
+			return true
+		}
+	}
+
 	for _, address := range []string{s.cfg.listen, s.cfg.adminListen} {
 		if listenHost(address) == host {
 			return true

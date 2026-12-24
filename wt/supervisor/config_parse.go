@@ -51,6 +51,7 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 
 	bindString("WT_APPS_DOMAIN", "domain", "default app host suffix", &cfg.domain, "localhost")
 	bindString("WT_WASMTIME", "wasmtime", "wasmtime binary", &cfg.wasmtime, "wasmtime")
+	bindString("WT_ADMIN_HOST", "admin-host", "comma-separated public hostnames of the supervisor itself, which no app may claim", &cfg.adminHost, "")
 	bindString("WT_WASMTIME_COMPILER", "wasmtime-compiler", "wasmtime binary with the compile subcommand, used to rebuild stale artifacts", &cfg.wasmtimeCompiler, wasmtimeDefault)
 	bindString("WT_WASMTIME_TARGET", "wasmtime-target", "wasmtime target triple (must match the compiler)", &cfg.wasmtimeTarget, "x86_64-unknown-linux-musl")
 	bindString("WT_TOKEN", "token", "deploy bearer token (required for public TCP listeners and in untrusted mode)", &cfg.token, "")

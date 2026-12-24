@@ -60,7 +60,7 @@ type (
 	}
 
 	config struct {
-		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, appFetchListen, authFile, trustedProxiesValue string
+		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, adminHost, appFetchListen, authFile, trustedProxiesValue string
 		trustedProxies []netip.Prefix
 		cgroupRoot, iptables, ip6tables, dataQuotaMode, setquota, findmnt, dataQuotaFS string
 		appUIDBase int

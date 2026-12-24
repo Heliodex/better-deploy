@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +88,41 @@ func TestLoadAppsDropsReservedWildcard(t *testing.T) {
 
 	if s.hosts["demo.localhost"] != a || s.hosts["*.demo.example.com"] != a {
 		t.Errorf("remaining hosts were not routed: %v", s.hosts)
+	}
+}
+
+// TestAdminHostReserved checks that an app can neither claim nor receive traffic for the supervisor's public name.
+func TestAdminHostReserved(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.adminHost = "wt.example.com, Ops.Example.com."
+
+	for _, host := range []string{"wt.example.com", "ops.example.com"} {
+		if err := s.hostConflictError(appConfig{
+			Name: "evil",
+			Host: host,
+		}, ""); err == nil {
+			t.Errorf("app claimed %s", host)
+		}
+	}
+
+	if err := s.hostConflictError(appConfig{
+		Name: "notes",
+		Host: "notes.example.com",
+	}, ""); err != nil {
+		t.Errorf("ordinary host rejected: %v", err)
+	}
+
+	// A wildcard may cover the admin name, but the supervisor still answers there.
+	a := &app{
+		name: "wild",
+	}
+	s.hosts = map[string]*app{"*.example.com": a}
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://wt.example.com/", nil)
+	s.handler().ServeHTTP(w, r)
+
+	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "no app for this host") {
+		t.Errorf("admin host reached the app: status %d, body %q", w.Code, w.Body.String())
 	}
 }
