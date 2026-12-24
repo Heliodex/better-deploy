@@ -95,14 +95,15 @@ const parseNames = (value: string): string[] => [
 	),
 ]
 
+/** A malformed entry is sent as written, so the supervisor rejects the save instead of the rule disappearing. */
 const parseEgress = (value: string): { cidr: string; port: number }[] => {
 	const rules: { cidr: string; port: number }[] = []
 	for (const entry of value.split(/[\s,]+/)) {
+		if (!entry) continue
 		const separator = entry.lastIndexOf(":")
-		if (separator <= 0) continue
-		const cidr = entry.slice(0, separator).trim()
 		const port = Number(entry.slice(separator + 1))
-		if (cidr && Number.isInteger(port) && port > 0) rules.push({ cidr, port })
+		if (separator > 0 && Number.isInteger(port) && port > 0) rules.push({ cidr: entry.slice(0, separator), port })
+		else rules.push({ cidr: entry, port: 0 })
 	}
 	return rules
 }
