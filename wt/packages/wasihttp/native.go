@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
@@ -45,38 +44,9 @@ func NewTransport() http.RoundTripper {
 	return &Transport{}
 }
 
-// RequestID returns the request identifier set by the host or an empty string.
-func RequestID(r *http.Request) string {
-	return r.Header.Get(HeaderRequestID)
-}
-
 // Send sends an HTTP request using net/http.
 func Send(req *http.Request) (*http.Response, error) {
 	return NewClient().Do(req)
-}
-
-// Get issues a GET request.
-func Get(url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return Send(req)
-}
-
-// Post issues a POST request with the given content type and body.
-func Post(url, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, body)
-	if err != nil {
-		return nil, err
-	}
-
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-
-	return Send(req)
 }
 
 // RoundTrip executes a single HTTP transaction using net/http.

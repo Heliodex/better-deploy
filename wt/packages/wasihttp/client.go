@@ -3,9 +3,7 @@
 package wasihttp
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -96,30 +94,6 @@ func Send(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
-}
-
-// Get issues a GET request to the specified URL using wasi:http.
-func Get(url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return Send(req)
-}
-
-// Post issues a POST request to the specified URL using wasi:http with the given content type and body.
-func Post(url, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, body)
-	if err != nil {
-		return nil, err
-	}
-
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-
-	return Send(req)
 }
 
 // RoundTrip executes a single HTTP transaction using wasi:http.
