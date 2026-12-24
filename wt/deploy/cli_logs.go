@@ -2,12 +2,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -36,6 +38,28 @@ func derefLog(entry *logLine) []logLine {
 	return []logLine{*entry}
 }
 
+// printLogFrame prints the entries of one stream frame and skips a frame it cannot decode.
+func printLogFrame(cfg clientOptions, data []byte) {
+	var message struct {
+		Type string `json:"type"`
+		Logs []logLine `json:"logs"`
+		Log *logLine `json:"log"`
+	}
+
+	if err := json.Unmarshal(data, &message); err != nil {
+		return
+	}
+
+	for _, entry := range append(message.Logs, derefLog(message.Log)...) {
+		if cfg.jsonOut {
+			printReport(entry)
+			continue
+		}
+
+		fmt.Printf("%s %-6s %-10s %s\n", entry.Time, entry.Level, entry.Source, entry.Message)
+	}
+}
+
 // followLogs consumes the supervisor's SSE log stream and prints each decoded entry.
 func followLogs(cfg clientOptions, path string) error {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, supervisorURL(cfg.host, path), nil)
@@ -60,51 +84,39 @@ func followLogs(cfg clientOptions, path string) error {
 		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
+	// The first frame carries the whole backlog on one line, which is too long for a bufio.Scanner.
+	reader := bufio.NewReader(resp.Body)
 
-	for scanner.Scan() {
-		line := scanner.Text()
-		if !strings.HasPrefix(line, "data: ") {
-			continue
+	for {
+		line, err := reader.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return nil
 		}
 
-		var message struct {
-			Type string `json:"type"`
-			Logs []logLine `json:"logs"`
-			Log *logLine `json:"log"`
+		if err != nil {
+			return err
 		}
 
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &message); err != nil {
-			continue
-		}
-
-		for _, entry := range append(message.Logs, derefLog(message.Log)...) {
-			if cfg.jsonOut {
-				fmt.Printf("{\"time\":%q,\"level\":%q,\"source\":%q,\"message\":%q}\n", entry.Time, entry.Level, entry.Source, entry.Message)
-				continue
-			}
-
-			fmt.Printf("%s %-6s %-10s %s\n", entry.Time, entry.Level, entry.Source, entry.Message)
+		if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
+			printLogFrame(cfg, data)
 		}
 	}
-
-	return scanner.Err()
 }
 
 // logPath builds /apps/<name>/logs with the requested filters.
 func logPath(name string, opts logOptions) string {
-	values := map[string]string{"tail": strconv.Itoa(opts.tail)}
+	values := url.Values{"tail": {strconv.Itoa(opts.tail)}}
 
 	if opts.level != "" {
-		values["level"] = opts.level
+		values.Set("level", opts.level)
 	}
 
 	if opts.source != "" {
-		values["source"] = opts.source
+		values.Set("source", opts.source)
 	}
 
 	if opts.query != "" {
-		values["q"] = opts.query
+		values.Set("q", opts.query)
 	}
 
 	path := "/apps/" + name + "/logs"
@@ -113,20 +125,7 @@ func logPath(name string, opts logOptions) string {
 		path += "/stream"
 	}
 
-	var query strings.Builder
-
-	separator := byte('?')
-
-	for key, value := range values {
-		query.WriteByte(separator)
-		query.WriteString(key)
-		query.WriteByte('=')
-		query.WriteString(value)
-
-		separator = '&'
-	}
-
-	return path + query.String()
+	return path + "?" + values.Encode()
 }
 
 // parseLogOptions parses wt logs filters and defaults to the last 200 entries.
