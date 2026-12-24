@@ -58,17 +58,11 @@ func archiveEntryPath(dst, entry string) (name, target string, err error) {
 		return "", "", nil
 	}
 
-	if path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
+	if !filepath.IsLocal(name) {
 		return "", "", fmt.Errorf("archive entry %q escapes the app directory", entry)
 	}
 
-	target = filepath.Join(dst, filepath.FromSlash(name))
-
-	if rel, err := filepath.Rel(dst, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("archive entry %q escapes the app directory", entry)
-	}
-
-	return name, target, nil
+	return name, filepath.Join(dst, name), nil
 }
 
 // canDeployStatic reports whether the running process can keep serving while only app.json and static/ change.
