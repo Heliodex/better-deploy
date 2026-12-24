@@ -1,14 +1,12 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 )
@@ -66,48 +64,9 @@ const (
 	maxJobsResponse = 16 << 20
 )
 
-// jobEndpoint reads the storage loopback URL and token that guard an app's job queue.
-func jobEndpoint() (string, string, error) {
-	base := strings.TrimSuffix(os.Getenv(storageURLEnv), "/")
-	token := os.Getenv(storageTokenEnv)
-
-	if base == "" || token == "" {
-		return "", "", fmt.Errorf("%s and %s are not set", storageURLEnv, storageTokenEnv)
-	}
-
-	return base, token, nil
-}
-
 // jobDo performs one authenticated job request and decodes its JSON response.
 func jobDo(ctx context.Context, client *http.Client, method, path string, body, out any) (int, error) {
-	base, token, err := jobEndpoint()
-	if err != nil {
-		return 0, err
-	}
-
-	var reader io.Reader
-
-	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
-			return 0, err
-		}
-
-		reader = bytes.NewReader(data)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, base+jobsPath+path, reader)
-	if err != nil {
-		return 0, err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-
-	resp, err := client.Do(req)
+	resp, err := loopbackDo(ctx, client, method, jobsPath+path, body)
 	if err != nil {
 		return 0, err
 	}

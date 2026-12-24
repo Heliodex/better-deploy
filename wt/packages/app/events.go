@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -26,11 +25,7 @@ type (
 	}
 )
 
-const (
-	eventPublishPath = "/v1/publish"
-	storageTokenEnv = "WT_STORAGE_TOKEN"
-	storageURLEnv = "WT_STORAGE_URL"
-)
+const eventPublishPath = "/v1/publish"
 
 // eventResult decodes the publish response and turns a non-2xx status into an error.
 func eventResult(resp *http.Response) (Event, error) {
@@ -53,30 +48,10 @@ func eventResult(resp *http.Response) (Event, error) {
 
 // Publish sends one event to the current app's bus through the storage loopback service.
 func Publish(ctx context.Context, client *http.Client, topic string, data any) (Event, error) {
-	base := strings.TrimSuffix(os.Getenv(storageURLEnv), "/")
-	token := os.Getenv(storageTokenEnv)
-
-	if base == "" || token == "" {
-		return Event{}, fmt.Errorf("%s and %s are not set", storageURLEnv, storageTokenEnv)
-	}
-
-	body, err := json.Marshal(publishPayload{
+	resp, err := loopbackDo(ctx, client, http.MethodPost, eventPublishPath, publishPayload{
 		Topic: topic,
 		Data: data,
 	})
-	if err != nil {
-		return Event{}, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+eventPublishPath, bytes.NewReader(body))
-	if err != nil {
-		return Event{}, err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
 	if err != nil {
 		return Event{}, err
 	}
