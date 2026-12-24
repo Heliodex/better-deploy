@@ -1,0 +1,64 @@
+package main
+
+import (
+	"net/http"
+	"testing"
+)
+
+func newTestStorage(t *testing.T) *storageServer {
+	t.Helper()
+
+	s, err := newStorageServer(t.TempDir(), "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(s.close)
+
+	return s
+}
+
+// storagePost sends one request as the app and returns its status and body.
+func storagePost(t *testing.T, s *storageServer, app, path string, body any) (int, string) {
+	t.Helper()
+
+	resp := storageSQL(t, s, s.tokenFor(app), path, body)
+
+	defer resp.Body.Close()
+
+	return resp.StatusCode, readBody(t, resp)
+}
+
+func TestTransactionLogsReturningWrites(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+	s.bus = newEventBus()
+
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+
+	since := int64(1)
+
+	if status, body := storagePost(t, s, "demo", "/v1/transaction", map[string]any{"statements": []any{
+		map[string]any{"query": true, "sql": `select count(*) from items`},
+		map[string]any{"query": true, "sql": `insert into items values ('one'), ('two') returning value`},
+		map[string]any{"query": true, "sql": `select value from items`},
+	}}); status != http.StatusOK {
+		t.Fatalf("transaction: %d %s", status, body)
+	}
+
+	changes, err := s.recentChanges("demo", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(changes) != 2 || changes[0].RowsAffected != 2 || len(changes[0].Rows) != 2 || changes[0].Rows[0].Columns[0] != "value" {
+		t.Fatalf("changes = %+v", changes)
+	}
+
+	if _, replay, _, _ := s.bus.subscribe("demo", "storage", &since); len(replay) != 1 {
+		t.Fatalf("%d storage events, want 1", len(replay))
+	}
+}

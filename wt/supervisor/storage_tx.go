@@ -8,6 +8,13 @@ import (
 	"time"
 )
 
+// storageRun is one executed statement with the range of rows it changed in the collector.
+type storageRun struct {
+	result storageResult
+	affected int64
+	start, end, omitted int
+}
+
 // decodeStorageStatements validates SQL and parameters for a bounded statement list.
 func decodeStorageStatements(statements []storageStatement, requireOne bool) ([][]any, error) {
 	if requireOne && len(statements) == 0 {
@@ -36,53 +43,75 @@ func decodeStorageStatements(statements []storageStatement, requireOne bool) ([]
 	return params, nil
 }
 
-// executeStatement runs one statement inside the transaction and records its row-change range.
-func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatement, params []any, changes *rowChangeCollector, index int) (storageResult, int, int, error) {
-	start := len(changes.rows)
-
-	if statement.Query {
-		rows, err := tx.QueryContext(ctx, statement.SQL, params...)
-		if err != nil {
-			return storageResult{}, start, start, fmt.Errorf("statement %d: %w", index+1, err)
-		}
-
-		columns, encoded, truncated, err := readStorageRows(rows, maxStorageRows)
-		closeErr := rows.Close() //nolint:sqlclosecheck // Rows are closed explicitly so the close error can be returned.
-
-		if err != nil {
-			return storageResult{}, start, start, fmt.Errorf("statement %d: %w", index+1, err)
-		}
-
-		if closeErr != nil {
-			return storageResult{}, start, start, fmt.Errorf("statement %d: %w", index+1, closeErr)
-		}
-
-		return storageResult{
-			Columns: columns,
-			Rows: encoded,
-			Truncated: truncated,
-		}, start, len(changes.rows), nil
+// change turns the run into a change-log entry. It must run after the collector has resolved its columns.
+func (run storageRun) change(statement storageStatement, requestID string, collector *rowChangeCollector) storageChange {
+	return storageChange{
+		Time: time.Now().UTC(),
+		RequestID: requestID,
+		SQL: statement.SQL,
+		Params: statement.Params,
+		RowsAffected: run.affected,
+		Rows: collector.rows[run.start:run.end],
+		RowsTruncated: run.omitted > 0,
 	}
-
-	res, err := tx.ExecContext(ctx, statement.SQL, params...)
-	if err != nil {
-		return storageResult{}, start, start, fmt.Errorf("statement %d: %w", index+1, err)
-	}
-
-	affected, _ := res.RowsAffected()
-	lastID, _ := res.LastInsertId()
-
-	return storageResult{
-		RowsAffected: affected,
-		LastInsertID: lastID,
-	}, start, len(changes.rows), nil
 }
 
-// executeTransaction runs every statement in one transaction and returns the per-statement results and row ranges.
-func (s *storageServer) executeTransaction(ctx context.Context, app string, req storageStatementsRequest, params [][]any) ([]storageResult, []int, []int, *rowChangeCollector, error) {
-	results := make([]storageResult, len(req.Statements))
-	starts := make([]int, len(req.Statements))
-	ends := make([]int, len(req.Statements))
+// wrote reports whether the statement changed any rows.
+func (run storageRun) wrote() bool {
+	return run.end > run.start || run.omitted > 0
+}
+
+// executeStatement runs one statement inside the transaction and records the rows it changed.
+func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatement, params []any, maxRows int, collector *rowChangeCollector) (storageRun, error) {
+	run := storageRun{
+		start: len(collector.rows),
+	}
+	omitted := collector.omitted
+
+	if !statement.Query {
+		res, err := tx.ExecContext(ctx, statement.SQL, params...)
+		if err != nil {
+			return storageRun{}, err
+		}
+
+		run.result.RowsAffected, _ = res.RowsAffected()
+		run.result.LastInsertID, _ = res.LastInsertId()
+		run.affected = run.result.RowsAffected
+		run.end = len(collector.rows)
+		run.omitted = collector.omitted - omitted
+
+		return run, nil
+	}
+
+	rows, err := tx.QueryContext(ctx, statement.SQL, params...)
+	if err != nil {
+		return storageRun{}, err
+	}
+
+	run.result.Columns, run.result.Rows, run.result.Truncated, err = readStorageRows(rows, maxRows)
+	closeErr := rows.Close() //nolint:sqlclosecheck // Rows are closed explicitly so the close error can be returned.
+
+	if err != nil {
+		return storageRun{}, err
+	}
+
+	if closeErr != nil {
+		return storageRun{}, closeErr
+	}
+
+	run.end = len(collector.rows)
+	run.omitted = collector.omitted - omitted
+
+	if !run.wrote() {
+		return run, nil
+	}
+
+	return run, tx.QueryRowContext(ctx, "select changes()").Scan(&run.affected)
+}
+
+// executeTransaction runs every statement in one transaction and returns the per-statement results and change-log entries.
+func (s *storageServer) executeTransaction(ctx context.Context, app, requestID string, statements []storageStatement, params [][]any) ([]storageResult, []storageChange, error) {
+	runs := make([]storageRun, len(statements))
 
 	var collector *rowChangeCollector
 
@@ -107,13 +136,11 @@ func (s *storageServer) executeTransaction(ctx context.Context, app string, req 
 			_ = unregister()
 		}()
 
-		for i, statement := range req.Statements {
-			result, start, end, err := executeStatement(ctx, tx, statement, params[i], changes, i)
+		for i, statement := range statements {
+			runs[i], err = executeStatement(ctx, tx, statement, params[i], maxStorageRows, changes)
 			if err != nil {
-				return err
+				return fmt.Errorf("statement %d: %w", i+1, err)
 			}
-
-			results[i], starts[i], ends[i] = result, start, end
 		}
 
 		if err := unregister(); err != nil {
@@ -122,36 +149,25 @@ func (s *storageServer) executeTransaction(ctx context.Context, app string, req 
 
 		return tx.Commit()
 	})
+	if err != nil {
+		return nil, nil, err
+	}
 
-	return results, starts, ends, collector, err
-}
-
-// transactionChanges turns the non-query statements into change-log entries.
-func transactionChanges(req storageStatementsRequest, results []storageResult, starts, ends []int, collector *rowChangeCollector) []storageChange {
+	results := make([]storageResult, len(runs))
 	changes := []storageChange{}
 
-	for i, statement := range req.Statements {
-		if statement.Query {
+	for i, run := range runs {
+		results[i] = run.result
+
+		// A plain read has nothing to log, but INSERT ... RETURNING and the like do.
+		if statements[i].Query && !run.wrote() {
 			continue
 		}
 
-		var rows []rowChange
-
-		if collector != nil && starts[i] <= ends[i] {
-			rows = collector.rows[starts[i]:ends[i]]
-		}
-
-		changes = append(changes, storageChange{
-			Time: time.Now().UTC(),
-			SQL: statement.SQL,
-			Params: statement.Params,
-			RowsAffected: results[i].RowsAffected,
-			Rows: rows,
-			RowsTruncated: collector != nil && collector.omitted > 0,
-		})
+		changes = append(changes, run.change(statements[i], requestID, collector))
 	}
 
-	return changes
+	return results, changes, nil
 }
 
 // validateStorageStatements writes the validation error and reports whether the statements are usable.
@@ -188,13 +204,13 @@ func (s *storageServer) transaction(w http.ResponseWriter, r *http.Request, app 
 
 	defer cancel()
 
-	results, starts, ends, collector, err := s.executeTransaction(ctx, app, req, params)
+	results, changes, err := s.executeTransaction(ctx, app, r.Header.Get(requestIDHeader), req.Statements, params)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
 
-	s.logChanges(app, transactionChanges(req, results, starts, ends, collector))
+	s.logChanges(app, changes)
 	writeJSON(w, http.StatusOK, storageStatementsResponse{
 		Results: results,
 	})

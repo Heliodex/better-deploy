@@ -227,35 +227,6 @@ func (s *storageServer) handle(w http.ResponseWriter, r *http.Request) {
 	s.storageRoutes().serve(w, r, app)
 }
 
-// logBatchChanges turns the batch statements into change-log entries.
-func (s *storageServer) logBatchChanges(app string, r *http.Request, req storageStatementsRequest, results []storageResult, starts, ends []int, collector *rowChangeCollector) {
-	changes := make([]storageChange, len(req.Statements))
-
-	for i, statement := range req.Statements {
-		var (
-			rows []rowChange
-			truncated bool
-		)
-
-		if collector != nil {
-			rows = collector.rows[starts[i]:ends[i]]
-			truncated = collector.omitted > 0
-		}
-
-		changes[i] = storageChange{
-			Time: time.Now().UTC(),
-			RequestID: r.Header.Get(requestIDHeader),
-			SQL: statement.SQL,
-			Params: statement.Params,
-			RowsAffected: results[i].RowsAffected,
-			Rows: rows,
-			RowsTruncated: truncated,
-		}
-	}
-
-	s.logChanges(app, changes)
-}
-
 // batch runs a list of write statements in one transaction.
 func (s *storageServer) batch(w http.ResponseWriter, r *http.Request, app string) {
 	var req storageStatementsRequest
@@ -279,13 +250,13 @@ func (s *storageServer) batch(w http.ResponseWriter, r *http.Request, app string
 
 	defer cancel()
 
-	results, starts, ends, collector, err := s.executeTransaction(ctx, app, req, params)
+	results, changes, err := s.executeTransaction(ctx, app, r.Header.Get(requestIDHeader), req.Statements, params)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
 
-	s.logBatchChanges(app, r, req, results, starts, ends, collector)
+	s.logChanges(app, changes)
 	writeJSON(w, http.StatusOK, storageStatementsResponse{
 		Results: results,
 	})
