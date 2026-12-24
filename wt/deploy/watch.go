@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -14,25 +15,6 @@ type devFileState struct {
 }
 
 var (
-	// componentIgnoredDirs holds frontend and build output that Vite or the build owns, not the wasm component.
-	componentIgnoredDirs = map[string]struct{}{
-		".git": {},
-		".svelte-kit": {},
-		"build": {},
-		"dist": {},
-		"node_modules": {},
-		"static": {},
-		"target": {},
-		"web": {},
-	}
-	componentIgnoredFiles = map[string]struct{}{
-		".wt-build.json": {},
-		".wt-dev.vite.config.ts": {},
-		"artefact.json": {},
-		"main.cwasm": {},
-		"main.wasm": {},
-	}
-
 	// devIgnoredDirs hold build output and dependency trees, so a rebuild does not immediately trigger another one.
 	devIgnoredDirs = map[string]struct{}{
 		".git": {},
@@ -43,8 +25,30 @@ var (
 		"static": {},
 		"target": {},
 	}
-	devIgnoredFiles = map[string]struct{}{"artefact.json": {}, "main.cwasm": {}, "main.wasm": {}}
+	devIgnoredFiles = map[string]struct{}{"artefact.json": {}, "main": {}, "main.wasm": {}}
 )
+
+// devWatchInterval spaces the source scans. Tests stub it down.
+var devWatchInterval = time.Second
+
+// devIgnoredDir reports whether a directory holds dependencies or files that a build writes.
+func devIgnoredDir(path string) bool {
+	name := filepath.Base(path)
+	_, ignored := devIgnoredDirs[name]
+
+	return ignored || strings.HasPrefix(name, ".wt-") || name == "schemas" && filepath.Base(filepath.Dir(path)) == "contract"
+}
+
+// devIgnoredFile reports whether a file is written by a build, including the .wt- caches and temporary scripts.
+func devIgnoredFile(name string) bool {
+	if _, ignored := devIgnoredFiles[name]; ignored || strings.HasPrefix(name, ".wt-") {
+		return true
+	}
+
+	return slices.ContainsFunc([]string{".cwasm", ".cwasm.stale", ".gen.go", ".gen.ts", ".tar.gz"}, func(suffix string) bool {
+		return strings.HasSuffix(name, suffix)
+	})
+}
 
 // addDevFile records one explicit dev.watch path when it is a regular file.
 func addDevFile(state map[string]devFileState, path string) error {
@@ -76,20 +80,14 @@ func componentSourceState(root string, extra []string) (map[string]devFileState,
 		}
 
 		if entry.IsDir() {
-			if path != root {
-				if _, skip := componentIgnoredDirs[entry.Name()]; skip {
-					return filepath.SkipDir
-				}
+			if path != root && (devIgnoredDir(path) || entry.Name() == "web") {
+				return filepath.SkipDir
 			}
 
 			return nil
 		}
 
-		if _, skip := componentIgnoredFiles[entry.Name()]; skip {
-			return nil
-		}
-
-		if strings.HasSuffix(entry.Name(), ".gen.go") {
+		if devIgnoredFile(entry.Name()) {
 			return nil
 		}
 
@@ -116,7 +114,7 @@ func componentSourceState(root string, extra []string) (map[string]devFileState,
 		}
 
 		if err := filepath.WalkDir(path, func(child string, entry os.DirEntry, err error) error {
-			if err != nil || entry.IsDir() {
+			if err != nil || entry.IsDir() || devIgnoredFile(entry.Name()) {
 				return nil
 			}
 
@@ -141,23 +139,15 @@ func devSourceState(root string) (map[string]devFileState, error) {
 			return err
 		}
 
-		name := entry.Name()
-
 		if entry.IsDir() {
-			if path != root {
-				if _, skip := devIgnoredDirs[name]; skip {
-					return filepath.SkipDir
-				}
+			if path != root && devIgnoredDir(path) {
+				return filepath.SkipDir
 			}
 
 			return nil
 		}
 
-		if _, skip := devIgnoredFiles[name]; skip {
-			return nil
-		}
-
-		if filepath.Ext(name) == ".gz" && len(name) > 7 && name[len(name)-7:] == ".tar.gz" {
+		if devIgnoredFile(entry.Name()) {
 			return nil
 		}
 
@@ -200,7 +190,7 @@ func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
 		return
 	}
 
-	ticker := time.NewTicker(time.Second)
+	ticker := time.NewTicker(devWatchInterval)
 
 	defer ticker.Stop()
 
@@ -258,7 +248,7 @@ func watchDev(cfg *deployConfig, done <-chan struct{}) {
 		return
 	}
 
-	ticker := time.NewTicker(time.Second)
+	ticker := time.NewTicker(devWatchInterval)
 
 	defer ticker.Stop()
 
