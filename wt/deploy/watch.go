@@ -213,13 +213,15 @@ func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
 		}
 
 		time.Sleep(devRebuildDelay)
+
+		// The snapshot is taken before the build, so an edit saved while it runs triggers another one.
+		previous, _ = componentSourceState(cfg.dir, extra)
+
 		fmt.Fprintln(os.Stderr, "dev: component change, rebuilding")
 
 		m, data, status, err := buildBundle(cfg)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "dev: component rebuild failed:", err)
-
-			previous, _ = componentSourceState(cfg.dir, extra)
 
 			continue
 		}
@@ -229,12 +231,8 @@ func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
 		if err := upload(cfg, m, data); err != nil {
 			fmt.Fprintln(os.Stderr, "dev: component redeploy failed:", err)
 
-			previous, _ = componentSourceState(cfg.dir, extra)
-
 			continue
 		}
-
-		previous, _ = componentSourceState(cfg.dir, extra)
 
 		fmt.Printf("dev: redeployed %s at %s/\n", m.Name, cfg.host)
 	}

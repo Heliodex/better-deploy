@@ -61,6 +61,22 @@ func TestWatchBuildsOncePerSave(t *testing.T) {
 }
 
 
+func TestWatchComponentKeepsEditsSavedDuringBuild(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","runtime":"native","build_native":"cp main.go main; if [ ! -f .wt-edited ]; then touch .wt-edited; echo saved-during-build > main.go; fi"}`)
+	writeTestFile(t, filepath.Join(dir, "main.go"), "one")
+	startTestWatch(t, dir, func(cfg *deployConfig, done <-chan struct{}) {
+		watchComponent(cfg, nil, done)
+	})
+	writeTestFile(t, filepath.Join(dir, "main.go"), "second")
+	time.Sleep(5 * devRebuildDelay)
+
+	if got := readTestFile(t, filepath.Join(dir, "main")); got != "saved-during-build\n" {
+		t.Errorf("main = %q, want the edit saved during the build", got)
+	}
+}
+
 func TestDevSourceStateIgnoresOutputs(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name string) {
