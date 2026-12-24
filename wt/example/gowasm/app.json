@@ -5,5 +5,6 @@
 	"host": "gowasm.localhost",
 	"memory_mb": 128,
 	"name": "gowasm",
-	"request_timeout": "5s"
+	"request_timeout": "5s",
+	"static_inputs": ["shared"]
 }
