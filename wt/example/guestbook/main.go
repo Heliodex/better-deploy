@@ -228,10 +228,6 @@ func seed(ctx context.Context) error {
 
 func init() {
 	store, errStorage = storage.New(wasihttp.NewClient())
-	if errStorage != nil {
-		return
-	}
-
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/messages", handleListMessages)
