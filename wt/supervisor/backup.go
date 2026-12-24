@@ -32,9 +32,8 @@ type (
 		dir, dataDir string
 		storage *storageServer
 
-		// locksMu guards locks. Each app has its own mutex, so a large /data archive, export or restore for one app does not block another app's backups.
-		locksMu sync.Mutex
-		locks map[string]*sync.Mutex
+		// Each app has its own mutex, so a large /data archive, export or restore for one app does not block another app's backups.
+		locks appLocks
 	}
 
 	// backupNode is the tree metadata kept beside the snapshot files. A snapshot's parent is the snapshot the database was based on when it was taken, so reverting and taking another snapshot branches the tree.
@@ -126,25 +125,6 @@ func (m *backupManager) appDir(app string) string {
 	return filepath.Join(m.dir, app)
 }
 
-// appLock returns the mutex for one app, creating it on first use.
-func (m *backupManager) appLock(app string) *sync.Mutex {
-	m.locksMu.Lock()
-
-	defer m.locksMu.Unlock()
-
-	if m.locks == nil {
-		m.locks = map[string]*sync.Mutex{}
-	}
-
-	lock := m.locks[app]
-	if lock == nil {
-		lock = &sync.Mutex{}
-		m.locks[app] = lock
-	}
-
-	return lock
-}
-
 func (m *backupManager) configPath(app string) string {
 	return filepath.Join(m.appDir(app), backupConfigName)
 }
@@ -226,7 +206,7 @@ func (m *backupManager) gcBlobs(app string) error {
 }
 
 func (m *backupManager) lock(app string) {
-	m.appLock(app).Lock()
+	m.locks.get(app).Lock()
 }
 
 func (m *backupManager) treePath(app string) string {
@@ -234,7 +214,7 @@ func (m *backupManager) treePath(app string) string {
 }
 
 func (m *backupManager) unlock(app string) {
-	m.appLock(app).Unlock()
+	m.locks.get(app).Unlock()
 }
 
 // create takes a snapshot now even when automatic backups are disabled.
@@ -574,7 +554,6 @@ func newBackupManager(dir string, storage *storageServer, dataDir string) *backu
 		dir: dir,
 		dataDir: dataDir,
 		storage: storage,
-		locks: map[string]*sync.Mutex{},
 	}
 }
 
