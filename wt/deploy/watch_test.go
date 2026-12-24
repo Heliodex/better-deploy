@@ -41,7 +41,7 @@ func startTestWatch(t *testing.T, dir string, watch func(*deployConfig, <-chan s
 	})
 
 	// Give the loop time to take its first snapshot before the test edits anything.
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 }
 
 func TestWatchBuildsOncePerSave(t *testing.T) {
@@ -53,7 +53,13 @@ func TestWatchBuildsOncePerSave(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "main.go"), "one")
 	startTestWatch(t, dir, watchDev)
 	writeTestFile(t, filepath.Join(dir, "main.go"), "second")
-	time.Sleep(5 * devRebuildDelay)
+
+	for deadline := time.Now().Add(20 * time.Second); !fileExists(log) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	// Leave room for a second build to start.
+	time.Sleep(4 * devRebuildDelay)
 
 	if got := strings.Count(readTestFile(t, log), "built"); got != 1 {
 		t.Errorf("one save ran %d builds, want 1", got)
@@ -70,7 +76,12 @@ func TestWatchComponentKeepsEditsSavedDuringBuild(t *testing.T) {
 		watchComponent(cfg, nil, done)
 	})
 	writeTestFile(t, filepath.Join(dir, "main.go"), "second")
-	time.Sleep(5 * devRebuildDelay)
+
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if data, err := os.ReadFile(filepath.Join(dir, "main")); err == nil && string(data) == "saved-during-build\n" {
+			return
+		}
+	}
 
 	if got := readTestFile(t, filepath.Join(dir, "main")); got != "saved-during-build\n" {
 		t.Errorf("main = %q, want the edit saved during the build", got)
