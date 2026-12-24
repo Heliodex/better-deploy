@@ -43,8 +43,8 @@ func (s *storageServer) buildStorageRoutes() *routeTable {
 		s.storageJob(w, r, app, id, "retry")
 	}))
 	rt.add(http.MethodPost, "/v1/sessions", withStorageApp(s.createSession))
-	rt.add(http.MethodPost, "/v1/sessions/{id}/query", withStorageID(s.sessionQuery))
-	rt.add(http.MethodPost, "/v1/sessions/{id}/exec", withStorageID(s.sessionExec))
+	rt.add(http.MethodPost, "/v1/sessions/{id}/query", withStorageID(s.sessionStatement(true)))
+	rt.add(http.MethodPost, "/v1/sessions/{id}/exec", withStorageID(s.sessionStatement(false)))
 	rt.add(http.MethodPost, "/v1/sessions/{id}/commit", withStorageID(func(w http.ResponseWriter, r *http.Request, app, id string) {
 		s.closeSessionRequest(w, r, app, id, true)
 	}))

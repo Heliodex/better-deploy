@@ -97,6 +97,37 @@ func readStorageJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
+// readStorageStatement decodes and validates a request that holds one statement. maxRows falls back to the service limit.
+func readStorageStatement(w http.ResponseWriter, r *http.Request, query bool) (statement storageStatement, params []any, maxRows int, ok bool) {
+	var req storageRequest
+	if !readStorageJSON(w, r, &req) {
+		return statement, nil, 0, false
+	}
+
+	statement = storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+		Query: query,
+	}
+
+	if err := validateStorageSQL(statement.SQL); err != nil {
+		writeStorageError(w, err)
+		return statement, nil, 0, false
+	}
+
+	params, err := decodeStorageParams(statement.Params)
+	if err != nil {
+		writeStorageError(w, err)
+		return statement, nil, 0, false
+	}
+
+	if maxRows = req.MaxRows; maxRows <= 0 || maxRows > maxStorageRows {
+		maxRows = maxStorageRows
+	}
+
+	return statement, params, maxRows, true
+}
+
 // readStorageRows scans and encodes a query result, stopping at maxRows or when the remaining response budget is spent. The rows it returns are deducted from the budget.
 func readStorageRows(rows *sql.Rows, maxRows int, budget *int) (storageResult, error) {
 	columns, err := rows.Columns()
@@ -235,19 +266,8 @@ func (s *storageServer) serveQuery(w http.ResponseWriter, r *http.Request, app s
 
 // exec runs one write request in a transaction, so several statements in one string apply together, and records the touched rows in the change log.
 func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
-		return
-	}
-
-	if err := validateStorageSQL(req.SQL); err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	params, err := decodeStorageParams(req.Params)
-	if err != nil {
-		writeStorageError(w, err)
+	statement, params, maxRows, ok := readStorageStatement(w, r, false)
+	if !ok {
 		return
 	}
 
@@ -255,12 +275,7 @@ func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string)
 
 	defer cancel()
 
-	statement := storageStatement{
-		SQL: req.SQL,
-		Params: req.Params,
-	}
-
-	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxStorageRows)
+	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
 	if err != nil {
 		writeStorageError(w, err)
 		return
@@ -328,25 +343,9 @@ func (s *storageServer) batch(w http.ResponseWriter, r *http.Request, app string
 
 // query runs one statement on the query-only pool.
 func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
+	statement, params, maxRows, ok := readStorageStatement(w, r, true)
+	if !ok {
 		return
-	}
-
-	if err := validateStorageSQL(req.SQL); err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	params, err := decodeStorageParams(req.Params)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	maxRows := req.MaxRows
-	if maxRows <= 0 || maxRows > maxStorageRows {
-		maxRows = maxStorageRows
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
@@ -357,7 +356,7 @@ func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string
 
 	budget := maxStorageResult
 
-	err = s.withReadConn(ctx, app, func(conn *sql.Conn) error {
+	err := s.withReadConn(ctx, app, func(conn *sql.Conn) error {
 		unregister, err := requireStorageAuthoriser(conn, true)
 		if err != nil {
 			return err
@@ -367,7 +366,7 @@ func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string
 			_ = unregister()
 		}()
 
-		rows, err := conn.QueryContext(ctx, req.SQL, params...)
+		rows, err := conn.QueryContext(ctx, statement.SQL, params...)
 		if err != nil {
 			return err
 		}
@@ -388,36 +387,14 @@ func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string
 
 // writeReturning runs a statement that both changes rows and returns them, such as INSERT ... RETURNING, and records the rows in the change log.
 func (s *storageServer) writeReturning(w http.ResponseWriter, r *http.Request, app string) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
+	statement, params, maxRows, ok := readStorageStatement(w, r, true)
+	if !ok {
 		return
-	}
-
-	if err := validateStorageSQL(req.SQL); err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	params, err := decodeStorageParams(req.Params)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	maxRows := req.MaxRows
-	if maxRows <= 0 || maxRows > maxStorageRows {
-		maxRows = maxStorageRows
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
 
 	defer cancel()
-
-	statement := storageStatement{
-		SQL: req.SQL,
-		Params: req.Params,
-		Query: true,
-	}
 
 	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
 	if err != nil {

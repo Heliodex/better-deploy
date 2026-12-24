@@ -543,106 +543,43 @@ func (s *storageServer) closeSessionRequest(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-// sessionStatement runs one statement inside the session transaction and records it for the change log if it wrote anything.
-func (s *storageServer) sessionStatement(ctx context.Context, id, app, requestID string, statement storageStatement, params []any, maxRows int) (storageResult, error) {
-	var run storageRun
-
-	budget := maxStorageResult
-
-	err := s.withSession(id, app, func(session *storageSession) (err error) {
-		start := len(session.collector.rows)
-
-		run, err = executeStatement(ctx, session.tx, statement, params, maxRows, &budget, session.collector)
-		if err != nil {
-			session.collector.rows = session.collector.rows[:start]
-
+// sessionStatement handles a statement that runs inside the session transaction, and records it for the change log if it wrote anything.
+func (s *storageServer) sessionStatement(query bool) func(http.ResponseWriter, *http.Request, string, string) {
+	return func(w http.ResponseWriter, r *http.Request, app, id string) {
+		statement, params, maxRows, ok := readStorageStatement(w, r, query)
+		if !ok {
 			return
 		}
 
-		if !statement.Query || run.wrote() {
-			session.record(statement, requestID, run)
+		ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
+
+		defer cancel()
+
+		var run storageRun
+
+		budget := maxStorageResult
+
+		err := s.withSession(id, app, func(session *storageSession) (err error) {
+			start := len(session.collector.rows)
+
+			run, err = executeStatement(ctx, session.tx, statement, params, maxRows, &budget, session.collector)
+			if err != nil {
+				session.collector.rows = session.collector.rows[:start]
+
+				return
+			}
+
+			if !query || run.wrote() {
+				session.record(statement, r.Header.Get(requestIDHeader), run)
+			}
+
+			return
+		})
+		if err != nil {
+			writeSessionError(w, err)
+			return
 		}
 
-		return
-	})
-
-	return run.result, err
-}
-
-// sessionExec runs a write inside the session transaction and records it for the change log.
-func (s *storageServer) sessionExec(w http.ResponseWriter, r *http.Request, app, id string) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
-		return
+		writeJSON(w, http.StatusOK, run.result)
 	}
-
-	if err := validateStorageSQL(req.SQL); err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	params, err := decodeStorageParams(req.Params)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
-
-	defer cancel()
-
-	statement := storageStatement{
-		SQL: req.SQL,
-		Params: req.Params,
-	}
-
-	result, err := s.sessionStatement(ctx, id, app, r.Header.Get(requestIDHeader), statement, params, maxStorageRows)
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, result)
-}
-
-// sessionQuery runs a query inside the session transaction and records any rows it changes.
-func (s *storageServer) sessionQuery(w http.ResponseWriter, r *http.Request, app, id string) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
-		return
-	}
-
-	if err := validateStorageSQL(req.SQL); err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	params, err := decodeStorageParams(req.Params)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	maxRows := req.MaxRows
-	if maxRows <= 0 || maxRows > maxStorageRows {
-		maxRows = maxStorageRows
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
-
-	defer cancel()
-
-	statement := storageStatement{
-		SQL: req.SQL,
-		Params: req.Params,
-		Query: true,
-	}
-
-	result, err := s.sessionStatement(ctx, id, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, result)
 }
