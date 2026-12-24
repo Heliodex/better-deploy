@@ -365,21 +365,8 @@ func (s *supervisor) persistResources() {
 			continue
 		}
 
-		tmp, err := os.CreateTemp(s.resourcesDir(), "."+a.name+".*.json")
-		if err != nil {
-			continue
-		}
-
-		tmpName := tmp.Name()
-		_, writeErr := tmp.Write(append(data, '\n'))
-
-		if closeErr := tmp.Close(); writeErr != nil || closeErr != nil {
-			_ = os.Remove(tmpName)
-			continue
-		}
-
-		if err := os.Rename(tmpName, s.resourceHistoryPath(a.name)); err != nil {
-			_ = os.Remove(tmpName)
+		if err := writeFileAtomicMode(s.resourceHistoryPath(a.name), append(data, '\n'), 0o600); err != nil {
+			log.Printf("resources: persist %s: %v", a.name, err)
 		}
 	}
 }
