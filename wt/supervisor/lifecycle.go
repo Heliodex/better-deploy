@@ -76,12 +76,8 @@ func (s *supervisor) purgeAppState(name string) error {
 	return nil
 }
 
-// startStopped launches an app from its existing main.cwasm and starts its schedule.
+// startStopped launches an app from its existing main.cwasm and starts its schedule. The caller holds the app lock.
 func (s *supervisor) startStopped(a *app) error {
-	a.startMu.Lock()
-
-	defer a.startMu.Unlock()
-
 	a.mu.Lock()
 	if a.cmd != nil && !a.exited && !a.retired {
 		a.mu.Unlock()

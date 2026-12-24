@@ -363,3 +363,58 @@ func TestStopIdleAppsStopsProcess(t *testing.T) {
 		t.Errorf("idle stop left idleStopped=%v retired=%v; want both true", a.idleStopped, a.retired)
 	}
 }
+
+func idleTestApp(t *testing.T) (*supervisor, *app) {
+	t.Helper()
+
+	s := newLifecycleSupervisor(t)
+	a := spawnTestApp(t, s, "demo")
+
+	s.stop(a)
+
+	a.mu.Lock()
+
+	a.idleStopped = true
+
+	a.mu.Unlock()
+
+	return s, a
+}
+
+func TestWakeDoesNotReviveADeletedApp(t *testing.T) {
+	s, a := idleTestApp(t)
+	unlock := s.lockApp("demo")
+	result := make(chan error, 1)
+
+	go func() {
+		result <- s.wakeIdleApp(a)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	s.unregister(a)
+	unlock()
+
+	if err := <-result; err == nil {
+		t.Error("waking a deleted app succeeded")
+	}
+
+	if running, _ := a.servingState(); running {
+		t.Error("a deleted app is running")
+	}
+}
+
+func TestWakeGivesUpWhileTheAppIsLocked(t *testing.T) {
+	s, a := idleTestApp(t)
+
+	defer s.lockApp("demo")()
+
+	a.startMu.Lock()
+
+	err := s.wakeLocked(a, time.Now())
+
+	a.startMu.Unlock()
+
+	if err == nil {
+		t.Error("a wake went ahead during another operation")
+	}
+}
