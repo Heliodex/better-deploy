@@ -16,12 +16,15 @@ type staticPageRequestKey struct{}
 // staticPageHeader lets a component name a page in the bundle's static directory to serve instead of its own body. The app opts navigation prefixes into this path with server_pages.
 const staticPageHeader = "X-Wt-Static-Page"
 
-// acceptsEncoding reports whether an Accept-Encoding value permits one coding, including q=0 rejection.
+// acceptsEncoding reports whether an Accept-Encoding value permits one coding, including q=0 rejection. A named coding takes precedence over the wildcard.
 func acceptsEncoding(header, encoding string) bool {
+	var wildcard bool
+
 	for item := range strings.SplitSeq(header, ",") {
 		fields := strings.Split(strings.TrimSpace(item), ";")
 
-		if name := strings.ToLower(strings.TrimSpace(fields[0])); name != encoding && name != "*" {
+		name := strings.ToLower(strings.TrimSpace(fields[0]))
+		if name != encoding && name != "*" {
 			continue
 		}
 
@@ -35,10 +38,14 @@ func acceptsEncoding(header, encoding string) bool {
 			}
 		}
 
-		return quality > 0
+		if name == encoding {
+			return quality > 0
+		}
+
+		wildcard = quality > 0
 	}
 
-	return false
+	return wildcard
 }
 
 // staticDir is the bundle's static/ directory, served by the supervisor instead of the component.

@@ -265,3 +265,17 @@ func TestCompressResponseSkipsPartialContent(t *testing.T) {
 		t.Errorf("a partial response was encoded as %q", got)
 	}
 }
+
+func TestAcceptsEncodingPrefersExactMatch(t *testing.T) {
+	for header, want := range map[string]bool{
+		"*;q=0, gzip": true,
+		"*, gzip;q=0": false,
+		"*": true,
+		"br, *;q=0": false,
+		"": false,
+	} {
+		if got := acceptsEncoding(header, "gzip"); got != want {
+			t.Errorf("acceptsEncoding(%q) = %t, want %t", header, got, want)
+		}
+	}
+}
