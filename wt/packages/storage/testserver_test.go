@@ -118,3 +118,29 @@ func TestTestServerReportsConstraints(t *testing.T) {
 		}
 	}
 }
+
+func TestTestServerQueryRejectsWrites(t *testing.T) {
+	server, err := NewTestServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer server.Close()
+
+	client := server.NewClient(server.Client())
+
+	if _, err := client.Exec(t.Context(), `create table notes (id integer primary key)`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.Query(t.Context(), `insert into notes (id) values (1) returning id`)
+
+	storageErr, ok := errors.AsType[*Error](err)
+	if !ok || storageErr.Status != http.StatusForbidden || storageErr.Code != "denied" {
+		t.Errorf("write through query = %#v", err)
+	}
+
+	if _, err := client.WriteReturning(t.Context(), `insert into notes (id) values (1) returning id`); err != nil {
+		t.Errorf("write after a rejected query: %v", err)
+	}
+}

@@ -51,7 +51,7 @@ type (
 		kv map[string]testKVItem
 	}
 
-	// testQueryer is shared by *sql.DB and *sql.Tx.
+	// testQueryer is shared by *sql.Conn, *sql.DB and *sql.Tx.
 	testQueryer interface {
 		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	}
@@ -422,9 +422,12 @@ func writeStorageTestSQLError(w http.ResponseWriter, err error) {
 	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
 		body.SQLiteCode = sqliteErr.Code()
 
-		if body.SQLiteCode&0xff == sqlite3.SQLITE_CONSTRAINT {
+		switch body.SQLiteCode & 0xff {
+		case sqlite3.SQLITE_CONSTRAINT:
 			status, body.Code = http.StatusConflict, "constraint"
 			body.Constraint = testConstraintName(body.SQLiteCode)
+		case sqlite3.SQLITE_READONLY:
+			status, body.Code = http.StatusForbidden, "denied"
 		}
 	}
 
@@ -679,19 +682,38 @@ func (s *TestServer) respondExec(w http.ResponseWriter, ctx context.Context, q t
 	writeStorageTestJSON(w, http.StatusOK, response)
 }
 
-// respondQuery writes a query or returning-write response.
-func (s *TestServer) respondQuery(w http.ResponseWriter, ctx context.Context, q testQueryer, request testRequest, write bool) {
-	response, err := testQuery(ctx, q, request)
+// respondWrite writes one returning-write response.
+func (s *TestServer) respondWrite(w http.ResponseWriter, ctx context.Context, request testRequest) {
+	response, err := testQuery(ctx, s.db, request)
 	if err != nil {
 		writeStorageTestSQLError(w, err)
 		return
 	}
 
-	if write && response.RowsAffected == 0 {
-		response.RowsAffected = int64(len(response.Rows))
-	}
+	response.RowsAffected = int64(len(response.Rows))
 
 	writeStorageTestJSON(w, http.StatusOK, response)
+}
+
+// readOnlyQuery runs one query with writes refused, which the supervisor does through its authoriser.
+func (s *TestServer) readOnlyQuery(ctx context.Context, request testRequest) (testResponse, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return testResponse{}, err
+	}
+
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `pragma query_only = 1`); err != nil {
+		return testResponse{}, err
+	}
+
+	// The server has one connection, so a cancelled request must still make it writable again.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `pragma query_only = 0`)
+	}()
+
+	return testQuery(ctx, conn, request)
 }
 
 // handle authenticates one storage request and dispatches the same endpoint shape as the supervisor.
@@ -708,14 +730,20 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		s.respondQuery(w, r.Context(), s.db, request, false)
+		response, err := s.readOnlyQuery(r.Context(), request)
+		if err != nil {
+			writeStorageTestSQLError(w, err)
+			return
+		}
+
+		writeStorageTestJSON(w, http.StatusOK, response)
 	case r.URL.Path == "/v1/write":
 		var request testRequest
 		if !readStorageTestJSON(w, r, &request) {
 			return
 		}
 
-		s.respondQuery(w, r.Context(), s.db, request, true)
+		s.respondWrite(w, r.Context(), request)
 	case r.URL.Path == "/v1/exec":
 		var request testRequest
 		if !readStorageTestJSON(w, r, &request) {
