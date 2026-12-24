@@ -69,12 +69,14 @@ func TestSeccompInstall(t *testing.T) {
 		t.Skip("set WT_SECCOMP_TEST=1 to install a seccomp filter in a child")
 	}
 
-	cmd := exec.Command(os.Args[0], "-test.run=^TestSeccompInstallHelper$")
+	for _, helper := range []string{"TestSeccompInstallHelper", "TestSeccompNoEgressHelper"} {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+helper+"$")
 
-	cmd.Env = append(os.Environ(), "WT_SECCOMP_HELPER=1")
+		cmd.Env = append(os.Environ(), "WT_SECCOMP_HELPER=1")
 
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("seccomp helper: %v\n%s", err, out)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", helper, err, out)
+		}
 	}
 }
 
@@ -90,5 +92,22 @@ func TestSeccompInstallHelper(t *testing.T) {
 	err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, 0, 0, 0)
 	if !errors.Is(err, unix.EPERM) {
 		t.Fatalf("installing a second filter = %v, want EPERM", err)
+	}
+}
+
+func TestSeccompNoEgressHelper(t *testing.T) {
+	if os.Getenv("WT_SECCOMP_HELPER") != "1" {
+		t.Skip("seccomp no-egress helper")
+	}
+
+	if err := installSeccomp(true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Invalid arguments fail with another error when the filter lets the call through.
+	for _, nr := range []uintptr{unix.SYS_CONNECT, unix.SYS_SENDTO, unix.SYS_SENDMSG, unix.SYS_SENDMMSG, unix.SYS_IO_URING_SETUP} {
+		if _, _, errno := unix.RawSyscall(nr, ^uintptr(0), 0, 0); errno != unix.EPERM {
+			t.Errorf("syscall %d = %v, want EPERM", nr, errno)
+		}
 	}
 }
