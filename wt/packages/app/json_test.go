@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json/v2"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,5 +55,21 @@ func TestReadJSONRejectsMalformed(t *testing.T) {
 
 	if body.Code != "invalid" || body.Field != "text" || body.Error == "" {
 		t.Errorf("body = %+v", body)
+	}
+}
+
+func TestWriteJSONEncoding(t *testing.T) {
+	w := httptest.NewRecorder()
+	WriteJSON(w, http.StatusOK, map[string]string{"text": "bad \xff byte"})
+
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad \ufffd byte") {
+		t.Errorf("invalid UTF-8: status = %d, body = %q", w.Code, w.Body.String())
+	}
+
+	w = httptest.NewRecorder()
+	WriteJSON(w, http.StatusOK, math.NaN())
+
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), `"code":"internal"`) {
+		t.Errorf("unencodable: status = %d, body = %q", w.Code, w.Body.String())
 	}
 }

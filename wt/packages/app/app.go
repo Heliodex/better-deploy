@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -155,12 +157,19 @@ func ServeStorage(storeErr error, migrate func(context.Context) error, next http
 	})
 }
 
-// WriteJSON writes value as JSON with the given status.
+// WriteJSON writes value as JSON with the given status. Invalid UTF-8 is replaced, and a value that cannot be encoded becomes a 500.
 func WriteJSON(w http.ResponseWriter, status int, value any) {
+	data, err := json.Marshal(value, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		log.Printf("encode response: %v", err)
+
+		status = http.StatusInternalServerError
+		data = []byte(`{"error":"internal error","code":"` + ErrorCode(status) + `"}`)
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	data, _ := json.Marshal(value)
 	_, _ = w.Write(append(data, '\n'))
 }
 
