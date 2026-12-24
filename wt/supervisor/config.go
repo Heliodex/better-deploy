@@ -106,7 +106,13 @@ func applyValue[T any](dst, src *T) {
 
 // configETag fingerprints the runtime config for conditional reads and writes.
 func configETag(cfg appConfig) string {
-	data, _ := json.Marshal(cfg)
+	// Env is a map, so the encoding must be deterministic for the fingerprint to be stable.
+	data, err := json.Marshal(cfg, json.Deterministic(true))
+	if err != nil {
+		// An unencodable config never matches a client's ETag.
+		data = []byte(err.Error())
+	}
+
 	sum := sha256.Sum256(data)
 
 	return `"` + hex.EncodeToString(sum[:]) + `"`

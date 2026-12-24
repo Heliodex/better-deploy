@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"log"
@@ -514,10 +515,18 @@ func validateAppFetchListen(value string) error {
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
+	// App-controlled text such as log lines may hold invalid UTF-8, which would otherwise fail the whole response.
+	data, err := json.Marshal(value, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		log.Printf("encode response: %v", err)
+
+		status = http.StatusInternalServerError
+		data = []byte(`{"error":"internal error"}`)
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	data, _ := json.Marshal(value)
 	_, _ = w.Write(append(data, '\n')) //nolint:gosec // The body is escaped or JSON-encoded before writing.
 }
 
