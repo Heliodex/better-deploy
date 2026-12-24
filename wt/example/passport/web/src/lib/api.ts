@@ -23,15 +23,18 @@ export class ApiError extends Error {
 	}
 }
 
-async function parseJSON<T>(response: Response, schema: GenericSchema<T>): Promise<T> {
+async function apiError(response: Response): Promise<ApiError> {
 	const data: unknown = await response.json().catch(() => null)
+	const error = safeParse(errorResponseSchema, data)
+	if (error.success) return new ApiError(error.output.error, error.output.code, error.output.field ?? "")
 
-	if (!response.ok) {
-		const error = safeParse(errorResponseSchema, data)
-		if (error.success) throw new ApiError(error.output.error, error.output.code, error.output.field ?? "")
-		throw new ApiError(`The passport API returned ${response.status}`, "http_error")
-	}
+	return new ApiError(`The passport API returned ${response.status}`, "http_error")
+}
 
+async function parseJSON<T>(response: Response, schema: GenericSchema<T>): Promise<T> {
+	if (!response.ok) throw await apiError(response)
+
+	const data: unknown = await response.json().catch(() => null)
 	const parsed = safeParse(schema, data)
 	if (!parsed.success) throw new Error("The passport API returned an unexpected response shape.")
 
@@ -59,22 +62,12 @@ export async function createCheckin(message: string): Promise<Checkin> {
 	return parseJSON(response, checkinSchema)
 }
 
-async function throwAPIError(response: Response): Promise<never> {
-	const data: unknown = await response.json().catch(() => null)
-	const error = safeParse(errorResponseSchema, data)
-	if (error.success) throw new ApiError(error.output.error, error.output.code, error.output.field ?? "")
-
-	throw new ApiError(`The passport API returned ${response.status}`, "http_error")
-}
-
 export async function deleteCheckin(id: string): Promise<void> {
 	const response = await fetch(`/api/checkins/${encodeURIComponent(id)}`, {
 		credentials: "same-origin",
 		method: "DELETE",
 	})
-	if (response.ok) return
-
-	await throwAPIError(response)
+	if (!response.ok) throw await apiError(response)
 }
 
 export async function completeLogin(code: string, state: string): Promise<void> {
@@ -84,9 +77,7 @@ export async function completeLogin(code: string, state: string): Promise<void> 
 		headers: { "content-type": "application/json" },
 		method: "POST",
 	})
-	if (response.ok) return
-
-	await throwAPIError(response)
+	if (!response.ok) throw await apiError(response)
 }
 
 export async function logout(): Promise<{ endSessionUrl: string }> {
