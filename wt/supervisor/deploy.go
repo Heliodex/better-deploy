@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -316,6 +317,62 @@ func replaceDir(src, dst string) error {
 	}
 
 	return nil
+}
+
+// recoverReplacedDirs finishes replaceDir swaps in parent that a crash interrupted: a tree whose replacement never arrived goes back, any other old tree is removed.
+func recoverReplacedDirs(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+
+	// Suffixes are timestamps, so the newest old tree comes last and is the one to restore.
+	for _, entry := range slices.Backward(entries) {
+		hidden, isHidden := strings.CutPrefix(entry.Name(), ".")
+		name, _, isOld := strings.Cut(hidden, ".old-")
+
+		if !isHidden || !isOld || !entry.IsDir() || !validName(name) {
+			continue
+		}
+
+		old := filepath.Join(parent, entry.Name())
+		live := filepath.Join(parent, name)
+
+		if _, err := os.Lstat(live); os.IsNotExist(err) {
+			log.Printf("restoring %s after an interrupted install", live)
+
+			if err := os.Rename(old, live); err != nil {
+				log.Printf("restore %s: %v", live, err)
+			}
+
+			continue
+		}
+
+		if err := os.RemoveAll(old); err != nil {
+			log.Printf("remove %s: %v", old, err)
+		}
+	}
+}
+
+// removeStagedUploads deletes archives and bundles that an interrupted deploy or rollback left in the apps directory.
+func removeStagedUploads(appsDir string) {
+	entries, err := os.ReadDir(appsDir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		staged := strings.Contains(name, ".upload-") || strings.Contains(name, ".rollback-")
+
+		if !strings.HasPrefix(name, ".") || !staged {
+			continue
+		}
+
+		if err := os.RemoveAll(filepath.Join(appsDir, name)); err != nil {
+			log.Printf("remove staged upload %s: %v", name, err)
+		}
+	}
 }
 
 // installStatic replaces app.json and static/ in the live directory without restarting the running process.
