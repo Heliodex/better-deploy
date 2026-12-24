@@ -135,8 +135,8 @@ func probeRoute(supervisorHost, appHost, healthPath string, timeout time.Duratio
 			return http.ErrUseLastResponse
 		},
 	}
-	resp, err := client.Do(request)
 
+	resp, err := client.Do(request)
 	if err != nil {
 		report.HTTPError = err.Error()
 

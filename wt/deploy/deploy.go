@@ -296,8 +296,8 @@ func upload(cfg *deployConfig, m manifest, bundle []byte) error {
 	var body bytes.Buffer
 
 	form := multipart.NewWriter(&body)
-	part, err := form.CreateFormFile("artifact", "app.tar.gz")
 
+	part, err := form.CreateFormFile("artifact", "app.tar.gz")
 	if err != nil {
 		return err
 	}
@@ -327,8 +327,8 @@ func upload(cfg *deployConfig, m manifest, bundle []byte) error {
 	client := &http.Client{
 		Timeout: 2 * time.Minute,
 	}
-	resp, err := client.Do(req)
 
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("post bundle: %w", err)
 	}

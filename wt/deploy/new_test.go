@@ -14,6 +14,7 @@ import (
 
 func TestNewMatchesTemplate(t *testing.T) {
 	embedded := map[string]bool{}
+
 	err := fs.WalkDir(templateFS, "testdata/template", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -28,12 +29,12 @@ func TestNewMatchesTemplate(t *testing.T) {
 
 		return nil
 	})
-
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	onDisk := map[string]bool{}
+
 	err = filepath.WalkDir("testdata/template", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -78,7 +79,6 @@ func TestNewMatchesTemplate(t *testing.T) {
 
 		return nil
 	})
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,8 +193,8 @@ func TestTemplateHandlerUsesServeHTTP(t *testing.T) {
 	}
 
 	src := strings.ReplaceAll(string(data), newContractToken, "example.test/contract")
-	file, err := parser.ParseFile(token.NewFileSet(), "wasm.go", src, parser.AllErrors)
 
+	file, err := parser.ParseFile(token.NewFileSet(), "wasm.go", src, parser.AllErrors)
 	if err != nil {
 		t.Fatal(err)
 	}
