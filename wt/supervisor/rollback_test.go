@@ -406,3 +406,49 @@ func TestAtomicRollbackRetiresStoppedApp(t *testing.T) {
 		}
 	}
 }
+
+// TestFailedRollbackRemovesNewDatabase covers a snapshot with a database for an app that has none now.
+func TestFailedRollbackRemovesNewDatabase(t *testing.T) {
+	s, storage, token := atomicRollbackSupervisor(t)
+	a := spawnTestApp(t, s, "demo")
+
+	createItems(t, storage, token)
+
+	snapshot, err := s.backups.create(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deployment, err := s.deployments.record("demo", a.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bundle := filepath.Join(s.deployments.appDir("demo"), deployment.ID)
+
+	if err := os.Rename(filepath.Join(bundle, "main.cwasm"), filepath.Join(bundle, "main.wasm")); err != nil {
+		t.Fatal(err)
+	}
+
+	s.cfg.wasmtimeCompiler = filepath.Join(t.TempDir(), "missing-wasmtime")
+
+	storage.drop("demo")
+
+	if err := os.Remove(storage.databasePath("demo")); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/apps/demo/rollback/"+deployment.ID+"?backup="+snapshot.Name, nil)
+
+	req.Header.Set("Authorization", "Bearer secret")
+	s.handleRollback(rec, req, "demo", deployment.ID)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("broken rollback = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if existsPath(storage.databasePath("demo")) {
+		t.Error("the snapshot database was left behind")
+	}
+}

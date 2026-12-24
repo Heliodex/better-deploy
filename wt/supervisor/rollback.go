@@ -23,6 +23,8 @@ type (
 		DataBackup string `json:"dataBackup,omitempty"`
 		DB string `json:"db,omitempty"`
 		DBBackup string `json:"dbBackup,omitempty"`
+		// NewDB is set when the app had no database before the swap, so undoing it removes the snapshot's.
+		NewDB bool `json:"newDB,omitempty"`
 		StagedApp string `json:"stagedApp"`
 		StagedData string `json:"stagedData,omitempty"`
 		StagedDB string `json:"stagedDB,omitempty"`
@@ -113,19 +115,20 @@ func restoreAside(live, backup string, moved bool) error {
 	return os.Rename(backup, live)
 }
 
-// restoreDB puts a database backup back over the live file and drops stale WAL sidecars.
-func restoreDB(live, backup string) error {
-	if _, err := os.Stat(backup); err != nil {
+// restoreDB puts the previous database back over the live file and drops stale WAL sidecars.
+func (j rollbackJournal) restoreDB() error {
+	moved := existsPath(j.DBBackup)
+	if !moved && !j.NewDB {
 		return nil
 	}
 
-	removeSQLiteSidecars(live)
+	removeSQLiteSidecars(j.DB)
 
-	if err := os.RemoveAll(live); err != nil {
+	if err := os.RemoveAll(j.DB); err != nil || !moved {
 		return err
 	}
 
-	return os.Rename(backup, live)
+	return os.Rename(j.DBBackup, j.DB)
 }
 
 // recoverRollbacks undoes uncommitted swaps and cleans committed ones before apps load.
@@ -168,7 +171,7 @@ func recoverRollbacks(stateDir string, backups *backupManager) error {
 			}
 		} else {
 			// The app was stopped in the crashed process, so put the old halves back before loadApps starts anything.
-			if err := restoreDB(journal.DB, journal.DBBackup); err != nil {
+			if err := journal.restoreDB(); err != nil {
 				return fmt.Errorf("rollback recovery %s: restore database: %w", journal.Name, err)
 			}
 
@@ -231,7 +234,7 @@ func (p *rollbackPlan) fail(w http.ResponseWriter, cause error) {
 		removeSQLiteSidecars(journal.DB)
 	}
 
-	restoreErr := restoreDB(journal.DB, journal.DBBackup)
+	restoreErr := journal.restoreDB()
 
 	if s.storage != nil {
 		s.storage.opMu.Unlock()
@@ -343,14 +346,23 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 			return fmt.Errorf("create storage directory: %w", err)
 		}
 
-		if _, err := moveAside(p.journal.DB, p.journal.DBBackup); err != nil {
+		moved, err := moveAside(p.journal.DB, p.journal.DBBackup)
+		if err != nil {
 			return err
+		}
+
+		if !moved {
+			p.journal.NewDB = true
+
+			if err := saveRollbackJournal(p.journalPath, p.journal); err != nil {
+				return fmt.Errorf("write rollback journal: %w", err)
+			}
 		}
 
 		return os.Rename(p.stagedDB, p.journal.DB)
 	}()
 	if swapErr != nil {
-		_ = restoreDB(p.journal.DB, p.journal.DBBackup)
+		_ = p.journal.restoreDB()
 	}
 	s.storage.opMu.Unlock()
 	s.storage.resumeSessions()
@@ -371,7 +383,7 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 func (p *rollbackPlan) start(w http.ResponseWriter, name string, cfg appConfig) *app {
 	next, err := p.s.spawn(name, p.journal.AppDir, cfg)
 	if err != nil {
-		_ = restoreDB(p.journal.DB, p.journal.DBBackup)
+		_ = p.journal.restoreDB()
 		_ = restoreAside(p.journal.DataDir, p.journal.DataBackup, p.dataMoved)
 		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)
 
