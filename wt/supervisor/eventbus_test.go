@@ -186,3 +186,28 @@ func TestStorageChangePublishesBusEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestEventBusReportsGapForCursorFromBeforeRestart(t *testing.T) {
+	t.Parallel()
+
+	bus := newEventBus()
+	since := int64(500)
+
+	if _, _, _, gap := bus.subscribe("demo", "", &since); !gap {
+		t.Error("no gap on an empty bus")
+	}
+
+	if _, err := bus.publish("demo", "chat", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &since); !gap || len(replay) != 1 {
+		t.Errorf("gap = %v, replay = %v", gap, replay)
+	}
+
+	since = 1
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &since); gap || len(replay) != 0 {
+		t.Errorf("current cursor: gap = %v, replay = %v", gap, replay)
+	}
+}

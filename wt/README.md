@@ -619,7 +619,7 @@ event, err := app.Publish(ctx, wasihttp.NewClient(), "chat", map[string]string{"
 // The browser uses new EventSource("/v1/events?topic=chat")
 ```
 
-`since` replays events after that ID; omit it to start live, and a reconnect sends `Last-Event-ID` automatically. Each app keeps a bounded ring of 256 events or 1 MiB, whichever comes first. If a cursor has fallen off the ring the stream sends `event: gap` with `{"oldest":N}` before replaying, so a client can refetch instead of assuming it caught up. Per-app sequence numbers restart with the supervisor; a gap is normal after a restart.
+`since` replays events after that ID; omit it to start live, and a reconnect sends `Last-Event-ID` automatically. Each app keeps a bounded ring of 256 events or 1 MiB, whichever comes first. If a cursor has fallen off the ring the stream sends `event: gap` with `{"oldest":N}` before replaying, so a client can refetch instead of assuming it caught up. Per-app sequence numbers restart with the supervisor; a cursor from before a restart gets a `gap` (with `oldest` 0 when nothing has been published since) and then every retained event.
 
 `app.PublishTo(ctx, client, target, topic, data)` sends through the existing authenticated app-fetch path at `/apps/<target>/v1/publish`. The target's `allow_callers` list still decides whether the call is allowed, and the event lands on the target's bus for its browsers. This is the app-to-app notification path; the target component is not invoked for the publish.
 

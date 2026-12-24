@@ -206,13 +206,19 @@ func (b *eventBus) subscribe(app, topic string, since *int64) (sub *busSubscribe
 	}
 
 	if since != nil {
-		if log.ring.len() > 0 && *since < oldest-1 {
+		after := *since
+
+		// A cursor ahead of the sequence is from before a supervisor restart, so it says nothing about the events since then.
+		if after > log.next {
+			gap = true
+			after = 0
+		} else if log.ring.len() > 0 && after < oldest-1 {
 			gap = true
 		}
 
 		for i := range log.ring.len() {
 			event := log.ring.at(i)
-			if event.ID <= *since {
+			if event.ID <= after {
 				continue
 			}
 
