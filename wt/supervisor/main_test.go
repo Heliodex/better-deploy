@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -803,5 +804,56 @@ func TestExtractTarGzRejectsTraversal(t *testing.T) {
 
 	if err := extractTarGz(archive, t.TempDir()); err == nil {
 		t.Fatal("expected traversal error")
+	}
+}
+
+// TestExtractTarGzRejectsOverflowingSize covers a declared size that would wrap the running total past the limit.
+func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "bomb.tar.gz")
+
+	file, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gz := gzip.NewWriter(file)
+	tw := tar.NewWriter(gz)
+
+	for _, entry := range []struct {
+		name string
+		size int64
+	}{
+		{"small", 1},
+		{"huge", math.MaxInt64},
+	} {
+		if err := tw.WriteHeader(&tar.Header{
+			Name: entry.name,
+			Mode: 0o644,
+			Size: entry.size,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := tw.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := gz.Write(make([]byte, 1<<20)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := errors.Join(gz.Close(), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := t.TempDir()
+
+	if err := extractTarGzLimited(archive, dst, 1<<10, 10); err == nil {
+		t.Fatal("expected a size error")
+	}
+
+	if _, err := os.Stat(filepath.Join(dst, "huge")); !os.IsNotExist(err) {
+		t.Errorf("an entry over the limit was written: %v", err)
 	}
 }

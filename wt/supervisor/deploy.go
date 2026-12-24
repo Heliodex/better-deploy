@@ -183,7 +183,7 @@ func extractTarDir(target, name string) error {
 
 // extractTarReg writes one regular file, keeping the archive inside the size limit.
 func extractTarReg(tr *tar.Reader, header *tar.Header, target, name string, total *int64, maxBytes int64) error {
-	if header.Size < 0 || *total+header.Size > maxBytes {
+	if header.Size < 0 || header.Size > maxBytes-*total {
 		return errors.New("archive is too large")
 	}
 
