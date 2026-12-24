@@ -107,7 +107,8 @@ func compressResponse(res *http.Response, acceptEncoding string) error {
 		return nil
 	}
 
-	if res.StatusCode < http.StatusOK || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusNotModified {
+	// Content-Range counts bytes of the identity body, so a partial response cannot be re-encoded.
+	if res.StatusCode < http.StatusOK || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusPartialContent || res.StatusCode == http.StatusNotModified {
 		return nil
 	}
 
