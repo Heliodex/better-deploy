@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -20,7 +21,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 type (
@@ -392,18 +394,41 @@ func (s *TestServer) handleKV(w http.ResponseWriter, r *http.Request, op string)
 	}
 }
 
-// writeStorageTestSQLError maps a driver error to the storage error shape.
-func writeStorageTestSQLError(w http.ResponseWriter, err error) {
-	message := err.Error()
-	status, code := http.StatusInternalServerError, "internal"
-
-	if strings.Contains(message, "UNIQUE constraint failed") {
-		status, code = http.StatusConflict, "constraint"
-	} else if strings.Contains(message, "no such table") || strings.Contains(message, "syntax error") {
-		status, code = http.StatusBadRequest, "invalid"
+// testConstraintName names the constraints an app is likely to react to, as the supervisor does.
+func testConstraintName(code int) string {
+	switch code {
+	case sqlite3.SQLITE_CONSTRAINT_CHECK:
+		return "CHECK"
+	case sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+		return "FOREIGN KEY"
+	case sqlite3.SQLITE_CONSTRAINT_NOTNULL:
+		return "NOT NULL"
+	case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
+		return "PRIMARY KEY"
+	case sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+		return "UNIQUE"
 	}
 
-	writeStorageTestError(w, status, message, code)
+	return "CONSTRAINT"
+}
+
+// writeStorageTestSQLError maps a driver error to the supervisor's storage error shape.
+func writeStorageTestSQLError(w http.ResponseWriter, err error) {
+	status, body := http.StatusInternalServerError, errorResponse{
+		Error: err.Error(),
+		Code: "internal",
+	}
+
+	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
+		body.SQLiteCode = sqliteErr.Code()
+
+		if body.SQLiteCode&0xff == sqlite3.SQLITE_CONSTRAINT {
+			status, body.Code = http.StatusConflict, "constraint"
+			body.Constraint = testConstraintName(body.SQLiteCode)
+		}
+	}
+
+	writeStorageTestJSON(w, status, body)
 }
 
 // createSession pins one transaction for WithTx.
@@ -720,7 +745,7 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 
 // NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
 func NewTestServer() (*TestServer, error) {
-	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared", testServerSequence.Add(1))
+	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

@@ -80,3 +80,41 @@ func TestTestServerRequiresToken(t *testing.T) {
 		t.Error("wrong token was accepted")
 	}
 }
+
+func TestTestServerReportsConstraints(t *testing.T) {
+	server, err := NewTestServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer server.Close()
+
+	client := server.NewClient(server.Client())
+
+	if _, err := client.Batch(t.Context(), Statement{
+		SQL: `create table parents (id integer primary key)`,
+	}, Statement{
+		SQL: `create table children (parent integer references parents(id), name text not null unique, age integer check (age > 0))`,
+	}, Statement{
+		SQL: `insert into parents (id) values (1)`,
+	}, Statement{
+		SQL: `insert into children (parent, name, age) values (1, 'one', 1)`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for constraint, statement := range map[string]string{
+		"CHECK": `insert into children (parent, name, age) values (1, 'two', 0)`,
+		"FOREIGN KEY": `insert into children (parent, name, age) values (9, 'two', 1)`,
+		"NOT NULL": `insert into children (parent, name, age) values (1, null, 1)`,
+		"PRIMARY KEY": `insert into parents (id) values (1)`,
+		"UNIQUE": `insert into children (parent, name, age) values (1, 'one', 1)`,
+	} {
+		_, err := client.Exec(t.Context(), statement)
+
+		storageErr, ok := errors.AsType[*Error](err)
+		if !ok || storageErr.Status != http.StatusConflict || storageErr.Code != "constraint" || storageErr.Constraint != constraint || storageErr.SQLiteCode == 0 {
+			t.Errorf("%s violation = %#v", constraint, err)
+		}
+	}
+}

@@ -832,7 +832,7 @@ err = store.WithTx(ctx, func(tx *storage.Tx) error {
 })
 ```
 
-`storage.NewTestServer()` starts an isolated in-memory SQLite service that speaks the same HTTP wire format for query, exec, write, batch, transaction, migrate, sessions and KV. Like the supervisor, it rejects an applied version re-sent with different statements. `server.NewClient(server.Client())` returns a normal `*storage.Client`, so handler tests use the same code as production. The file is `//go:build !wasip1`, so it and its `modernc.org/sqlite` dependency are excluded from the wasm component; the scaffold's `main_test.go` is the reference example.
+`storage.NewTestServer()` starts an isolated in-memory SQLite service that speaks the same HTTP wire format for query, exec, write, batch, transaction, migrate, sessions and KV. Like the supervisor, it rejects an applied version re-sent with different statements, enforces foreign keys and reports a failed constraint as `409` with its name. `server.NewClient(server.Client())` returns a normal `*storage.Client`, so handler tests use the same code as production. The file is `//go:build !wasip1`, so it and its `modernc.org/sqlite` dependency are excluded from the wasm component; the scaffold's `main_test.go` is the reference example.
 
 The notes example uses a real `notes` table. The one-time migration from the old JSON value has already run on the demo deployment.
 
