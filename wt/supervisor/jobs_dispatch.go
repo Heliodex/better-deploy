@@ -38,6 +38,11 @@ func (s *jobStore) complete(id string, status int, failure error) {
 
 	defer s.mu.Unlock()
 
+	// Closing the store cancels its calls. Leave those jobs running in the file, so the next load requeues them without using up an attempt.
+	if s.closed {
+		return
+	}
+
 	for index := range s.jobs {
 		if s.jobs[index].ID != id {
 			continue
@@ -190,7 +195,7 @@ func (s *jobStore) dispatch() bool {
 	now := time.Now().UTC()
 
 	s.mu.Lock()
-	if s.running >= s.concurrency {
+	if s.closed || s.running >= s.concurrency {
 		s.mu.Unlock()
 		return false
 	}

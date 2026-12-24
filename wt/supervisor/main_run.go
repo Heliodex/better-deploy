@@ -320,6 +320,8 @@ func (s *supervisor) stopServices(adminServer *http.Server, adminCleanup func(),
 		_ = shutdownServer(adminServer, shutdownTimeout)
 	}
 
+	// Jobs stop first: a job interrupted by its app stopping would count as a failed attempt instead of being requeued.
+	s.jobs.close()
 	s.stopAll()
 
 	if s.runnerLiveness != nil {
@@ -342,7 +344,6 @@ func (s *supervisor) stopServices(adminServer *http.Server, adminCleanup func(),
 	}
 
 	s.persistResources()
-	s.jobs.close()
 	s.fetch.close()
 	s.storage.close()
 

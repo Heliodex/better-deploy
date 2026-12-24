@@ -56,6 +56,7 @@ type (
 		s *supervisor
 		mu sync.Mutex
 		stores map[string]*jobStore
+		closed bool
 	}
 
 	// jobStore is the durable queue and worker loop for one app.
@@ -140,7 +141,7 @@ func (s *jobStore) close() {
 
 // writeJobActionError maps a job action failure to its HTTP status.
 
-// close shuts down every app's job store.
+// close shuts down every app's worker. The stores stay registered, so requests that are still draining can enqueue jobs for the next start.
 func (m *jobManager) close() {
 	if m == nil {
 		return
@@ -154,7 +155,7 @@ func (m *jobManager) close() {
 		stores = append(stores, store)
 	}
 
-	m.stores = map[string]*jobStore{}
+	m.closed = true
 
 	m.mu.Unlock()
 
@@ -390,6 +391,11 @@ func (m *jobManager) start(app string, concurrency int) error {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
+
+	// A deploy that finishes during shutdown must not start a new worker.
+	if m.closed {
+		return nil
+	}
 
 	if store := m.stores[app]; store != nil {
 		store.setConcurrency(concurrency)

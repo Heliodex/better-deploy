@@ -272,3 +272,57 @@ func TestJobQueueRunsAndPersists(t *testing.T) {
 
 	waitJob(t, reloaded.store("demo"), keyed.ID, jobStatusSucceeded)
 }
+
+// TestJobInterruptedByCloseIsRequeued checks that a shutdown does not spend a job's last attempt.
+func TestJobInterruptedByCloseIsRequeued(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+
+	defer server.Close()
+
+	manager := newJobManager(filepath.Join(t.TempDir(), "jobs"), &supervisor{
+		apps: map[string]*app{"demo": {
+			name: "demo",
+			port: serverPort(t, server),
+		}},
+	})
+
+	store, err := newJobStore(manager, "demo", manager.path("demo"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job, _, err := store.enqueue(jobEnqueueRequest{
+		Path: "/run",
+		MaxAttempts: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store.dispatch()
+	<-started
+	store.close()
+
+	for deadline := time.Now().Add(5 * time.Second); store.busy(); {
+		if time.Now().After(deadline) {
+			t.Fatal("job did not stop")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	reloaded, err := newJobStore(manager, "demo", manager.path("demo"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := reloaded.get(job.ID); got.Status != jobStatusPending || got.Attempts != 0 {
+		t.Fatalf("status %s after %d attempts: %s", got.Status, got.Attempts, got.LastError)
+	}
+}
