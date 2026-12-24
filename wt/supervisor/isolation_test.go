@@ -11,7 +11,6 @@ func TestClosingOldLaunchKeepsNewIsolation(t *testing.T) {
 	s.cfg.stateDir = t.TempDir()
 	s.cgroups = newCgroupManager(fakeCgroupRoot(t))
 	s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
-
 	plans := make([]*isolationPlan, 2)
 
 	for i := range plans {

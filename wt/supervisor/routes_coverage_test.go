@@ -16,7 +16,6 @@ var openMethodRoutes = map[string][]string{
 	"/admin": {},
 	"/admin/{rest...}": {},
 	"/apps": {"GET /apps"},
-	"/apps/{rest...}": {},
 	"/apps/{name}/backups/{rest...}": {
 		"GET /apps/{name}/backups",
 		"POST /apps/{name}/backups",
@@ -47,6 +46,7 @@ var openMethodRoutes = map[string][]string{
 		"POST /apps/{name}/jobs/{id}/cancel",
 		"POST /apps/{name}/jobs/{id}/retry",
 	},
+	"/apps/{rest...}": {},
 	"/auth/tokens": {"GET /auth/tokens", "POST /auth/tokens"},
 	"/auth/tokens/{id}": {"DELETE /auth/tokens/{id}"},
 	"/healthz": {"GET /healthz"},
@@ -58,6 +58,35 @@ var openMethodRoutes = map[string][]string{
 		"POST /identity/users/{id}/password",
 	},
 	"/readyz": {"GET /readyz"},
+}
+
+// TestOpenAPIDeclaresPathParameters fails when a templated path does not declare one of its parameters.
+func TestOpenAPIDeclaresPathParameters(t *testing.T) {
+	data, err := os.ReadFile("../openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	paths, _, _ := strings.Cut(string(data), "\ncomponents:\n")
+
+	for block := range strings.SplitSeq(paths, "\n  \"/") {
+		path, rest, _ := strings.Cut(block, "\":\n")
+
+		for _, segment := range routeSegments(path) {
+			name, ok := strings.CutPrefix(segment, "{")
+			if !ok {
+				continue
+			}
+
+			name = strings.TrimSuffix(name, "}")
+
+			if strings.Contains(rest, "- name: "+name+"\n") || name == "name" && strings.Contains(rest, "/parameters/AppName") {
+				continue
+			}
+
+			t.Errorf("openapi.yaml /%s does not declare the %s parameter", path, name)
+		}
+	}
 }
 
 func newStorageServerRoutes() *routeTable {
@@ -156,35 +185,6 @@ func TestOpenAPIDocumentsRoutes(t *testing.T) {
 
 		if _, ok := documented[key]; !ok {
 			t.Errorf("openapi.yaml is missing %s", key)
-		}
-	}
-}
-
-// TestOpenAPIDeclaresPathParameters fails when a templated path does not declare one of its parameters.
-func TestOpenAPIDeclaresPathParameters(t *testing.T) {
-	data, err := os.ReadFile("../openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	paths, _, _ := strings.Cut(string(data), "\ncomponents:\n")
-
-	for block := range strings.SplitSeq(paths, "\n  \"/") {
-		path, rest, _ := strings.Cut(block, "\":\n")
-
-		for _, segment := range routeSegments(path) {
-			name, ok := strings.CutPrefix(segment, "{")
-			if !ok {
-				continue
-			}
-
-			name = strings.TrimSuffix(name, "}")
-
-			if strings.Contains(rest, "- name: "+name+"\n") || name == "name" && strings.Contains(rest, "/parameters/AppName") {
-				continue
-			}
-
-			t.Errorf("openapi.yaml /%s does not declare the %s parameter", path, name)
 		}
 	}
 }

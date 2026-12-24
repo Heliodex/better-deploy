@@ -148,8 +148,8 @@ func (s *jobStore) runJob(job appJob) (int, error) {
 	}
 
 	body := strings.NewReader(job.Body)
-
 	request, err := http.NewRequestWithContext(s.ctx, job.Method, fmt.Sprintf("http://127.0.0.1:%d%s", port, job.Path), body)
+
 	if err != nil {
 		return 0, err
 	}

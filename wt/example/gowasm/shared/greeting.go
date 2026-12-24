@@ -25,7 +25,9 @@ type (
 const MaxNameLength = 40
 
 // GreetFunc is the typed Greet API. The server sets its Callback, and the browser calls it through Invoke.
-var GreetFunc = RemoteFunc[GreetRequest, Greeting]{Name: "Greet"}
+var GreetFunc = RemoteFunc[GreetRequest, Greeting]{
+	Name: "Greet",
+}
 
 // Validate rejects names longer than MaxNameLength characters.
 func (r GreetRequest) Validate() error {

@@ -37,74 +37,11 @@ func derefLog(entry *logLine) []logLine {
 	return []logLine{*entry}
 }
 
-// printLogFrame prints the entries of one stream frame and skips a frame it cannot decode.
-func printLogFrame(cfg clientOptions, data []byte) {
-	var message struct {
-		Type string `json:"type"`
-		Logs []logLine `json:"logs"`
-		Log *logLine `json:"log"`
-	}
-
-	if err := json.Unmarshal(data, &message); err != nil {
-		return
-	}
-
-	for _, entry := range append(message.Logs, derefLog(message.Log)...) {
-		if cfg.jsonOut {
-			printReport(entry)
-			continue
-		}
-
-		fmt.Printf("%s %-6s %-10s %s\n", entry.Time, entry.Level, entry.Source, entry.Message)
-	}
-}
-
-// followLogs consumes the supervisor's SSE log stream and prints each decoded entry.
-func followLogs(cfg clientOptions, path string) error {
-	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, path, nil)
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+cfg.token)
-
-	resp, err := (&http.Client{
-		Timeout: 0,
-	}).Do(req)
-	if err != nil {
-		return err
-	}
-
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, smallResponseLimit))
-
-		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	// The first frame carries the whole backlog on one line, which is too long for a bufio.Scanner.
-	reader := bufio.NewReader(resp.Body)
-
-	for {
-		line, err := reader.ReadBytes('\n')
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-
-		if err != nil {
-			return err
-		}
-
-		if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
-			printLogFrame(cfg, data)
-		}
-	}
-}
-
 // logPath builds /apps/<name>/logs with the requested filters.
 func logPath(name string, opts logOptions) string {
-	values := url.Values{"tail": {strconv.Itoa(opts.tail)}}
+	values := url.Values{
+		"tail": {strconv.Itoa(opts.tail)},
+	}
 
 	if opts.level != "" {
 		values.Set("level", opts.level)
@@ -175,6 +112,69 @@ func parseLogOptions(cfg *clientOptions, rest []string) (string, logOptions, err
 	}
 
 	return name, opts, nil
+}
+
+// printLogFrame prints the entries of one stream frame and skips a frame it cannot decode.
+func printLogFrame(cfg clientOptions, data []byte) {
+	var message struct {
+		Type string `json:"type"`
+		Logs []logLine `json:"logs"`
+		Log *logLine `json:"log"`
+	}
+
+	if err := json.Unmarshal(data, &message); err != nil {
+		return
+	}
+
+	for _, entry := range append(message.Logs, derefLog(message.Log)...) {
+		if cfg.jsonOut {
+			printReport(entry)
+			continue
+		}
+
+		fmt.Printf("%s %-6s %-10s %s\n", entry.Time, entry.Level, entry.Source, entry.Message)
+	}
+}
+
+// followLogs consumes the supervisor's SSE log stream and prints each decoded entry.
+func followLogs(cfg clientOptions, path string) error {
+	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Authorization", "Bearer "+cfg.token)
+
+	resp, err := (&http.Client{
+		Timeout: 0,
+	}).Do(req)
+	if err != nil {
+		return err
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, smallResponseLimit))
+
+		return fmt.Errorf("status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	// The first frame carries the whole backlog on one line, which is too long for a bufio.Scanner.
+	for reader := bufio.NewReader(resp.Body); ; {
+		line, err := reader.ReadBytes('\n')
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
+			printLogFrame(cfg, data)
+		}
+	}
 }
 
 // printLogs fetches one page of logs and prints the table or raw JSON.

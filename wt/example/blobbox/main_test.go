@@ -54,6 +54,7 @@ func TestBlobAppListsFiles(t *testing.T) {
 // signedRequest builds a request carrying the supervisor's identity headers for a user whose ID is also their name.
 func signedRequest(secret, user, method, path, body string) *http.Request {
 	mac := hmac.New(sha256.New, []byte(secret))
+
 	mac.Write([]byte(user + "\n\n" + user + "\n"))
 
 	r := httptest.NewRequest(method, path, strings.NewReader(body))

@@ -114,14 +114,14 @@ func TestDeployRefusesLocalAppHostOnRemoteSupervisor(t *testing.T) {
 
 func TestLocalHost(t *testing.T) {
 	for value, want := range map[string]bool{
-		"*.localhost": true,
 		"": false,
+		"*.localhost": true,
 		"127.0.0.2": true,
 		"::1": true,
 		"LOCALHOST.": true,
 		"example.com": false,
-		"http://[::1]:8080": true,
 		"http://127.0.0.1:8080": true,
+		"http://[::1]:8080": true,
 		"https://wt.example.com": false,
 		"passport.localhost": true,
 	} {

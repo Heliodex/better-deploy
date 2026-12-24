@@ -53,44 +53,6 @@ func (k artifactKey) digest() string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// tempPath returns an unused name in dir for a tool or hardlink that must create the file itself.
-func tempPath(dir, pattern string) (string, error) {
-	file, err := os.CreateTemp(dir, pattern)
-	if err != nil {
-		return "", err
-	}
-
-	return file.Name(), errors.Join(file.Close(), os.Remove(file.Name()))
-}
-
-// installArtifact puts src at dst through a temporary hardlink or copy, so a running process never sees a partial cwasm.
-func installArtifact(src, dst string) error {
-	name, err := tempPath(filepath.Dir(dst), ".main-*.cwasm")
-	if err != nil {
-		return err
-	}
-
-	if err := os.Link(src, name); err != nil {
-		if err := copyFile(src, name); err != nil {
-			_ = os.Remove(name)
-
-			return err
-		}
-	}
-
-	if err := os.Rename(name, dst); err != nil {
-		_ = os.Remove(name)
-
-		return err
-	}
-
-	if err := os.Chmod(dst, 0o644); err != nil {
-		return fmt.Errorf("chmod %s: %w", dst, err)
-	}
-
-	return nil
-}
-
 func readArtifact(dir string) (artifactInfo, error) {
 	var info artifactInfo
 
@@ -181,6 +143,156 @@ func (s *supervisor) cachedArtifact(key artifactKey) (string, time.Time, bool) {
 	return path, info.ModTime().UTC(), true
 }
 
+// keepExistingArtifact handles a failed compile when the bundle already has a usable main.cwasm.
+func (s *supervisor) keepExistingArtifact(dir, cwasm string, recorded artifactInfo, recordErr error, current artifactInfo, requireEpoch bool, compileErr error) (bool, error) {
+	if _, statErr := os.Stat(cwasm); statErr != nil {
+		return false, fmt.Errorf("compile main.wasm: %w", compileErr)
+	}
+
+	// A runtime-only wasmtime cannot compile. Keep a precompiled artifact so upgrades still work when nothing changed.
+	if recordErr == nil && recorded.WasmSHA256 != "" && recorded.WasmSHA256 != current.WasmSHA256 {
+		return false, fmt.Errorf("main.cwasm is for wasm %s, not %s: %w", recorded.WasmSHA256, current.WasmSHA256, compileErr)
+	}
+
+	if requireEpoch && (recordErr != nil || !recorded.Epoch) {
+		log.Printf("app artifact %s: request_timeout needs epoch interruption, but rebuilding failed: %v", filepath.Base(dir), compileErr)
+	} else {
+		log.Printf("app artifact %s: keeping existing main.cwasm: %v", filepath.Base(dir), compileErr)
+	}
+
+	// The cwasm was kept, so launch with the epoch flag it was compiled with even when the cache key differs only by a runtime version suffix.
+	if recordErr == nil {
+		return recorded.Epoch, nil
+	}
+
+	return false, nil
+}
+
+// pruneArtifactCache removes the oldest entries until the cache fits its byte cap, never removing the entry just stored.
+func (s *supervisor) pruneArtifactCache(keep string) {
+	type cacheEntry struct {
+		path string
+		size int64
+		mod time.Time
+	}
+
+	dir := filepath.Join(s.artifactCacheDir(), "cwasm")
+	entries, err := os.ReadDir(dir)
+
+	if err != nil {
+		return
+	}
+
+	var (
+		files []cacheEntry
+		total int64
+	)
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".cwasm") {
+			continue
+		}
+
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+
+		path := filepath.Join(dir, entry.Name())
+		total += info.Size()
+
+		if path == keep {
+			continue
+		}
+
+		files = append(files, cacheEntry{
+			path: path,
+			size: info.Size(),
+			mod: info.ModTime(),
+		})
+	}
+
+	limit := s.artifactCacheMaxBytes()
+	budget := byteBudget{
+		name: "artifact cache",
+		limit: limit,
+	}
+
+	if !budget.exceeded(total) {
+		return
+	}
+
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].mod.Before(files[j].mod)
+	})
+
+	for _, file := range files {
+		if !budget.exceeded(total) {
+			break
+		}
+
+		if err := os.Remove(file.path); err != nil {
+			log.Printf("artifact cache: remove %s: %v", filepath.Base(file.path), err)
+			continue
+		}
+
+		total -= file.size
+	}
+}
+
+// wasmtimeVersion reports the configured runtime's version, cached because it only changes with the binary.
+func (s *supervisor) wasmtimeVersion() string {
+	s.versionOnce.Do(func() {
+		out, err := exec.CommandContext(context.Background(), s.cfg.wasmtime, "--version").Output()
+		if err != nil {
+			log.Printf("wasmtime version: %v", err)
+			return
+		}
+
+		s.version = strings.TrimSpace(string(out))
+	})
+
+	return s.version
+}
+
+// tempPath returns an unused name in dir for a tool or hardlink that must create the file itself.
+func tempPath(dir, pattern string) (string, error) {
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+
+	return file.Name(), errors.Join(file.Close(), os.Remove(file.Name()))
+}
+
+// installArtifact puts src at dst through a temporary hardlink or copy, so a running process never sees a partial cwasm.
+func installArtifact(src, dst string) error {
+	name, err := tempPath(filepath.Dir(dst), ".main-*.cwasm")
+	if err != nil {
+		return err
+	}
+
+	if err := os.Link(src, name); err != nil {
+		if err := copyFile(src, name); err != nil {
+			_ = os.Remove(name)
+
+			return err
+		}
+	}
+
+	if err := os.Rename(name, dst); err != nil {
+		_ = os.Remove(name)
+
+		return err
+	}
+
+	if err := os.Chmod(dst, 0o644); err != nil {
+		return fmt.Errorf("chmod %s: %w", dst, err)
+	}
+
+	return nil
+}
+
 // compileCachedArtifact compiles main.wasm into the cache through a temporary file, never writing the live cwasm in place.
 // The explicit --target selects the target's baseline CPU features, which is what artifactCPUFeatures records.
 func (s *supervisor) compileCachedArtifact(dir, wasm string, key artifactKey) (string, error) {
@@ -269,123 +381,11 @@ func (s *supervisor) importCachedArtifact(src string, key artifactKey) (string, 
 	return dst, nil
 }
 
-// keepExistingArtifact handles a failed compile when the bundle already has a usable main.cwasm.
-func (s *supervisor) keepExistingArtifact(dir, cwasm string, recorded artifactInfo, recordErr error, current artifactInfo, requireEpoch bool, compileErr error) (bool, error) {
-	if _, statErr := os.Stat(cwasm); statErr != nil {
-		return false, fmt.Errorf("compile main.wasm: %w", compileErr)
-	}
-
-	// A runtime-only wasmtime cannot compile. Keep a precompiled artifact so upgrades still work when nothing changed.
-	if recordErr == nil && recorded.WasmSHA256 != "" && recorded.WasmSHA256 != current.WasmSHA256 {
-		return false, fmt.Errorf("main.cwasm is for wasm %s, not %s: %w", recorded.WasmSHA256, current.WasmSHA256, compileErr)
-	}
-
-	if requireEpoch && (recordErr != nil || !recorded.Epoch) {
-		log.Printf("app artifact %s: request_timeout needs epoch interruption, but rebuilding failed: %v", filepath.Base(dir), compileErr)
-	} else {
-		log.Printf("app artifact %s: keeping existing main.cwasm: %v", filepath.Base(dir), compileErr)
-	}
-
-	// The cwasm was kept, so launch with the epoch flag it was compiled with even when the cache key differs only by a runtime version suffix.
-	if recordErr == nil {
-		return recorded.Epoch, nil
-	}
-
-	return false, nil
-}
-
-// pruneArtifactCache removes the oldest entries until the cache fits its byte cap, never removing the entry just stored.
-func (s *supervisor) pruneArtifactCache(keep string) {
-	type cacheEntry struct {
-		path string
-		size int64
-		mod time.Time
-	}
-
-	dir := filepath.Join(s.artifactCacheDir(), "cwasm")
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-
-	var (
-		files []cacheEntry
-		total int64
-	)
-
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".cwasm") {
-			continue
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-
-		path := filepath.Join(dir, entry.Name())
-		total += info.Size()
-
-		if path == keep {
-			continue
-		}
-
-		files = append(files, cacheEntry{
-			path: path,
-			size: info.Size(),
-			mod: info.ModTime(),
-		})
-	}
-
-	limit := s.artifactCacheMaxBytes()
-	budget := byteBudget{
-		name: "artifact cache",
-		limit: limit,
-	}
-
-	if !budget.exceeded(total) {
-		return
-	}
-
-	sort.Slice(files, func(i, j int) bool {
-		return files[i].mod.Before(files[j].mod)
-	})
-
-	for _, file := range files {
-		if !budget.exceeded(total) {
-			break
-		}
-
-		if err := os.Remove(file.path); err != nil {
-			log.Printf("artifact cache: remove %s: %v", filepath.Base(file.path), err)
-			continue
-		}
-
-		total -= file.size
-	}
-}
-
-// wasmtimeVersion reports the configured runtime's version, cached because it only changes with the binary.
-func (s *supervisor) wasmtimeVersion() string {
-	s.versionOnce.Do(func() {
-		out, err := exec.CommandContext(context.Background(), s.cfg.wasmtime, "--version").Output()
-		if err != nil {
-			log.Printf("wasmtime version: %v", err)
-			return
-		}
-
-		s.version = strings.TrimSpace(string(out))
-	})
-
-	return s.version
-}
-
 // wasmFileInfo hashes main.wasm and reports its size.
 func wasmFileInfo(dir string) (string, int64, error) {
 	path := filepath.Join(dir, "main.wasm")
-
 	info, err := os.Stat(path)
+
 	if err != nil {
 		return "", 0, err
 	}

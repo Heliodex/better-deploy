@@ -54,23 +54,6 @@ type (
 
 var errAuthTokenNotFound = errors.New("token not found")
 
-// info returns the public view of a token.
-func (t authToken) info() authTokenInfo {
-	info := authTokenInfo{
-		ID: t.ID,
-		Name: t.Name,
-		Role: t.Role,
-		Apps: slices.Clone(t.Apps),
-		CreatedAt: t.CreatedAt,
-	}
-
-	if !t.ExpiresAt.IsZero() {
-		info.ExpiresAt = &t.ExpiresAt
-	}
-
-	return info
-}
-
 func (s *authStore) count() int {
 	if s == nil {
 		return 0
@@ -81,37 +64,6 @@ func (s *authStore) count() int {
 	defer s.mu.RUnlock()
 
 	return len(s.tokens)
-}
-
-// list returns token metadata without hashes, sorted by creation time.
-func (s *authStore) list() []authTokenInfo {
-	if s == nil {
-		return []authTokenInfo{}
-	}
-
-	s.mu.RLock()
-
-	defer s.mu.RUnlock()
-
-	out := make([]authTokenInfo, 0, len(s.tokens))
-
-	for _, token := range s.tokens {
-		out = append(out, token.info())
-	}
-
-	slices.SortFunc(out, func(a, b authTokenInfo) int {
-		if a.CreatedAt.Equal(b.CreatedAt) {
-			return strings.Compare(a.ID, b.ID)
-		}
-
-		if a.CreatedAt.Before(b.CreatedAt) {
-			return -1
-		}
-
-		return 1
-	})
-
-	return out
 }
 
 // saveLocked writes the auth file atomically; the caller holds the write lock.
@@ -163,6 +115,54 @@ func (s *authStore) remove(id string) error {
 	}
 
 	return nil
+}
+
+// info returns the public view of a token.
+func (t authToken) info() authTokenInfo {
+	info := authTokenInfo{
+		ID: t.ID,
+		Name: t.Name,
+		Role: t.Role,
+		Apps: slices.Clone(t.Apps),
+		CreatedAt: t.CreatedAt,
+	}
+
+	if !t.ExpiresAt.IsZero() {
+		info.ExpiresAt = &t.ExpiresAt
+	}
+
+	return info
+}
+
+// list returns token metadata without hashes, sorted by creation time.
+func (s *authStore) list() []authTokenInfo {
+	if s == nil {
+		return []authTokenInfo{}
+	}
+
+	s.mu.RLock()
+
+	defer s.mu.RUnlock()
+
+	out := make([]authTokenInfo, 0, len(s.tokens))
+
+	for _, token := range s.tokens {
+		out = append(out, token.info())
+	}
+
+	slices.SortFunc(out, func(a, b authTokenInfo) int {
+		if a.CreatedAt.Equal(b.CreatedAt) {
+			return strings.Compare(a.ID, b.ID)
+		}
+
+		if a.CreatedAt.Before(b.CreatedAt) {
+			return -1
+		}
+
+		return 1
+	})
+
+	return out
 }
 
 // normaliseTokenApps validates an app allowlist. Admin tokens imply every app. Other roles need an explicit list or "*".

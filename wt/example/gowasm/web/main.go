@@ -20,10 +20,11 @@ func setText(doc js.Value, id, text string) {
 func ask(doc js.Value, name string) {
 	setText(doc, "reply", "Asking the server...")
 
-	greeting, err := Invoke(shared.GreetFunc, shared.GreetRequest{Name: name})
+	greeting, err := Invoke(shared.GreetFunc, shared.GreetRequest{
+		Name: name,
+	})
 	if err != nil {
 		setText(doc, "reply", "Request failed: "+err.Error())
-
 		return
 	}
 
@@ -37,25 +38,26 @@ func main() {
 
 	// The character count and validation run in the browser on every keystroke, with no network call.
 	input.Call("addEventListener", "input", js.FuncOf(func(_ js.Value, _ []js.Value) any {
-		req := shared.GreetRequest{Name: input.Get("value").String()}
+		req := shared.GreetRequest{
+			Name: input.Get("value").String(),
+		}
+
 		if err := req.Validate(); err != nil {
 			setText(doc, "count", err.Error())
-
 			return nil
 		}
 
 		count := utf8.RuneCountInString(req.Name)
+
 		setText(doc, "count", fmt.Sprintf("%d of %d characters, checked by the shared Validate in the browser", count, shared.MaxNameLength))
 
 		return nil
 	}))
-
 	button.Call("addEventListener", "click", js.FuncOf(func(_ js.Value, _ []js.Value) any {
 		go ask(doc, input.Get("value").String())
 
 		return nil
 	}))
-
 	button.Set("disabled", false)
 	setText(doc, "count", "Go runtime ready. Type a name.")
 

@@ -16,7 +16,6 @@ func TestSnapshotSurvivesInvalidErrorText(t *testing.T) {
 		name: "demo",
 		lastError: "bad \xff text",
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 
 	defer cancel()

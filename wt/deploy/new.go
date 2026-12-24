@@ -253,8 +253,8 @@ func writeContractlessScaffold(abs string) (int, error) {
 	}
 
 	manifestPath := filepath.Join(abs, "app.json")
-
 	data, err := os.ReadFile(manifestPath)
+
 	if err != nil {
 		return 0, err
 	}
@@ -268,8 +268,8 @@ func writeContractlessScaffold(abs string) (int, error) {
 	}
 
 	contractPath := filepath.Join(abs, "web", "src", "lib", "contract.ts")
-
 	contractData, err := os.ReadFile(contractPath)
+
 	if err != nil {
 		return 0, err
 	}

@@ -72,8 +72,8 @@ func TestDatabaseExportImportAndMaintenance(t *testing.T) {
 	var formBody bytes.Buffer
 
 	form := multipart.NewWriter(&formBody)
-
 	part, err := form.CreateFormFile("database", "notes.db")
+
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -280,22 +280,6 @@ func (s *storageServer) checkTemp() {
 	s.tempOver.Store(budget.observe(size))
 }
 
-// opLock returns the app's database lock. Entries outlive a dropped app, because a waiter may still hold the pointer.
-// Lock order: pause the app's sessions, then its opLock, then mu.
-func (s *storageServer) opLock(app string) *sync.RWMutex {
-	s.mu.Lock()
-
-	defer s.mu.Unlock()
-
-	lock := s.opLocks[app]
-	if lock == nil {
-		lock = &sync.RWMutex{}
-		s.opLocks[app] = lock
-	}
-
-	return lock
-}
-
 func (s *storageServer) close() {
 	_ = s.server.Close()
 
@@ -381,6 +365,22 @@ func (s *storageServer) monitorTemp(ctx context.Context) {
 			s.checkTemp()
 		}
 	}
+}
+
+// opLock returns the app's database lock. Entries outlive a dropped app, because a waiter may still hold the pointer.
+// Lock order: pause the app's sessions, then its opLock, then mu.
+func (s *storageServer) opLock(app string) *sync.RWMutex {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	lock := s.opLocks[app]
+	if lock == nil {
+		lock = &sync.RWMutex{}
+		s.opLocks[app] = lock
+	}
+
+	return lock
 }
 
 // restoreToken carries an app's storage token across a supervisor handover.

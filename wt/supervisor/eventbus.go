@@ -158,33 +158,6 @@ func (b *eventBus) remove(app string) {
 	log.mu.Unlock()
 }
 
-// unsubscribe removes a live subscriber from an app's event log.
-func (b *eventBus) unsubscribe(app string, sub *busSubscriber) {
-	if b == nil || sub == nil {
-		return
-	}
-
-	b.mu.Lock()
-
-	log := b.apps[app]
-
-	b.mu.Unlock()
-
-	if log == nil {
-		return
-	}
-
-	log.mu.Lock()
-	delete(log.subs, sub)
-	log.mu.Unlock()
-}
-
-func newEventBus() *eventBus {
-	return &eventBus{
-		apps: map[string]*appEventLog{},
-	}
-}
-
 // subscribe atomically snapshots the replay window and registers the live channel.
 // A nil since means live only; a non-nil since replays events newer than it.
 func (b *eventBus) subscribe(app, topic string, since *int64) (sub *busSubscriber, replay []busEvent, oldest int64, gap bool) {
@@ -230,4 +203,31 @@ func (b *eventBus) subscribe(app, topic string, since *int64) (sub *busSubscribe
 	log.subs[sub] = struct{}{}
 
 	return sub, replay, oldest, gap
+}
+
+// unsubscribe removes a live subscriber from an app's event log.
+func (b *eventBus) unsubscribe(app string, sub *busSubscriber) {
+	if b == nil || sub == nil {
+		return
+	}
+
+	b.mu.Lock()
+
+	log := b.apps[app]
+
+	b.mu.Unlock()
+
+	if log == nil {
+		return
+	}
+
+	log.mu.Lock()
+	delete(log.subs, sub)
+	log.mu.Unlock()
+}
+
+func newEventBus() *eventBus {
+	return &eventBus{
+		apps: map[string]*appEventLog{},
+	}
 }

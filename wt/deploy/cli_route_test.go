@@ -81,26 +81,6 @@ func TestRunRouteCheckFlagsAfterApp(t *testing.T) {
 	}
 }
 
-func TestRunRouteCheckUsesTimeoutFlag(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/apps/demo" {
-			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
-			return
-		}
-
-		select {
-		case <-r.Context().Done():
-		case <-time.After(2 * time.Second):
-		}
-	}))
-
-	defer server.Close()
-
-	if err := runRoute([]string{"check", "demo", "--timeout", "300ms", testHostFlag, server.URL}); err == nil || !strings.Contains(err.Error(), "is not routed") {
-		t.Errorf("error = %v, want the probe to time out", err)
-	}
-}
-
 func TestRunRouteCheckMissing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -117,5 +97,26 @@ func TestRunRouteCheckMissing(t *testing.T) {
 
 	if err := runRoute([]string{"check", "demo", testHostFlag, server.URL}); err == nil || !strings.Contains(err.Error(), "is not routed") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRunRouteCheckUsesTimeoutFlag(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apps/demo" {
+			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
+
+			return
+		}
+
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}))
+
+	defer server.Close()
+
+	if err := runRoute([]string{"check", "demo", "--timeout", "300ms", testHostFlag, server.URL}); err == nil || !strings.Contains(err.Error(), "is not routed") {
+		t.Errorf("error = %v, want the probe to time out", err)
 	}
 }

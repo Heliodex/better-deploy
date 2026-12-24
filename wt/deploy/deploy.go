@@ -34,6 +34,7 @@ type (
 // baseURL adds https when host has no scheme and strips a trailing slash.
 func baseURL(host string) string {
 	host = strings.TrimSuffix(host, "/")
+
 	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
 		return host
 	}
@@ -295,8 +296,8 @@ func upload(cfg *deployConfig, m manifest, bundle []byte) error {
 	var body bytes.Buffer
 
 	form := multipart.NewWriter(&body)
-
 	part, err := form.CreateFormFile("artifact", "app.tar.gz")
+
 	if err != nil {
 		return err
 	}
@@ -326,8 +327,8 @@ func upload(cfg *deployConfig, m manifest, bundle []byte) error {
 	client := &http.Client{
 		Timeout: 2 * time.Minute,
 	}
-
 	resp, err := client.Do(req)
+
 	if err != nil {
 		return fmt.Errorf("post bundle: %w", err)
 	}

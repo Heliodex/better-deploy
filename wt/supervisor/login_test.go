@@ -29,27 +29,6 @@ func TestLoginIgnoresForwardedProtoFromUntrustedPeer(t *testing.T) {
 	}
 }
 
-func TestLoginLimiterPrunesExpiredAddresses(t *testing.T) {
-	limiter := newLoginLimiter()
-	start := time.Now()
-
-	for i := range loginMaxTrackedAddresses {
-		limiter.allow(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
-	}
-
-	if got := len(limiter.attempts); got != loginMaxTrackedAddresses {
-		t.Fatalf("tracked = %d, want %d", got, loginMaxTrackedAddresses)
-	}
-
-	later := start.Add(loginWindow + time.Second)
-
-	limiter.allow("192.0.2.1", later)
-
-	if got := len(limiter.attempts); got != 1 {
-		t.Errorf("tracked after expiry = %d, want 1", got)
-	}
-}
-
 func TestLoginLimiterCapsNewAddressesWhenFull(t *testing.T) {
 	limiter := newLoginLimiter()
 	start := time.Now()
@@ -68,6 +47,27 @@ func TestLoginLimiterCapsNewAddressesWhenFull(t *testing.T) {
 
 	if allowed, wait := limiter.allow("198.51.100.1", start.Add(time.Second)); allowed || wait <= 0 {
 		t.Errorf("overflow address allowed = %t, wait = %s; want blocked", allowed, wait)
+	}
+}
+
+func TestLoginLimiterPrunesExpiredAddresses(t *testing.T) {
+	limiter := newLoginLimiter()
+	start := time.Now()
+
+	for i := range loginMaxTrackedAddresses {
+		limiter.allow(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
+	}
+
+	if got := len(limiter.attempts); got != loginMaxTrackedAddresses {
+		t.Fatalf("tracked = %d, want %d", got, loginMaxTrackedAddresses)
+	}
+
+	later := start.Add(loginWindow + time.Second)
+
+	limiter.allow("192.0.2.1", later)
+
+	if got := len(limiter.attempts); got != 1 {
+		t.Errorf("tracked after expiry = %d, want 1", got)
 	}
 }
 

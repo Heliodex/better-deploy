@@ -35,48 +35,9 @@ func TestSQLiteString(t *testing.T) {
 	}
 }
 
-func TestWALAutoCheckpoint(t *testing.T) {
-	cases := map[int64]int{
-		0: storageWALAutoCheckpoint,
-		1 << 20: 64,
-		8 << 20: 512,
-		64 << 20: storageWALAutoCheckpoint,
-		1 << 30: storageWALAutoCheckpoint,
-	}
-
-	for quota, want := range cases {
-		if got := walAutoCheckpoint(quota); got != want {
-			t.Errorf("walAutoCheckpoint(%d) = %d, want %d", quota, got, want)
-		}
-	}
-}
-
-func storageConnPragma(t *testing.T, conn *sql.Conn, query string) (value int64) {
-	t.Helper()
-
-	if err := conn.QueryRowContext(context.Background(), query).Scan(&value); err != nil {
-		t.Fatalf("%s: %v", query, err)
-	}
-
-	return
-}
-
-func TestValidateStorageListen(t *testing.T) {
-	for _, value := range []string{"127.0.0.1:0", "localhost:9000", "[::1]:9000"} {
-		if err := validateStorageListen(value); err != nil {
-			t.Errorf("validateStorageListen(%q): %v", value, err)
-		}
-	}
-
-	for _, value := range []string{"", ":9000", "0.0.0.0:9000", "192.0.2.1:9000", "example.com:9000"} {
-		if err := validateStorageListen(value); err == nil {
-			t.Errorf("validateStorageListen(%q) accepted a non-loopback listener", value)
-		}
-	}
-}
-
 func TestStorageDatabaseFilesArePrivate(t *testing.T) {
 	root := t.TempDir()
+
 	if err := os.Chmod(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +75,46 @@ func TestStorageDatabaseFilesArePrivate(t *testing.T) {
 			t.Errorf("permissions for %s = %o, want %o", tc.path, got, tc.want)
 		}
 	}
+}
+
+func TestValidateStorageListen(t *testing.T) {
+	for _, value := range []string{"127.0.0.1:0", "localhost:9000", "[::1]:9000"} {
+		if err := validateStorageListen(value); err != nil {
+			t.Errorf("validateStorageListen(%q): %v", value, err)
+		}
+	}
+
+	for _, value := range []string{"", ":9000", "0.0.0.0:9000", "192.0.2.1:9000", "example.com:9000"} {
+		if err := validateStorageListen(value); err == nil {
+			t.Errorf("validateStorageListen(%q) accepted a non-loopback listener", value)
+		}
+	}
+}
+
+func TestWALAutoCheckpoint(t *testing.T) {
+	cases := map[int64]int{
+		0: storageWALAutoCheckpoint,
+		1 << 20: 64,
+		8 << 20: 512,
+		64 << 20: storageWALAutoCheckpoint,
+		1 << 30: storageWALAutoCheckpoint,
+	}
+
+	for quota, want := range cases {
+		if got := walAutoCheckpoint(quota); got != want {
+			t.Errorf("walAutoCheckpoint(%d) = %d, want %d", quota, got, want)
+		}
+	}
+}
+
+func storageConnPragma(t *testing.T, conn *sql.Conn, query string) (value int64) {
+	t.Helper()
+
+	if err := conn.QueryRowContext(context.Background(), query).Scan(&value); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+
+	return
 }
 
 func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {

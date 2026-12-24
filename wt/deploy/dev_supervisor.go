@@ -17,6 +17,18 @@ import (
 	"time"
 )
 
+// checkPortFree fails when another process, often an earlier wt dev, already serves the address and would answer the health check.
+func checkPortFree(address string) error {
+	var listenConfig net.ListenConfig
+
+	listener, err := listenConfig.Listen(context.Background(), "tcp", address)
+	if err != nil {
+		return fmt.Errorf("dev supervisor port: %w; stop the other process or pass --port", err)
+	}
+
+	return listener.Close()
+}
+
 // devAddresses returns the loopback app and admin listener addresses.
 func devAddresses(cfg *devConfig) (addr, adminAddr string) {
 	return fmt.Sprintf("127.0.0.1:%d", cfg.port), fmt.Sprintf("127.0.0.1:%d", cfg.adminPort)
@@ -123,18 +135,6 @@ func prepareDevState(workDir string) (appsDir, stateDir string, err error) {
 	return appsDir, stateDir, nil
 }
 
-// checkPortFree fails when another process, often an earlier wt dev, already serves the address and would answer the health check.
-func checkPortFree(address string) error {
-	var listenConfig net.ListenConfig
-
-	listener, err := listenConfig.Listen(context.Background(), "tcp", address)
-	if err != nil {
-		return fmt.Errorf("dev supervisor port: %w; stop the other process or pass --port", err)
-	}
-
-	return listener.Close()
-}
-
 // probeHealthy reports whether url answers with a success status.
 func probeHealthy(client *http.Client, url string) bool {
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
@@ -209,7 +209,6 @@ func startDevSupervisor(supervisor string, cfg *devConfig, appsDir, stateDir, ad
 
 	if err := waitHealthy("http://"+addr+"/healthz", devProbeTimeout, exited); err != nil {
 		stop()
-
 		return nil, err
 	}
 

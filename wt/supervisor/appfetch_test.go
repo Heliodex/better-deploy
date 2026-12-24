@@ -70,6 +70,43 @@ func TestAppArgsExposeInternalFetchAndPerAppURLs(t *testing.T) {
 	}
 }
 
+func TestAppFetchKeepsEncodedPath(t *testing.T) {
+	s := testSupervisor()
+	s.storage = &storageServer{
+		tokens: map[string]string{},
+	}
+	s.apps["caller"] = &app{
+		name: "caller",
+	}
+
+	var got string
+
+	backendApp(t, s, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = r.RequestURI
+	}), appConfig{
+		Host: "demo.localhost",
+		AllowCallers: []string{"caller"},
+	})
+
+	for path, want := range map[string]string{
+		"/apps/demo": "/",
+		"/apps/demo/files/a%20b": "/files/a%20b",
+		"/apps/demo/files/a%2Fb?x=1": "/files/a%2Fb?x=1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+
+		req.Header.Set("Authorization", "Bearer "+s.storage.tokenFor("caller"))
+
+		rec := httptest.NewRecorder()
+
+		s.handleAppFetch(rec, req)
+
+		if rec.Code != http.StatusOK || got != want {
+			t.Errorf("app fetch %s = %d, app saw %q, want %q", path, rec.Code, got, want)
+		}
+	}
+}
+
 func TestAppFetchPathParsing(t *testing.T) {
 	for _, test := range []struct {
 		path, target, rest string
@@ -245,42 +282,5 @@ func TestAppFetchSignsCallerAndForwards(t *testing.T) {
 
 	if rec.Body.String() != `{"ok":true}` {
 		t.Errorf("response = %q", rec.Body.String())
-	}
-}
-
-func TestAppFetchKeepsEncodedPath(t *testing.T) {
-	s := testSupervisor()
-	s.storage = &storageServer{
-		tokens: map[string]string{},
-	}
-	s.apps["caller"] = &app{
-		name: "caller",
-	}
-
-	var got string
-
-	backendApp(t, s, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		got = r.RequestURI
-	}), appConfig{
-		Host: "demo.localhost",
-		AllowCallers: []string{"caller"},
-	})
-
-	for path, want := range map[string]string{
-		"/apps/demo/files/a%2Fb?x=1": "/files/a%2Fb?x=1",
-		"/apps/demo/files/a%20b": "/files/a%20b",
-		"/apps/demo": "/",
-	} {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-
-		req.Header.Set("Authorization", "Bearer "+s.storage.tokenFor("caller"))
-
-		rec := httptest.NewRecorder()
-
-		s.handleAppFetch(rec, req)
-
-		if rec.Code != http.StatusOK || got != want {
-			t.Errorf("app fetch %s = %d, app saw %q, want %q", path, rec.Code, got, want)
-		}
 	}
 }

@@ -43,6 +43,137 @@ func newRunnerStream(id string) *runnerStream {
 	}
 }
 
+func (c *runnerClient) Err() error {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	return c.closeErr
+}
+
+func (c *runnerClient) RunnerPID() int {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	return c.runnerPID
+}
+
+func (c *runnerClient) Snapshot() []runnerAppInfo {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	return append([]runnerAppInfo(nil), c.snapshot...)
+}
+
+// dropStream forgets a launch that never started.
+func (c *runnerClient) dropStream(id string) {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	delete(c.streams, id)
+}
+
+// send writes one request to the runner connection.
+func (c *runnerClient) send(request runnerRequest) error {
+	data, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+
+	data = append(data, '\n')
+
+	c.writeMu.Lock()
+
+	defer c.writeMu.Unlock()
+
+	select {
+	case <-c.done:
+		return errors.New("runner connection closed")
+	default:
+	}
+
+	_, err = c.conn.Write(data)
+
+	return err
+}
+
+// Go releases a started app past its setup handshake.
+func (c *runnerClient) Go(id string) error {
+	return c.send(runnerRequest{
+		Op: runnerOpGo,
+		ID: id,
+	})
+}
+
+// Stop asks the runner to terminate one app.
+func (c *runnerClient) Stop(id string) error {
+	return c.send(runnerRequest{
+		Op: runnerOpStop,
+		ID: id,
+	})
+}
+
+// startStream registers the stream for a new launch before its start request is sent.
+func (c *runnerClient) startStream(id string) *runnerStream {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	stream := newRunnerStream(id)
+	stream.claimed = true
+	c.streams[id] = stream
+
+	return stream
+}
+
+// Start sends a start request and waits for the runner's started event.
+func (c *runnerClient) Start(request runnerStartRequest) (_ *runnerStream, _ runnerEvent, err error) {
+	stream := c.startStream(request.ID)
+
+	defer func() {
+		if err != nil {
+			c.dropStream(request.ID)
+		}
+	}()
+
+	if err := c.send(runnerRequest{
+		Op: runnerOpStart,
+		Start: &request,
+	}); err != nil {
+		return nil, runnerEvent{}, err
+	}
+
+	select {
+	case event := <-stream.started:
+		if event.Op == "error" || event.Error != "" {
+			return nil, event, fmt.Errorf("%w: %s", errAppStart, event.Error)
+		}
+
+		return stream, event, nil
+	case <-time.After(runnerRequestTimeout):
+		_ = c.send(runnerRequest{
+			Op: runnerOpStop,
+			ID: stream.name,
+		})
+
+		return nil, runnerEvent{}, errors.New("timed out waiting for the runner to start the app")
+	case <-c.done:
+		return nil, runnerEvent{}, c.Err()
+	}
+}
+
+// stream returns the open stream for one launch, or nil.
+func (c *runnerClient) stream(id string) *runnerStream {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	return c.streams[id]
+}
+
 // exit records the process's only exit event.
 func (s *runnerStream) exit(event runnerEvent) {
 	s.setupFailed.Store(event.SetupFailed)
@@ -91,37 +222,43 @@ func (c *runnerClient) Close() {
 	c.fail(errors.New("runner client closed"))
 }
 
-func (c *runnerClient) Err() error {
-	c.mu.Lock()
+// Shutdown asks the runner to exit and closes the client.
+func (c *runnerClient) Shutdown() error {
+	err := c.send(runnerRequest{
+		Op: runnerOpShutdown,
+	})
 
-	defer c.mu.Unlock()
+	c.Close()
 
-	return c.closeErr
+	return err
 }
 
-func (c *runnerClient) RunnerPID() int {
+// Stream claims the events of a process from the runner snapshot. A process that is no longer known has already exited.
+func (c *runnerClient) Stream(id string) *runnerStream {
 	c.mu.Lock()
 
 	defer c.mu.Unlock()
 
-	return c.runnerPID
-}
+	stream := c.streams[id]
+	if stream == nil {
+		stream = newRunnerStream(id)
 
-func (c *runnerClient) Snapshot() []runnerAppInfo {
-	c.mu.Lock()
+		stream.exit(runnerEvent{
+			Op: runnerOpExited,
+			ID: id,
+			Error: "app is not running",
+		})
 
-	defer c.mu.Unlock()
+		return stream
+	}
 
-	return append([]runnerAppInfo(nil), c.snapshot...)
-}
+	stream.claimed = true
 
-// stream returns the open stream for one launch, or nil.
-func (c *runnerClient) stream(id string) *runnerStream {
-	c.mu.Lock()
+	if len(stream.exited) > 0 {
+		delete(c.streams, id)
+	}
 
-	defer c.mu.Unlock()
-
-	return c.streams[id]
+	return stream
 }
 
 // finish delivers a process's exit. The stream is forgotten once a consumer holds it; an unclaimed one waits for its app to be adopted.
@@ -184,34 +321,6 @@ func (c *runnerClient) dispatch(event runnerEvent) {
 			// A slow supervisor loses log lines rather than blocking every app's output.
 		}
 	}
-}
-
-// Stream claims the events of a process from the runner snapshot. A process that is no longer known has already exited.
-func (c *runnerClient) Stream(id string) *runnerStream {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	stream := c.streams[id]
-	if stream == nil {
-		stream = newRunnerStream(id)
-
-		stream.exit(runnerEvent{
-			Op: runnerOpExited,
-			ID: id,
-			Error: "app is not running",
-		})
-
-		return stream
-	}
-
-	stream.claimed = true
-
-	if len(stream.exited) > 0 {
-		delete(c.streams, id)
-	}
-
-	return stream
 }
 
 // readLoop decodes events until the connection fails.
@@ -291,114 +400,5 @@ func dialRunner(path string, timeout time.Duration) (*runnerClient, []runnerAppI
 		}
 
 		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// send writes one request to the runner connection.
-func (c *runnerClient) send(request runnerRequest) error {
-	data, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-
-	data = append(data, '\n')
-
-	c.writeMu.Lock()
-
-	defer c.writeMu.Unlock()
-
-	select {
-	case <-c.done:
-		return errors.New("runner connection closed")
-	default:
-	}
-
-	_, err = c.conn.Write(data)
-
-	return err
-}
-
-// Go releases a started app past its setup handshake.
-func (c *runnerClient) Go(id string) error {
-	return c.send(runnerRequest{
-		Op: runnerOpGo,
-		ID: id,
-	})
-}
-
-// Shutdown asks the runner to exit and closes the client.
-func (c *runnerClient) Shutdown() error {
-	err := c.send(runnerRequest{
-		Op: runnerOpShutdown,
-	})
-
-	c.Close()
-
-	return err
-}
-
-// Stop asks the runner to terminate one app.
-func (c *runnerClient) Stop(id string) error {
-	return c.send(runnerRequest{
-		Op: runnerOpStop,
-		ID: id,
-	})
-}
-
-// startStream registers the stream for a new launch before its start request is sent.
-func (c *runnerClient) startStream(id string) *runnerStream {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	stream := newRunnerStream(id)
-	stream.claimed = true
-	c.streams[id] = stream
-
-	return stream
-}
-
-// dropStream forgets a launch that never started.
-func (c *runnerClient) dropStream(id string) {
-	c.mu.Lock()
-
-	defer c.mu.Unlock()
-
-	delete(c.streams, id)
-}
-
-// Start sends a start request and waits for the runner's started event.
-func (c *runnerClient) Start(request runnerStartRequest) (_ *runnerStream, _ runnerEvent, err error) {
-	stream := c.startStream(request.ID)
-
-	defer func() {
-		if err != nil {
-			c.dropStream(request.ID)
-		}
-	}()
-
-	if err := c.send(runnerRequest{
-		Op: runnerOpStart,
-		Start: &request,
-	}); err != nil {
-		return nil, runnerEvent{}, err
-	}
-
-	select {
-	case event := <-stream.started:
-		if event.Op == "error" || event.Error != "" {
-			return nil, event, fmt.Errorf("%w: %s", errAppStart, event.Error)
-		}
-
-		return stream, event, nil
-	case <-time.After(runnerRequestTimeout):
-		_ = c.send(runnerRequest{
-			Op: runnerOpStop,
-			ID: stream.name,
-		})
-
-		return nil, runnerEvent{}, errors.New("timed out waiting for the runner to start the app")
-	case <-c.done:
-		return nil, runnerEvent{}, c.Err()
 	}
 }

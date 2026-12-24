@@ -16,15 +16,17 @@ import (
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
 )
 
-// senderFunc adapts a function to Sender.
-type senderFunc func(ctx context.Context, delivery Delivery) (int, error)
+type (
+	// recordingSender records each delivery and returns the configured statuses in order.
+	recordingSender struct {
+		statuses []int
+		errs []error
+		calls []Delivery
+	}
 
-// recordingSender records each delivery and returns the configured statuses in order.
-type recordingSender struct {
-	statuses []int
-	errs []error
-	calls []Delivery
-}
+	// senderFunc adapts a function to Sender.
+	senderFunc func(ctx context.Context, delivery Delivery) (int, error)
+)
 
 func TestSchemaRejectsInvalidTable(t *testing.T) {
 	box := Outbox{
@@ -49,6 +51,10 @@ func (s *recordingSender) Send(_ context.Context, delivery Delivery) (int, error
 	}
 
 	return http.StatusOK, nil
+}
+
+func (f senderFunc) Send(ctx context.Context, delivery Delivery) (int, error) {
+	return f(ctx, delivery)
 }
 
 func TestHTTPSenderSetsSignedHeaders(t *testing.T) {
@@ -137,8 +143,8 @@ func testOutbox(t *testing.T) (*Outbox, *storage.Client, *time.Time) {
 			return now
 		},
 	}
-
 	schema, err := box.Schema()
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,10 +154,6 @@ func testOutbox(t *testing.T) (*Outbox, *storage.Client, *time.Time) {
 	}
 
 	return &box, client, &now
-}
-
-func (f senderFunc) Send(ctx context.Context, delivery Delivery) (int, error) {
-	return f(ctx, delivery)
 }
 
 func TestDeliverDueKeepsLateClaimsLeased(t *testing.T) {
@@ -165,7 +167,6 @@ func TestDeliverDueKeepsLateClaimsLeased(t *testing.T) {
 
 	other := *box
 	other.Sender = &recordingSender{}
-
 	sent := map[string]int{}
 	box.Sender = senderFunc(func(ctx context.Context, delivery Delivery) (int, error) {
 		sent[delivery.ID]++
@@ -230,59 +231,6 @@ func TestDeliverDueLeavesReclaimedMessageAlone(t *testing.T) {
 
 	if summary.Retried != 0 || stored.Status != StatusDelivered || stored.Attempts != 2 {
 		t.Errorf("summary = %+v stored = %+v, want the second attempt's delivery kept", summary, stored)
-	}
-}
-
-func TestDeliverDueSchedulesRetryAfterSend(t *testing.T) {
-	box, client, now := testOutbox(t)
-
-	record, err := box.Enqueue(t.Context(), client, testMessage(""))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	box.Sender = senderFunc(func(context.Context, Delivery) (int, error) {
-		*now = now.Add(15 * time.Second)
-
-		return http.StatusBadGateway, nil
-	})
-
-	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
-		t.Fatal(err)
-	}
-
-	stored, err := box.Get(t.Context(), client, record.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := now.Add(DefaultRetry[0]); !stored.NextAttemptAt.Equal(want) {
-		t.Errorf("next attempt = %s, want %s", stored.NextAttemptAt, want)
-	}
-}
-
-func TestDeliverDueStoresTruncatedNonASCIIError(t *testing.T) {
-	box, client, _ := testOutbox(t)
-	box.Sender = &recordingSender{
-		errs: []error{errors.New("a" + strings.Repeat("é", maxLastErrorChars))},
-	}
-
-	record, err := box.Enqueue(t.Context(), client, testMessage(""))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
-		t.Fatal(err)
-	}
-
-	stored, err := box.Get(t.Context(), client, record.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if want := "a" + strings.Repeat("é", maxLastErrorChars/2-1); stored.Status != StatusPending || stored.LastError != want {
-		t.Errorf("stored = %s with a %d byte error", stored.Status, len(stored.LastError))
 	}
 }
 
@@ -407,6 +355,34 @@ func TestDeliverDueRetriesAndFails(t *testing.T) {
 	}
 }
 
+func TestDeliverDueSchedulesRetryAfterSend(t *testing.T) {
+	box, client, now := testOutbox(t)
+
+	record, err := box.Enqueue(t.Context(), client, testMessage(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	box.Sender = senderFunc(func(context.Context, Delivery) (int, error) {
+		*now = now.Add(15 * time.Second)
+
+		return http.StatusBadGateway, nil
+	})
+
+	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := box.Get(t.Context(), client, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := now.Add(DefaultRetry[0]); !stored.NextAttemptAt.Equal(want) {
+		t.Errorf("next attempt = %s, want %s", stored.NextAttemptAt, want)
+	}
+}
+
 func TestDeliverDueSendsSignedPayload(t *testing.T) {
 	box, client, _ := testOutbox(t)
 	sender := &recordingSender{}
@@ -442,6 +418,31 @@ func TestDeliverDueSendsSignedPayload(t *testing.T) {
 
 	if stored.Status != StatusDelivered || stored.Attempts != 1 || stored.DeliveredAt == nil {
 		t.Errorf("stored = %+v", stored)
+	}
+}
+
+func TestDeliverDueStoresTruncatedNonASCIIError(t *testing.T) {
+	box, client, _ := testOutbox(t)
+	box.Sender = &recordingSender{
+		errs: []error{errors.New("a" + strings.Repeat("é", maxLastErrorChars))},
+	}
+
+	record, err := box.Enqueue(t.Context(), client, testMessage(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := box.Get(t.Context(), client, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "a" + strings.Repeat("é", maxLastErrorChars/2-1); stored.Status != StatusPending || stored.LastError != want {
+		t.Errorf("stored = %s with a %d byte error", stored.Status, len(stored.LastError))
 	}
 }
 

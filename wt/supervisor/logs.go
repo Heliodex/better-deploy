@@ -485,15 +485,6 @@ func (l *appLog) tailLocked(n int, filter logFilter) ([]logEntry, error) {
 	return entries[max(len(entries)-n, 0):], nil
 }
 
-// tailFiltered returns the last n matching lines from both the app and the supervisor, oldest first.
-func (l *appLog) tailFiltered(n int, filter logFilter) ([]logEntry, error) {
-	l.mu.Lock()
-
-	defer l.mu.Unlock()
-
-	return l.tailLocked(n, filter)
-}
-
 // tailAndSubscribe reads the backlog and registers for live lines under one lock, so no line falls between the two.
 func (l *appLog) tailAndSubscribe(n int, filter logFilter) ([]logEntry, chan logEntry, error) {
 	l.mu.Lock()
@@ -509,6 +500,15 @@ func (l *appLog) tailAndSubscribe(n int, filter logFilter) ([]logEntry, chan log
 	l.subs[messages] = struct{}{}
 
 	return backlog, messages, nil
+}
+
+// tailFiltered returns the last n matching lines from both the app and the supervisor, oldest first.
+func (l *appLog) tailFiltered(n int, filter logFilter) ([]logEntry, error) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	return l.tailLocked(n, filter)
 }
 
 // tail returns the last n log lines from both the app and the supervisor, oldest first.

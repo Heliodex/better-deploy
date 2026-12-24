@@ -46,12 +46,7 @@ func TestUsageHidesToken(t *testing.T) {
 }
 
 func TestZeroTempBudgetIsUnlimited(t *testing.T) {
-	for value, want := range map[string]int64{
-		"": defaultStorageTempBudgetMB,
-		"0": 0,
-		"64": 64,
-		"-1": defaultStorageTempBudgetMB,
-	} {
+	for value, want := range map[string]int64{"": defaultStorageTempBudgetMB, "-1": defaultStorageTempBudgetMB, "0": 0, "64": 64} {
 		t.Setenv("WT_STORAGE_TEMP_BUDGET_MB", value)
 
 		if _, got, _ := parseTestFlags(t); got != want {

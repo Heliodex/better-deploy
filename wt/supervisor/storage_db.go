@@ -70,6 +70,14 @@ func configureStorageConn(_ context.Context, conn *sql.Conn) error {
 	return nil
 }
 
+func ensurePrivateStorageDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+
+	return os.Chmod(dir, 0o700)
+}
+
 // runSQLiteBackup drives SQLite's online backup API to completion on one connection.
 func runSQLiteBackup(conn *sql.Conn, start func(sqliteBackup) (*sqlite.Backup, error)) error {
 	return conn.Raw(func(driverConn any) error {
@@ -100,14 +108,6 @@ func runSQLiteBackup(conn *sql.Conn, start func(sqliteBackup) (*sqlite.Backup, e
 	})
 }
 
-func ensurePrivateStorageDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-
-	return os.Chmod(dir, 0o700)
-}
-
 func secureStorageDatabase(path string, create bool) error {
 	info, err := os.Lstat(path)
 	if err == nil {
@@ -135,6 +135,13 @@ func (s *storageServer) databasePath(app string) string {
 	return filepath.Join(s.dir, app, "storage.db")
 }
 
+// hasDatabase reports whether the app has used storage yet. Checking the file avoids creating an empty database just to inspect it.
+func (s *storageServer) hasDatabase(app string) bool {
+	info, err := os.Stat(s.databasePath(app))
+
+	return err == nil && info.Mode().IsRegular()
+}
+
 // openPoolLocked creates the app's database file if needed and opens a connection pool on it. The caller holds mu.
 func (s *storageServer) openPoolLocked(app string, readOnly bool, maxConns int) (*sql.DB, error) {
 	dir := filepath.Join(s.dir, app)
@@ -144,6 +151,7 @@ func (s *storageServer) openPoolLocked(app string, readOnly bool, maxConns int) 
 	}
 
 	path := s.databasePath(app)
+
 	if err := secureStorageDatabase(path, true); err != nil {
 		return nil, fmt.Errorf("secure storage database: %w", err)
 	}
@@ -179,13 +187,6 @@ func (s *storageServer) dbFor(app string) (*sql.DB, error) {
 	return db, nil
 }
 
-// hasDatabase reports whether the app has used storage yet. Checking the file avoids creating an empty database just to inspect it.
-func (s *storageServer) hasDatabase(app string) bool {
-	info, err := os.Stat(s.databasePath(app))
-
-	return err == nil && info.Mode().IsRegular()
-}
-
 // readDBFor opens a second pool in SQLite's query_only mode. /v1/query uses it so a bug in the authoriser still cannot write through the read path.
 func (s *storageServer) readDBFor(app string) (*sql.DB, error) {
 	s.mu.Lock()
@@ -216,6 +217,19 @@ func (s *storageServer) readDBFor(app string) (*sql.DB, error) {
 	return db, nil
 }
 
+// replaceDatabase runs fn while no session or query of the app has its database open. Sessions are paused before taking opLock, never the other way round.
+func (s *storageServer) replaceDatabase(app string, fn func() error) error {
+	defer s.pauseSessions(app)()
+
+	lock := s.opLock(app)
+
+	lock.Lock()
+
+	defer lock.Unlock()
+
+	return fn()
+}
+
 // withConnUnlocked is withConn without the app's lock; callers that already hold it use this.
 func (s *storageServer) withConnUnlocked(ctx context.Context, app string, fn func(*sql.Conn) error) (err error) {
 	start := time.Now()
@@ -243,19 +257,6 @@ func (s *storageServer) withConnUnlocked(ctx context.Context, app string, fn fun
 	}
 
 	return fn(conn)
-}
-
-// replaceDatabase runs fn while no session or query of the app has its database open. Sessions are paused before taking opLock, never the other way round.
-func (s *storageServer) replaceDatabase(app string, fn func() error) error {
-	defer s.pauseSessions(app)()
-
-	lock := s.opLock(app)
-
-	lock.Lock()
-
-	defer lock.Unlock()
-
-	return fn()
 }
 
 // restoreFrom copies a snapshot over the live database while nothing else uses it.

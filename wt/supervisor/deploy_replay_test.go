@@ -11,6 +11,30 @@ import (
 	"time"
 )
 
+// TestDeployReplayStoresOnlyAcceptedRuns lets a client retry the same key after a rejected upload.
+func TestDeployReplayStoresOnlyAcceptedRuns(t *testing.T) {
+	s := testSupervisor()
+	s.deployments = newDeploymentManager(t.TempDir())
+
+	for status, want := range map[int]bool{
+		http.StatusAccepted: true,
+		http.StatusOK: false,
+		http.StatusBadRequest: false,
+		http.StatusInsufficientStorage: false,
+	} {
+		key := fmt.Sprintf("key-%d", status)
+
+		s.storeDeployReplay("demo", key, &deployRecorder{
+			ResponseWriter: httptest.NewRecorder(),
+			status: status,
+		})
+
+		if _, ok := s.replayDeploy("demo", key, time.Now()); ok != want {
+			t.Errorf("status %d replayed = %t, want %t", status, ok, want)
+		}
+	}
+}
+
 func TestDeploymentReplayCapsEntries(t *testing.T) {
 	m := newDeploymentManager(t.TempDir())
 	base := time.Now().Add(-time.Hour)
@@ -166,30 +190,6 @@ func TestDeploymentReplayPersists(t *testing.T) {
 
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %o, want 600", info.Mode().Perm())
-	}
-}
-
-// TestDeployReplayStoresOnlyAcceptedRuns lets a client retry the same key after a rejected upload.
-func TestDeployReplayStoresOnlyAcceptedRuns(t *testing.T) {
-	s := testSupervisor()
-	s.deployments = newDeploymentManager(t.TempDir())
-
-	for status, want := range map[int]bool{
-		http.StatusAccepted: true,
-		http.StatusOK: false,
-		http.StatusBadRequest: false,
-		http.StatusInsufficientStorage: false,
-	} {
-		key := fmt.Sprintf("key-%d", status)
-
-		s.storeDeployReplay("demo", key, &deployRecorder{
-			ResponseWriter: httptest.NewRecorder(),
-			status: status,
-		})
-
-		if _, ok := s.replayDeploy("demo", key, time.Now()); ok != want {
-			t.Errorf("status %d replayed = %t, want %t", status, ok, want)
-		}
 	}
 }
 

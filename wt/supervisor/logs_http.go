@@ -190,7 +190,6 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 
 		return stream.data(data)
 	}
-
 	if !send(logStreamMessage{
 		Type: "backlog",
 		Logs: backlog,

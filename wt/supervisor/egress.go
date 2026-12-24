@@ -78,174 +78,25 @@ func commandRunner(bin string) egressRun {
 	}
 }
 
-// ownerRule builds one rule scoped to an app uid.
-func ownerRule(uid int, args ...string) []string {
-	return append([]string{"-m", "owner", "--uid-owner", strconv.Itoa(uid)}, args...)
-}
-
-// acceptTCP allows one destination and port for an app uid.
-func acceptTCP(uid int, destination string, port int) []string {
-	return ownerRule(uid, "-d", destination, "-p", "tcp", "--dport", strconv.Itoa(port), "-j", "ACCEPT")
-}
-
 func containsRule(rules [][]string, rule []string) bool {
 	return slices.ContainsFunc(rules, func(other []string) bool {
 		return slices.Equal(other, rule)
 	})
 }
 
-// sync moves the installed rules to the wanted accepts, with a final reject while any launch remains.
-// New accepts go ahead of an existing reject, which stays in place, so the uid is never unrestricted during a change.
-func (i *egressInstalled) sync(run egressRun, chain string, uid int, want [][]string, reject bool) error {
-	for _, rule := range want {
-		if containsRule(i.accepts, rule) {
-			continue
-		}
-
-		op := "-A"
-		if i.reject {
-			op = "-I"
-		}
-
-		if err := run(append([]string{"-w", op, chain}, rule...)...); err != nil {
-			return err
-		}
-
-		i.accepts = append(i.accepts, rule)
+// dropRetired removes chains left by a handover, which only exist while one is replacing them or after it failed.
+func (m *egressManager) dropRetired() {
+	for _, chain := range []struct {
+		name string
+		run egressRun
+	}{
+		{egressChain + egressRetired, m.run4},
+		{egressChain6 + egressRetired, m.run6},
+	} {
+		_ = chain.run("-w", "-D", "OUTPUT", "-j", chain.name)
+		_ = chain.run("-w", "-F", chain.name)
+		_ = chain.run("-w", "-X", chain.name)
 	}
-
-	last := ownerRule(uid, "-j", "REJECT")
-
-	if reject && !i.reject {
-		if err := run(append([]string{"-w", "-A", chain}, last...)...); err != nil {
-			return err
-		}
-
-		i.reject = true
-	}
-
-	var (
-		firstErr error
-		kept [][]string
-	)
-
-	for _, rule := range i.accepts {
-		if containsRule(want, rule) {
-			kept = append(kept, rule)
-			continue
-		}
-
-		if err := run(append([]string{"-w", "-D", chain}, rule...)...); err != nil {
-			kept = append(kept, rule)
-
-			if firstErr == nil {
-				firstErr = err
-			}
-		}
-	}
-
-	i.accepts = kept
-
-	if reject || !i.reject {
-		return firstErr
-	}
-
-	if err := run(append([]string{"-w", "-D", chain}, last...)...); err != nil {
-		if firstErr == nil {
-			firstErr = err
-		}
-
-		return firstErr
-	}
-
-	i.reject = false
-
-	return firstErr
-}
-
-// syncApp installs the union of the rules every live launch of the app needs. The caller holds the manager lock.
-func (m *egressManager) syncApp(app string, rules *egressAppRules) error {
-	var v4, v6 [][]string
-
-	for _, launch := range slices.Sorted(maps.Keys(rules.launches)) {
-		for _, rule := range rules.launches[launch].v4 {
-			if !containsRule(v4, rule) {
-				v4 = append(v4, rule)
-			}
-		}
-
-		for _, rule := range rules.launches[launch].v6 {
-			if !containsRule(v6, rule) {
-				v6 = append(v6, rule)
-			}
-		}
-	}
-
-	reject := len(rules.launches) > 0
-
-	if err := rules.v4.sync(m.run4, egressChain, rules.uid, v4, reject); err != nil {
-		return fmt.Errorf("IPv4 egress rules for %s: %w", app, err)
-	}
-
-	if !m.ipv6 {
-		return nil
-	}
-
-	if err := rules.v6.sync(m.run6, egressChain6, rules.uid, v6, reject); err != nil {
-		return fmt.Errorf("IPv6 egress rules for %s: %w", app, err)
-	}
-
-	return nil
-}
-
-// removeLaunch drops one launch's rules and forgets the app once nothing is installed. The caller holds the manager lock.
-func (m *egressManager) removeLaunch(app, launch string) error {
-	rules := m.rules[app]
-	if rules == nil {
-		return nil
-	}
-
-	delete(rules.launches, launch)
-
-	err := m.syncApp(app, rules)
-
-	if len(rules.launches) == 0 && err == nil {
-		delete(m.rules, app)
-	}
-
-	return err
-}
-
-// remove deletes the rules only this launch needs, leaving those of the app's other launches and both chains.
-func (m *egressManager) remove(app, launch string) error {
-	m.mu.Lock()
-
-	defer m.mu.Unlock()
-
-	return m.removeLaunch(app, launch)
-}
-
-// launchRules is the accept rule set for one launch. The reply rule is owner-scoped too. Storage and the internal fetch listener are IPv4 loopback only, so IPv6 allows only configured destinations.
-func (m *egressManager) launchRules(uid, appPort int, v4, v6 []egressRule) egressLaunchRules {
-	rules := egressLaunchRules{
-		v4: [][]string{acceptTCP(uid, m.storageIP, m.storagePort)},
-	}
-
-	if m.internalIP != "" && m.internalPort > 0 {
-		rules.v4 = append(rules.v4, acceptTCP(uid, m.internalIP, m.internalPort))
-	}
-
-	for _, rule := range v4 {
-		rules.v4 = append(rules.v4, acceptTCP(uid, rule.CIDR, rule.Port))
-	}
-
-	for _, rule := range v6 {
-		rules.v6 = append(rules.v6, acceptTCP(uid, rule.CIDR, rule.Port))
-	}
-
-	rules.v4 = append(rules.v4, ownerRule(uid, "-d", "127.0.0.1", "-p", "tcp", "--sport", strconv.Itoa(appPort), "-j", "ACCEPT"))
-
-	return rules
 }
 
 // setInternal allows each app to reach the supervisor's internal fetch listener. It is called before any app launches.
@@ -338,18 +189,159 @@ func newEgressManager(bin, bin6, storageIP string, storagePort int, runner func(
 	return manager
 }
 
-// splitEgress separates configured rules by address family so each reaches the matching iptables chain.
-func splitEgress(rules []egressRule) (v4, v6 []egressRule) {
-	for _, rule := range rules {
-		if prefix, err := netip.ParsePrefix(rule.CIDR); err == nil && !prefix.Addr().Is4() {
-			v6 = append(v6, rule)
+// ownerRule builds one rule scoped to an app uid.
+func ownerRule(uid int, args ...string) []string {
+	return append([]string{"-m", "owner", "--uid-owner", strconv.Itoa(uid)}, args...)
+}
+
+// acceptTCP allows one destination and port for an app uid.
+func acceptTCP(uid int, destination string, port int) []string {
+	return ownerRule(uid, "-d", destination, "-p", "tcp", "--dport", strconv.Itoa(port), "-j", "ACCEPT")
+}
+
+// sync moves the installed rules to the wanted accepts, with a final reject while any launch remains.
+// New accepts go ahead of an existing reject, which stays in place, so the uid is never unrestricted during a change.
+func (i *egressInstalled) sync(run egressRun, chain string, uid int, want [][]string, reject bool) error {
+	for _, rule := range want {
+		if containsRule(i.accepts, rule) {
 			continue
 		}
 
-		v4 = append(v4, rule)
+		op := "-A"
+
+		if i.reject {
+			op = "-I"
+		}
+
+		if err := run(append([]string{"-w", op, chain}, rule...)...); err != nil {
+			return err
+		}
+
+		i.accepts = append(i.accepts, rule)
 	}
 
-	return v4, v6
+	last := ownerRule(uid, "-j", "REJECT")
+
+	if reject && !i.reject {
+		if err := run(append([]string{"-w", "-A", chain}, last...)...); err != nil {
+			return err
+		}
+
+		i.reject = true
+	}
+
+	var (
+		firstErr error
+		kept [][]string
+	)
+
+	for _, rule := range i.accepts {
+		if containsRule(want, rule) {
+			kept = append(kept, rule)
+			continue
+		}
+
+		if err := run(append([]string{"-w", "-D", chain}, rule...)...); err != nil {
+			kept = append(kept, rule)
+
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+
+	i.accepts = kept
+
+	if reject || !i.reject {
+		return firstErr
+	}
+
+	if err := run(append([]string{"-w", "-D", chain}, last...)...); err != nil {
+		if firstErr == nil {
+			firstErr = err
+		}
+
+		return firstErr
+	}
+
+	i.reject = false
+
+	return firstErr
+}
+
+// launchRules is the accept rule set for one launch. The reply rule is owner-scoped too. Storage and the internal fetch listener are IPv4 loopback only, so IPv6 allows only configured destinations.
+func (m *egressManager) launchRules(uid, appPort int, v4, v6 []egressRule) egressLaunchRules {
+	rules := egressLaunchRules{
+		v4: [][]string{acceptTCP(uid, m.storageIP, m.storagePort)},
+	}
+
+	if m.internalIP != "" && m.internalPort > 0 {
+		rules.v4 = append(rules.v4, acceptTCP(uid, m.internalIP, m.internalPort))
+	}
+
+	for _, rule := range v4 {
+		rules.v4 = append(rules.v4, acceptTCP(uid, rule.CIDR, rule.Port))
+	}
+
+	for _, rule := range v6 {
+		rules.v6 = append(rules.v6, acceptTCP(uid, rule.CIDR, rule.Port))
+	}
+
+	rules.v4 = append(rules.v4, ownerRule(uid, "-d", "127.0.0.1", "-p", "tcp", "--sport", strconv.Itoa(appPort), "-j", "ACCEPT"))
+
+	return rules
+}
+
+// syncApp installs the union of the rules every live launch of the app needs. The caller holds the manager lock.
+func (m *egressManager) syncApp(app string, rules *egressAppRules) error {
+	var v4, v6 [][]string
+
+	for _, launch := range slices.Sorted(maps.Keys(rules.launches)) {
+		for _, rule := range rules.launches[launch].v4 {
+			if !containsRule(v4, rule) {
+				v4 = append(v4, rule)
+			}
+		}
+
+		for _, rule := range rules.launches[launch].v6 {
+			if !containsRule(v6, rule) {
+				v6 = append(v6, rule)
+			}
+		}
+	}
+
+	reject := len(rules.launches) > 0
+
+	if err := rules.v4.sync(m.run4, egressChain, rules.uid, v4, reject); err != nil {
+		return fmt.Errorf("IPv4 egress rules for %s: %w", app, err)
+	}
+
+	if !m.ipv6 {
+		return nil
+	}
+
+	if err := rules.v6.sync(m.run6, egressChain6, rules.uid, v6, reject); err != nil {
+		return fmt.Errorf("IPv6 egress rules for %s: %w", app, err)
+	}
+
+	return nil
+}
+
+// removeLaunch drops one launch's rules and forgets the app once nothing is installed. The caller holds the manager lock.
+func (m *egressManager) removeLaunch(app, launch string) error {
+	rules := m.rules[app]
+	if rules == nil {
+		return nil
+	}
+
+	delete(rules.launches, launch)
+
+	err := m.syncApp(app, rules)
+	if len(rules.launches) == 0 && err == nil {
+		delete(m.rules, app)
+	}
+
+	return err
 }
 
 // install records one launch's rules and applies them, restoring the previous state on failure. The caller holds the manager lock.
@@ -376,6 +368,29 @@ func (m *egressManager) install(app, launch string, uid int, wanted egressLaunch
 	}
 
 	return nil
+}
+
+// remove deletes the rules only this launch needs, leaving those of the app's other launches and both chains.
+func (m *egressManager) remove(app, launch string) error {
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
+
+	return m.removeLaunch(app, launch)
+}
+
+// splitEgress separates configured rules by address family so each reaches the matching iptables chain.
+func splitEgress(rules []egressRule) (v4, v6 []egressRule) {
+	for _, rule := range rules {
+		if prefix, err := netip.ParsePrefix(rule.CIDR); err == nil && !prefix.Addr().Is4() {
+			v6 = append(v6, rule)
+			continue
+		}
+
+		v4 = append(v4, rule)
+	}
+
+	return v4, v6
 }
 
 // add installs the rules for one launch. A blue/green deploy runs two launches under the same uid, so both keep their rules until each one is removed.
@@ -414,33 +429,18 @@ func (m *egressManager) add(app, launch string, uid, appPort int, extra ...egres
 	return m.install(app, launch, uid, m.launchRules(uid, appPort, extra4, extra6))
 }
 
-// dropRetired removes chains left by a handover, which only exist while one is replacing them or after it failed.
-func (m *egressManager) dropRetired() {
-	for _, chain := range []struct {
-		name string
-		run egressRun
-	}{
-		{egressChain + egressRetired, m.run4},
-		{egressChain6 + egressRetired, m.run6},
-	} {
-		_ = chain.run("-w", "-D", "OUTPUT", "-j", chain.name)
-		_ = chain.run("-w", "-F", chain.name)
-		_ = chain.run("-w", "-X", chain.name)
-	}
-}
-
 // adopt replaces the previous supervisor's chains with rules for the launches that survived a handover.
 // The old chains keep filtering under a retired name until the new ones are complete and hooked, so no launch is ever unrestricted. After an error the old chains stay in place and the caller must stop the apps.
 func (m *egressManager) adopt(launches []egressLaunch) error {
-	m.mu.Lock()
-
-	defer m.mu.Unlock()
-
 	type family struct {
 		name string
 		run egressRun
 		ready *bool
 	}
+
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
 
 	families := []family{{egressChain, m.run4, &m.chainReady}}
 

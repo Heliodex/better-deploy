@@ -148,8 +148,8 @@ func recoverRollbacks(stateDir string, backups *backupManager) error {
 		}
 
 		path := filepath.Join(dir, entry.Name())
-
 		data, err := os.ReadFile(path)
+
 		if err != nil {
 			return err
 		}
@@ -197,27 +197,6 @@ func recoverRollbacks(stateDir string, backups *backupManager) error {
 	}
 
 	return nil
-}
-
-func saveRollbackJournal(path string, journal rollbackJournal) error {
-	data, err := json.Marshal(journal)
-	if err != nil {
-		return err
-	}
-
-	return writeFileAtomic(path, append(data, '\n'))
-}
-
-// retireOld stops the old app and cancels anything that could start it during the swap, such as an idle wake or a pending crash restart.
-func (p *rollbackPlan) retireOld() {
-	p.old.mu.Lock()
-
-	p.idle = p.old.idleStopped
-	p.running = !p.idle && !p.old.retired
-	p.old.idleStopped = false
-
-	p.old.mu.Unlock()
-	p.s.drainAndStop(p.old, "rollback")
 }
 
 // fail restores the previous halves and process, then reports the original error.
@@ -286,7 +265,6 @@ func (p *rollbackPlan) installCode(w http.ResponseWriter) bool {
 
 	if err != nil {
 		p.fail(w, fmt.Errorf("install code: %w", err))
-
 		return false
 	}
 
@@ -306,11 +284,42 @@ func (p *rollbackPlan) installData(w http.ResponseWriter) bool {
 
 	if err != nil {
 		p.fail(w, fmt.Errorf("install data: %w", err))
-
 		return false
 	}
 
 	return true
+}
+
+// retireOld stops the old app and cancels anything that could start it during the swap, such as an idle wake or a pending crash restart.
+func (p *rollbackPlan) retireOld() {
+	p.old.mu.Lock()
+
+	p.idle = p.old.idleStopped
+	p.running = !p.idle && !p.old.retired
+	p.old.idleStopped = false
+
+	p.old.mu.Unlock()
+	p.s.drainAndStop(p.old, "rollback")
+}
+
+// start launches the installed version, compensating every half if it does not come up.
+func (p *rollbackPlan) start(w http.ResponseWriter, name string, cfg appConfig) *app {
+	next, err := p.s.spawn(name, p.journal.AppDir, cfg)
+	if err != nil {
+		p.fail(w, fmt.Errorf("new version did not start: %w", err))
+		return nil
+	}
+
+	return next
+}
+
+func saveRollbackJournal(path string, journal rollbackJournal) error {
+	data, err := json.Marshal(journal)
+	if err != nil {
+		return err
+	}
+
+	return writeFileAtomic(path, append(data, '\n'))
 }
 
 // installDatabase swaps the staged database in while storage users are blocked from opening it.
@@ -322,7 +331,7 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 	s := p.s
 
 	// Block sessions and database viewers (and any other storage user) while the file is swapped.
-	swapErr := s.storage.replaceDatabase(p.journal.Name, func() error {
+	if swapErr := s.storage.replaceDatabase(p.journal.Name, func() error {
 		s.storage.drop(p.journal.Name)
 		removeSQLiteSidecars(p.journal.DB)
 
@@ -344,26 +353,12 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 		}
 
 		return os.Rename(p.stagedDB, p.journal.DB)
-	})
-	if swapErr != nil {
+	}); swapErr != nil {
 		p.fail(w, fmt.Errorf("install database: %w", swapErr))
-
 		return false
 	}
 
 	return true
-}
-
-// start launches the installed version, compensating every half if it does not come up.
-func (p *rollbackPlan) start(w http.ResponseWriter, name string, cfg appConfig) *app {
-	next, err := p.s.spawn(name, p.journal.AppDir, cfg)
-	if err != nil {
-		p.fail(w, fmt.Errorf("new version did not start: %w", err))
-
-		return nil
-	}
-
-	return next
 }
 
 func writeRollbackJournal(stateDir string, journal rollbackJournal) (string, error) {

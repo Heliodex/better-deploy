@@ -60,6 +60,7 @@ func TestReadJSONRejectsMalformed(t *testing.T) {
 
 func TestWriteJSONEncoding(t *testing.T) {
 	w := httptest.NewRecorder()
+
 	WriteJSON(w, http.StatusOK, map[string]string{"text": "bad \xff byte"})
 
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad \ufffd byte") {
@@ -67,6 +68,7 @@ func TestWriteJSONEncoding(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
+
 	WriteJSON(w, http.StatusOK, math.NaN())
 
 	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), `"code":"internal"`) {

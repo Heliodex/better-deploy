@@ -241,6 +241,80 @@ func TestAtomicRollbackCompensatesWhenNewCodeFails(t *testing.T) {
 	}
 }
 
+// TestAtomicRollbackRetiresStoppedApp covers an app without a process that could still start during the swap: one asleep after its idle timeout, or one waiting for a crash restart.
+func TestAtomicRollbackRetiresStoppedApp(t *testing.T) {
+	for _, idle := range []bool{true, false} {
+		for _, broken := range []bool{true, false} {
+			t.Run(fmt.Sprintf("idle=%t,broken=%t", idle, broken), func(t *testing.T) {
+				s, _, _ := atomicRollbackSupervisor(t)
+				a := spawnTestApp(t, s, "demo")
+
+				snapshot, err := s.backups.create(t.Context(), "demo")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				deployment, err := s.deployments.record("demo", a.dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if idle {
+					a.cfg.idleTimeout = time.Hour
+
+					if !a.markIdleStopped() {
+						t.Fatal("the app did not go idle")
+					}
+
+					s.drainAndStop(a, "idle")
+				} else {
+					s.kill(a)
+					s.scheduleRestart(a, time.Hour)
+				}
+
+				if broken {
+					bundle := filepath.Join(s.deployments.appDir("demo"), deployment.ID)
+
+					if err := os.Rename(filepath.Join(bundle, "main.cwasm"), filepath.Join(bundle, "main.wasm")); err != nil {
+						t.Fatal(err)
+					}
+
+					s.cfg.wasmtimeCompiler = filepath.Join(t.TempDir(), "missing-wasmtime")
+				}
+
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/apps/demo/rollback/"+deployment.ID+"?backup="+snapshot.Name, nil)
+
+				req.Header.Set("Authorization", "Bearer secret")
+				s.handleRollback(rec, req, "demo", deployment.ID)
+
+				if rec.Code == http.StatusOK == broken {
+					t.Fatalf("rollback = %d: %s", rec.Code, rec.Body.String())
+				}
+
+				t.Cleanup(func() {
+					s.stop(s.lookup("demo"))
+				})
+				a.mu.Lock()
+
+				defer a.mu.Unlock()
+
+				if !broken && (a.idleStopped || !a.retired || a.timer != nil) {
+					t.Errorf("replaced app can still start: idle = %t, retired = %t, timer = %t", a.idleStopped, a.retired, a.timer != nil)
+				}
+
+				if broken && a.idleStopped != idle {
+					t.Errorf("idle after a failed rollback = %t, want %t", a.idleStopped, idle)
+				}
+
+				if broken && !idle && a.cmd == nil {
+					t.Error("the crashed app was not started again after a failed rollback")
+				}
+			})
+		}
+	}
+}
+
 func TestAtomicRollbackSwapsCodeDataAndDatabase(t *testing.T) {
 	s, storage, token := atomicRollbackSupervisor(t)
 	a := spawnTestApp(t, s, "demo")
@@ -329,81 +403,6 @@ func TestAtomicRollbackSwapsCodeDataAndDatabase(t *testing.T) {
 
 	if entries, err := os.ReadDir(filepath.Join(s.cfg.stateDir, rollbackJournalDir)); err == nil && len(entries) != 0 {
 		t.Errorf("rollback journal left behind: %v", entries)
-	}
-}
-
-// TestAtomicRollbackRetiresStoppedApp covers an app without a process that could still start during the swap: one asleep after its idle timeout, or one waiting for a crash restart.
-func TestAtomicRollbackRetiresStoppedApp(t *testing.T) {
-	for _, idle := range []bool{true, false} {
-		for _, broken := range []bool{true, false} {
-			t.Run(fmt.Sprintf("idle=%t,broken=%t", idle, broken), func(t *testing.T) {
-				s, _, _ := atomicRollbackSupervisor(t)
-				a := spawnTestApp(t, s, "demo")
-
-				snapshot, err := s.backups.create(t.Context(), "demo")
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				deployment, err := s.deployments.record("demo", a.dir)
-				if err != nil {
-					t.Fatal(err)
-				}
-
-				if idle {
-					a.cfg.idleTimeout = time.Hour
-
-					if !a.markIdleStopped() {
-						t.Fatal("the app did not go idle")
-					}
-
-					s.drainAndStop(a, "idle")
-				} else {
-					s.kill(a)
-					s.scheduleRestart(a, time.Hour)
-				}
-
-				if broken {
-					bundle := filepath.Join(s.deployments.appDir("demo"), deployment.ID)
-
-					if err := os.Rename(filepath.Join(bundle, "main.cwasm"), filepath.Join(bundle, "main.wasm")); err != nil {
-						t.Fatal(err)
-					}
-
-					s.cfg.wasmtimeCompiler = filepath.Join(t.TempDir(), "missing-wasmtime")
-				}
-
-				rec := httptest.NewRecorder()
-				req := httptest.NewRequest(http.MethodPost, "/apps/demo/rollback/"+deployment.ID+"?backup="+snapshot.Name, nil)
-
-				req.Header.Set("Authorization", "Bearer secret")
-				s.handleRollback(rec, req, "demo", deployment.ID)
-
-				if (rec.Code == http.StatusOK) == broken {
-					t.Fatalf("rollback = %d: %s", rec.Code, rec.Body.String())
-				}
-
-				t.Cleanup(func() {
-					s.stop(s.lookup("demo"))
-				})
-
-				a.mu.Lock()
-
-				defer a.mu.Unlock()
-
-				if !broken && (a.idleStopped || !a.retired || a.timer != nil) {
-					t.Errorf("replaced app can still start: idle = %t, retired = %t, timer = %t", a.idleStopped, a.retired, a.timer != nil)
-				}
-
-				if broken && a.idleStopped != idle {
-					t.Errorf("idle after a failed rollback = %t, want %t", a.idleStopped, idle)
-				}
-
-				if broken && !idle && a.cmd == nil {
-					t.Error("the crashed app was not started again after a failed rollback")
-				}
-			})
-		}
 	}
 }
 

@@ -100,6 +100,15 @@ func measurePhase(dir string, m manifest, cmd string, hashFn inputHashFunc) (pha
 	return in, nil
 }
 
+// nativeTargetCommand makes a native build target the supervisor's platform when it differs from this machine. The prefix is part of the hashed command, so switching platforms rebuilds.
+func nativeTargetCommand(cfg *deployConfig, command string) string {
+	if cfg.nativeGoos == "" || cfg.nativeGoarch == "" || cfg.nativeGoos == runtime.GOOS && cfg.nativeGoarch == runtime.GOARCH {
+		return command
+	}
+
+	return "export GOOS=" + shellQuote(cfg.nativeGoos) + " GOARCH=" + shellQuote(cfg.nativeGoarch) + "; " + command
+}
+
 // runBuildPhase runs one named app.json build phase with the app directory as its working directory.
 func runBuildPhase(cfg *deployConfig, phase, command string) error {
 	if cfg.skipBuild {
@@ -250,15 +259,6 @@ func runStaticPhase(cfg *deployConfig, cache *buildCache, status *buildStatus, i
 	}
 
 	return buildStatic(cfg, cache, status, in)
-}
-
-// nativeTargetCommand makes a native build target the supervisor's platform when it differs from this machine. The prefix is part of the hashed command, so switching platforms rebuilds.
-func nativeTargetCommand(cfg *deployConfig, command string) string {
-	if cfg.nativeGoos == "" || cfg.nativeGoarch == "" || cfg.nativeGoos == runtime.GOOS && cfg.nativeGoarch == runtime.GOARCH {
-		return command
-	}
-
-	return "export GOOS=" + shellQuote(cfg.nativeGoos) + " GOARCH=" + shellQuote(cfg.nativeGoarch) + "; " + command
 }
 
 // prepareBuilds runs each stale phase, updates the cache after each success and reports what was reused.

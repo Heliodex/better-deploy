@@ -73,7 +73,13 @@ var (
 
 	// noEgressSyscalls block outbound connections while leaving the app's own loopback listener usable.
 	// socket, bind, listen and accept stay allowed so the supervisor can reach the native app; denying connect and every send with a destination stops outbound TCP, UDP and Unix-socket calls, and io_uring could issue the same operations unfiltered.
-	noEgressSyscalls = []uintptr{unix.SYS_CONNECT, unix.SYS_SENDTO, unix.SYS_SENDMSG, unix.SYS_SENDMMSG, unix.SYS_IO_URING_SETUP}
+	noEgressSyscalls = []uintptr{
+		unix.SYS_CONNECT,
+		unix.SYS_SENDTO,
+		unix.SYS_SENDMSG,
+		unix.SYS_SENDMMSG,
+		unix.SYS_IO_URING_SETUP,
+	}
 )
 
 func seccompArch() (uint32, error) {

@@ -37,6 +37,16 @@ func Hash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Token returns the raw session cookie value.
+func (m Manager) Token(r *http.Request) (string, bool) {
+	cookie, err := r.Cookie(m.Name)
+	if err != nil || cookie.Value == "" {
+		return "", false
+	}
+
+	return cookie.Value, true
+}
+
 // New returns a session manager with sane cookie defaults.
 func New(name string, ttl time.Duration) Manager {
 	if strings.TrimSpace(name) == "" {
@@ -52,16 +62,6 @@ func New(name string, ttl time.Duration) Manager {
 		TTL: ttl,
 		Path: "/",
 	}
-}
-
-// Token returns the raw session cookie value.
-func (m Manager) Token(r *http.Request) (string, bool) {
-	cookie, err := r.Cookie(m.Name)
-	if err != nil || cookie.Value == "" {
-		return "", false
-	}
-
-	return cookie.Value, true
 }
 
 // NewToken returns a URL-safe token with 32 bytes of entropy.
@@ -83,6 +83,25 @@ func Issue() (token, hash string, err error) {
 	}
 
 	return token, Hash(token), nil
+}
+
+// SameOrigin rejects a cross-site state-changing request. A missing Origin is allowed for old clients and non-browser callers; SameSite=Lax still protects the cookie. Loopback origins are accepted for the Vite dev server, which rewrites Host to <app>.localhost.
+func SameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+
+	if strings.EqualFold(parsed.Host, r.Host) {
+		return true
+	}
+
+	return httpmeta.LoopbackHost(parsed.Host) && httpmeta.LoopbackHost(r.Host)
 }
 
 // Secure reports whether the browser reached the app over HTTPS.
@@ -160,23 +179,4 @@ func (m Manager) Set(w http.ResponseWriter, r *http.Request, token string) {
 // Set writes one HttpOnly, SameSite=Lax cookie at the root path.
 func Set(w http.ResponseWriter, r *http.Request, name, value string, ttl time.Duration) {
 	SetPath(w, r, name, value, ttl, "/")
-}
-
-// SameOrigin rejects a cross-site state-changing request. A missing Origin is allowed for old clients and non-browser callers; SameSite=Lax still protects the cookie. Loopback origins are accepted for the Vite dev server, which rewrites Host to <app>.localhost.
-func SameOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return false
-	}
-
-	if strings.EqualFold(parsed.Host, r.Host) {
-		return true
-	}
-
-	return httpmeta.LoopbackHost(parsed.Host) && httpmeta.LoopbackHost(r.Host)
 }

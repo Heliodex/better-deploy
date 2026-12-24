@@ -203,8 +203,8 @@ func goModuleFiles(dir string) ([]string, error) {
 func inputHash(dir, command, seed string, files []string) (string, error) {
 	hash := sha256.New()
 	_, _ = io.WriteString(hash, "command\x00"+command+"\x00seed\x00"+seed+"\x00")
-
 	base, err := filepath.Abs(dir)
+
 	if err != nil {
 		return "", err
 	}

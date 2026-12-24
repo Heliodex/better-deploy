@@ -33,7 +33,6 @@ func applyAppDomain(m *manifest, domain string) {
 // localHost reports whether a supervisor URL or app host only resolves on this machine.
 func localHost(value string) bool {
 	value = strings.TrimSpace(value)
-
 	host := value
 
 	if parsed, err := url.Parse(baseURL(value)); err == nil && parsed.Hostname() != "" {

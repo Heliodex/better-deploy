@@ -179,8 +179,7 @@ type (
 		runnerSnapshot []runnerAppInfo
 		mu sync.RWMutex
 		apps, hosts map[string]*app
-		deployLocks appLocks
-		replayLocks appLocks
+		deployLocks, replayLocks appLocks
 		deployRunsMu sync.Mutex
 		deployRuns map[string]*deploymentRun
 		artifactCacheMu, loginMu sync.Mutex
@@ -226,31 +225,6 @@ func loopbackListen(addr string) bool {
 	ip := net.ParseIP(host)
 
 	return ip != nil && ip.IsLoopback()
-}
-
-func tokenlessPublicListen(cfg config) string {
-	if cfg.token != "" || cfg.untrusted() {
-		return ""
-	}
-
-	if !loopbackListen(cfg.listen) {
-		return cfg.listen
-	}
-
-	if len(cfg.trustedProxies) > 0 {
-		return cfg.listen + " behind trusted proxies"
-	}
-
-	if cfg.adminListen == "" {
-		return ""
-	}
-
-	network, address, err := parseAdminListen(cfg.adminListen)
-	if err != nil || network == "unix" || loopbackListen(address) {
-		return ""
-	}
-
-	return cfg.adminListen
 }
 
 func main() {
@@ -487,13 +461,28 @@ func (s *supervisor) stopAll() {
 	wg.Wait()
 }
 
-// validateStorageListen keeps the per-app database service off public interfaces.
-func validateStorageListen(value string) error {
-	if !loopbackListen(value) {
-		return fmt.Errorf("storage listen %q must be loopback", value)
+func tokenlessPublicListen(cfg config) string {
+	if cfg.token != "" || cfg.untrusted() {
+		return ""
 	}
 
-	return nil
+	if !loopbackListen(cfg.listen) {
+		return cfg.listen
+	}
+
+	if len(cfg.trustedProxies) > 0 {
+		return cfg.listen + " behind trusted proxies"
+	}
+
+	if cfg.adminListen == "" {
+		return ""
+	}
+
+	if network, address, err := parseAdminListen(cfg.adminListen); err != nil || network == "unix" || loopbackListen(address) {
+		return ""
+	}
+
+	return cfg.adminListen
 }
 
 // validateAppFetchListen keeps the internal app-to-app endpoint on loopback, where apps reach it through their egress allow rules.
@@ -509,6 +498,15 @@ func validateAppFetchListen(value string) error {
 
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("app fetch listen %q must be loopback", value)
+	}
+
+	return nil
+}
+
+// validateStorageListen keeps the per-app database service off public interfaces.
+func validateStorageListen(value string) error {
+	if !loopbackListen(value) {
+		return fmt.Errorf("storage listen %q must be loopback", value)
 	}
 
 	return nil

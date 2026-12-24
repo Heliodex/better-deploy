@@ -6,11 +6,6 @@ import (
 	"net/http"
 )
 
-// RequestID returns the request identifier set by the host or an empty string.
-func RequestID(r *http.Request) string {
-	return r.Header.Get(HeaderRequestID)
-}
-
 // Get issues a GET request to the specified URL through [Send].
 func Get(url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
@@ -33,4 +28,9 @@ func Post(url, contentType string, body io.Reader) (*http.Response, error) {
 	}
 
 	return Send(req)
+}
+
+// RequestID returns the request identifier set by the host or an empty string.
+func RequestID(r *http.Request) string {
+	return r.Header.Get(HeaderRequestID)
 }

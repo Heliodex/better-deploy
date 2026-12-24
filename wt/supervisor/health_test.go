@@ -132,6 +132,17 @@ func TestProxyResponseHeaderTimeout(t *testing.T) {
 	}
 }
 
+func listenerPort(t *testing.T, listener net.Listener) int {
+	t.Helper()
+
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listener address is %T, want TCP", listener.Addr())
+	}
+
+	return addr.Port
+}
+
 func (e stringError) Error() string {
 	return string(e)
 }
@@ -148,6 +159,28 @@ func TestCheckHealthSkipsStoppedApp(t *testing.T) {
 
 	if changed := a.recordHealth(stringError("boom"), time.Now()); changed {
 		t.Error("a stopped app should not record health")
+	}
+}
+
+func TestProbeHealthDoesNotFollowRedirects(t *testing.T) {
+	var followed atomic.Bool
+
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		followed.Store(true)
+	}))
+
+	defer target.Close()
+
+	app := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+
+	defer app.Close()
+
+	if err := probeHealth(t.Context(), listenerPort(t, app.Listener), "/"); err == nil {
+		t.Error("a redirect counted as healthy")
+	}
+
+	if followed.Load() {
+		t.Error("the probe followed a redirect")
 	}
 }
 
@@ -445,36 +478,5 @@ func TestRecordHealthTransitions(t *testing.T) {
 
 	if !a.healthOK || !a.ready || a.healthFailures != 0 || a.lastError != "" || !a.lastHealthy.Equal(now.UTC()) {
 		t.Errorf("after recovery: healthy = %v, ready = %v, failures = %d, error = %q, lastHealthy = %s", a.healthOK, a.ready, a.healthFailures, a.lastError, a.lastHealthy)
-	}
-}
-
-func listenerPort(t *testing.T, listener net.Listener) int {
-	t.Helper()
-
-	addr, ok := listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listener address is %T, want TCP", listener.Addr())
-	}
-
-	return addr.Port
-}
-
-func TestProbeHealthDoesNotFollowRedirects(t *testing.T) {
-	var followed atomic.Bool
-
-	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		followed.Store(true)
-	}))
-	defer target.Close()
-
-	app := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
-	defer app.Close()
-
-	if err := probeHealth(t.Context(), listenerPort(t, app.Listener), "/"); err == nil {
-		t.Error("a redirect counted as healthy")
-	}
-
-	if followed.Load() {
-		t.Error("the probe followed a redirect")
 	}
 }

@@ -55,6 +55,25 @@ const (
 	runnerSocketEnv = "WT_RUNNER_SOCKET"
 )
 
+func closeRunnerFiles(files ...*os.File) {
+	for _, file := range files {
+		if file != nil {
+			_ = file.Close()
+		}
+	}
+}
+
+func closeRunnerCommandFiles(cmd *exec.Cmd) {
+	closeRunnerFiles(cmd.ExtraFiles...)
+
+	cmd.ExtraFiles = nil
+}
+
+func closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader *os.File, cmd *exec.Cmd) {
+	closeRunnerFiles(outputRead, outputWrite, goWriter, pidReader)
+	closeRunnerCommandFiles(cmd)
+}
+
 // hostWorkPID maps a PID namespace child back to its host PID by matching the helper's parent pid and the NSpid field.
 func hostWorkPID(parent, namespacePID int) int {
 	entries, err := os.ReadDir("/proc")
@@ -97,24 +116,6 @@ func hostWorkPID(parent, namespacePID int) int {
 	}
 
 	return 0
-}
-
-func closeRunnerFiles(files ...*os.File) {
-	for _, file := range files {
-		if file != nil {
-			_ = file.Close()
-		}
-	}
-}
-
-func closeRunnerCommandFiles(cmd *exec.Cmd) {
-	closeRunnerFiles(cmd.ExtraFiles...)
-	cmd.ExtraFiles = nil
-}
-
-func closeFailedRunnerStart(outputRead, outputWrite, goWriter, pidReader *os.File, cmd *exec.Cmd) {
-	closeRunnerFiles(outputRead, outputWrite, goWriter, pidReader)
-	closeRunnerCommandFiles(cmd)
 }
 
 // newRunnerCommand builds the wasmtime or namespace-helper command and its pipes.
@@ -170,6 +171,7 @@ func (p *runnerProcess) observePort(data []byte) int {
 	}
 
 	p.info.Port = p.scanner.scan(data)
+
 	if p.info.Port != 0 {
 		p.scanner.pending = nil
 	}
@@ -324,7 +326,6 @@ func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
 	}
 
 	pid, err := strconv.Atoi(strings.TrimSpace(line))
-
 	if err != nil || pid <= 0 {
 		return
 	}
@@ -403,27 +404,6 @@ func (r *runnerServer) shutdown() {
 	_ = os.Remove(r.socket)
 }
 
-// stop asks one app to exit.
-func (r *runnerServer) stop(id string) {
-	r.mu.Lock()
-
-	app := r.apps[id]
-
-	r.mu.Unlock()
-
-	if app == nil {
-		return
-	}
-
-	app.mu.Lock()
-
-	pid := app.info.PID
-
-	app.mu.Unlock()
-
-	_ = syscall.Kill(pid, syscall.SIGTERM)
-}
-
 // snapshotApps returns a name-sorted copy of every app the runner owns.
 func (r *runnerServer) snapshotApps() []runnerAppInfo {
 	r.mu.Lock()
@@ -450,6 +430,27 @@ func (r *runnerServer) snapshotApps() []runnerAppInfo {
 	})
 
 	return out
+}
+
+// stop asks one app to exit.
+func (r *runnerServer) stop(id string) {
+	r.mu.Lock()
+
+	app := r.apps[id]
+
+	r.mu.Unlock()
+
+	if app == nil {
+		return
+	}
+
+	app.mu.Lock()
+
+	pid := app.info.PID
+
+	app.mu.Unlock()
+
+	_ = syscall.Kill(pid, syscall.SIGTERM)
 }
 
 // waitApp reaps one app process, closes its pipes and announces the exit.
@@ -544,6 +545,7 @@ func (r *runnerServer) start(request runnerStartRequest) {
 
 	closeRunnerFiles(outputWrite)
 	closeRunnerCommandFiles(cmd)
+
 	app := r.registerProcess(request, cmd, goWriter)
 
 	r.send(runnerEvent{

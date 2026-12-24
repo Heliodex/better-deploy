@@ -47,6 +47,20 @@ func (o Outbox) lease() time.Duration {
 	return DefaultLease
 }
 
+// claimRecord moves a pending message to sending under a lease. It reports false when another worker claimed it first.
+func (o Outbox) claimRecord(ctx context.Context, client *storage.Client, table string, record Record) (bool, error) {
+	now := o.now()
+	claim, err := client.Exec(ctx, fmt.Sprintf(`update %s
+		set status = 'sending', attempts = attempts + 1, lease_until = ?
+		where id = ? and status = 'pending' and attempts = ? and next_attempt_at <= ?`, table), now.Add(o.lease()).Format(timeFormat), record.ID, record.Attempts, now.Format(timeFormat))
+
+	if err != nil {
+		return false, err
+	}
+
+	return claim.RowsAffected > 0, nil
+}
+
 // sender returns the configured sender or the default HTTP sender.
 //
 //nolint:ireturn // The caller may supply any Sender implementation.
@@ -65,20 +79,6 @@ func (o Outbox) sender() Sender {
 	return HTTPSender{
 		Client: client,
 	}
-}
-
-// claimRecord moves a pending message to sending under a lease. It reports false when another worker claimed it first.
-func (o Outbox) claimRecord(ctx context.Context, client *storage.Client, table string, record Record) (bool, error) {
-	now := o.now()
-
-	claim, err := client.Exec(ctx, fmt.Sprintf(`update %s
-		set status = 'sending', attempts = attempts + 1, lease_until = ?
-		where id = ? and status = 'pending' and attempts = ? and next_attempt_at <= ?`, table), now.Add(o.lease()).Format(timeFormat), record.ID, record.Attempts, now.Format(timeFormat))
-	if err != nil {
-		return false, err
-	}
-
-	return claim.RowsAffected > 0, nil
 }
 
 // dueRecords loads up to limit pending messages whose next attempt is due, oldest first.
@@ -163,6 +163,22 @@ func (s HTTPSender) Send(ctx context.Context, delivery Delivery) (int, error) {
 	return resp.StatusCode, nil
 }
 
+// markAttempt records the outcome of one attempt and counts it. When the lease ran out and another worker has claimed the message since, that worker's outcome stands and nothing is counted.
+func markAttempt(ctx context.Context, client *storage.Client, table, id string, attempt int, count *int, set string, args ...any) error {
+	result, err := client.Exec(ctx, fmt.Sprintf(`update %s
+		set %s, lease_until = NULL
+		where id = ? and attempts = ?`, table, set), append(args, id, attempt)...)
+	if err != nil {
+		return err
+	}
+
+	if result.RowsAffected > 0 {
+		*count++
+	}
+
+	return nil
+}
+
 // permanentFailure reports whether a status means the receiver will not accept the message later.
 // Request timeouts and rate limits are retryable, so they are excluded from the 4xx range.
 func permanentFailure(status int) bool {
@@ -196,22 +212,6 @@ func sendErrText(status int, err error) string {
 // truncate bounds the stored error text. It drops invalid UTF-8, such as a character split by the cut, because storage rejects it.
 func truncate(value string) string {
 	return strings.ToValidUTF8(value[:min(len(value), maxLastErrorChars)], "")
-}
-
-// markAttempt records the outcome of one attempt and counts it. When the lease ran out and another worker has claimed the message since, that worker's outcome stands and nothing is counted.
-func markAttempt(ctx context.Context, client *storage.Client, table, id string, attempt int, count *int, set string, args ...any) error {
-	result, err := client.Exec(ctx, fmt.Sprintf(`update %s
-		set %s, lease_until = NULL
-		where id = ? and attempts = ?`, table, set), append(args, id, attempt)...)
-	if err != nil {
-		return err
-	}
-
-	if result.RowsAffected > 0 {
-		*count++
-	}
-
-	return nil
 }
 
 // deliverClaimed sends one message this worker has claimed, then records it as delivered, failed or queued for retry.

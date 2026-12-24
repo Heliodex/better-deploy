@@ -67,6 +67,15 @@ func (a *app) markIdleStopped() bool {
 	return true
 }
 
+// needsWake reports whether the idle monitor stopped the app and nothing has started it since.
+func (a *app) needsWake() bool {
+	a.mu.Lock()
+
+	defer a.mu.Unlock()
+
+	return a.idleStopped && (a.cmd == nil || a.exited)
+}
+
 // stopIdleApps checks every app once and stops those whose idle timeout has elapsed and that have no queued job work.
 func (s *supervisor) stopIdleApps(now time.Time) {
 	for _, a := range s.allApps() {
@@ -100,15 +109,6 @@ func (s *supervisor) monitorIdle() {
 
 		s.stopIdleApps(time.Now())
 	}
-}
-
-// needsWake reports whether the idle monitor stopped the app and nothing has started it since.
-func (a *app) needsWake() bool {
-	a.mu.Lock()
-
-	defer a.mu.Unlock()
-
-	return a.idleStopped && (a.cmd == nil || a.exited)
 }
 
 // wakeLocked starts an idle app. The caller holds a.startMu, so concurrent wakes share one launch.

@@ -72,30 +72,6 @@ func isSQLiteInternalTable(name string) bool {
 	return strings.HasPrefix(strings.ToLower(name), "sqlite_") || isStorageMigrationsTable(name)
 }
 
-// userTables lists the app's own tables by name, leaving out SQLite's internal tables and the migration bookkeeping.
-func userTables(ctx context.Context, conn *sql.Conn) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name`, storageMigrationsTable)
-	if err != nil {
-		return nil, err
-	}
-
-	defer rows.Close()
-
-	names := []string{}
-
-	for rows.Next() {
-		var name string
-
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-
-		names = append(names, name)
-	}
-
-	return names, rows.Err()
-}
-
 // schemaMigrations reads the checksummed migration bookkeeping, which stays hidden from the table list.
 func schemaMigrations(ctx context.Context, conn *sql.Conn) ([]storageMigrationRecord, error) {
 	var exists int
@@ -417,6 +393,30 @@ func tableStats(ctx context.Context, conn *sql.Conn, table string) (int64, int64
 	}
 
 	return rows, bytes, nil
+}
+
+// userTables lists the app's own tables by name, leaving out SQLite's internal tables and the migration bookkeeping.
+func userTables(ctx context.Context, conn *sql.Conn) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, `select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name`, storageMigrationsTable)
+	if err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
+
+	names := []string{}
+
+	for rows.Next() {
+		var name string
+
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+
+		names = append(names, name)
+	}
+
+	return names, rows.Err()
 }
 
 // schema returns the database's user_version, tables with their indexes and foreign keys, views and migration checksums, so an app can inspect what its migrations produced.

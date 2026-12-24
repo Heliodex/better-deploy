@@ -47,6 +47,40 @@ func TestAppFetchPublish(t *testing.T) {
 	}
 }
 
+func TestEventBusDisconnectsSlowSubscriber(t *testing.T) {
+	t.Parallel()
+
+	bus := newEventBus()
+	sub, _, _, _ := bus.subscribe("demo", "", nil)
+
+	for range eventSubBuffer + 2 {
+		if _, err := bus.publish("demo", "chat", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var last int64
+
+	for range eventSubBuffer {
+		last = (<-sub.ch).ID
+	}
+
+	select {
+	case event, ok := <-sub.ch:
+		if ok {
+			t.Fatalf("event %d followed %d", event.ID, last)
+		}
+	default:
+		t.Fatal("the subscriber stayed connected after losing events")
+	}
+
+	bus.unsubscribe("demo", sub)
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &last); gap || len(replay) != 2 {
+		t.Fatalf("gap = %v, replay = %v", gap, replay)
+	}
+}
+
 func TestEventBusPublishSubscribeAndCursor(t *testing.T) {
 	bus := newEventBus()
 
@@ -101,6 +135,31 @@ func TestEventBusPublishSubscribeAndCursor(t *testing.T) {
 
 	if !gap || oldest <= 1 {
 		t.Errorf("trimmed bus oldest = %d gap = %v", oldest, gap)
+	}
+}
+
+func TestEventBusReportsGapForCursorFromBeforeRestart(t *testing.T) {
+	t.Parallel()
+
+	bus := newEventBus()
+	since := int64(500)
+
+	if _, _, _, gap := bus.subscribe("demo", "", &since); !gap {
+		t.Error("no gap on an empty bus")
+	}
+
+	if _, err := bus.publish("demo", "chat", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &since); !gap || len(replay) != 1 {
+		t.Errorf("gap = %v, replay = %v", gap, replay)
+	}
+
+	since = 1
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &since); gap || len(replay) != 0 {
+		t.Errorf("current cursor: gap = %v, replay = %v", gap, replay)
 	}
 }
 
@@ -184,65 +243,6 @@ func TestStorageChangePublishesBusEvent(t *testing.T) {
 		if !strings.Contains(data, want) {
 			t.Errorf("storage event data = %s, missing %q", data, want)
 		}
-	}
-}
-
-func TestEventBusReportsGapForCursorFromBeforeRestart(t *testing.T) {
-	t.Parallel()
-
-	bus := newEventBus()
-	since := int64(500)
-
-	if _, _, _, gap := bus.subscribe("demo", "", &since); !gap {
-		t.Error("no gap on an empty bus")
-	}
-
-	if _, err := bus.publish("demo", "chat", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, replay, _, gap := bus.subscribe("demo", "", &since); !gap || len(replay) != 1 {
-		t.Errorf("gap = %v, replay = %v", gap, replay)
-	}
-
-	since = 1
-
-	if _, replay, _, gap := bus.subscribe("demo", "", &since); gap || len(replay) != 0 {
-		t.Errorf("current cursor: gap = %v, replay = %v", gap, replay)
-	}
-}
-
-func TestEventBusDisconnectsSlowSubscriber(t *testing.T) {
-	t.Parallel()
-
-	bus := newEventBus()
-	sub, _, _, _ := bus.subscribe("demo", "", nil)
-
-	for range eventSubBuffer + 2 {
-		if _, err := bus.publish("demo", "chat", nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var last int64
-
-	for range eventSubBuffer {
-		last = (<-sub.ch).ID
-	}
-
-	select {
-	case event, ok := <-sub.ch:
-		if ok {
-			t.Fatalf("event %d followed %d", event.ID, last)
-		}
-	default:
-		t.Fatal("the subscriber stayed connected after losing events")
-	}
-
-	bus.unsubscribe("demo", sub)
-
-	if _, replay, _, gap := bus.subscribe("demo", "", &last); gap || len(replay) != 2 {
-		t.Fatalf("gap = %v, replay = %v", gap, replay)
 	}
 }
 

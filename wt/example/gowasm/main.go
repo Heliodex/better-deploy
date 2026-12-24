@@ -26,23 +26,22 @@ func greet(req shared.GreetRequest) shared.Greeting {
 	}
 }
 
+// main is required to build, but the component's entry point is the exported wasi:http handler.
+func main() {}
+
+func init() {
+	shared.GreetFunc.Callback = greet
+
+	HandleRemoteFunc(api, shared.GreetFunc)
+	wasihttp.Handle(route)
+}
+
 // route answers the health probe and sends everything else to the typed API.
 func route(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		w.WriteHeader(http.StatusNoContent)
-
 		return
 	}
 
 	api.ServeHTTP(w, r)
 }
-
-func init() {
-	shared.GreetFunc.Callback = greet
-	HandleRemoteFunc(api, shared.GreetFunc)
-
-	wasihttp.Handle(route)
-}
-
-// main is required to build, but the component's entry point is the exported wasi:http handler.
-func main() {}

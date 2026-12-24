@@ -130,6 +130,7 @@ func (s *identityStore) deleteSession(token string) error {
 
 	if err := s.saveSessionsLocked(); err != nil {
 		s.sessions[hash] = session
+
 		return err
 	}
 
@@ -150,19 +151,7 @@ func (s *identityStore) deleteUserSessionsLocked(userID string) error {
 
 	if err := s.saveSessionsLocked(); err != nil {
 		s.sessions = previous
-		return err
-	}
 
-	return nil
-}
-
-// replaceUserLocked swaps in a user's changed record, keeping the old one when the save fails. The caller holds the lock.
-func (s *identityStore) replaceUserLocked(next identityUser) error {
-	current := s.users[next.ID]
-	s.users[next.ID] = &next
-
-	if err := s.saveUsersLocked(); err != nil {
-		s.users[next.ID] = current
 		return err
 	}
 
@@ -195,6 +184,46 @@ func (s *identityStore) deleteUser(id string) error {
 	}
 
 	return nil
+}
+
+// replaceUserLocked swaps in a user's changed record, keeping the old one when the save fails. The caller holds the lock.
+func (s *identityStore) replaceUserLocked(next identityUser) error {
+	current := s.users[next.ID]
+	s.users[next.ID] = &next
+
+	if err := s.saveUsersLocked(); err != nil {
+		s.users[next.ID] = current
+
+		return err
+	}
+
+	return nil
+}
+
+func (s *identityStore) setPassword(id, password string) error {
+	hash, err := hashIdentityPassword(password)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	user, ok := s.users[id]
+	if !ok {
+		return errIdentityUserMissing
+	}
+
+	if err := s.deleteUserSessionsLocked(id); err != nil {
+		return err
+	}
+
+	next := *user
+	next.Password = hash
+	next.UpdatedAt = time.Now().UTC()
+
+	return s.replaceUserLocked(next)
 }
 
 // trimSessionsLocked drops the oldest of the given sessions until at most keep remain. The caller holds the lock.
@@ -274,36 +303,11 @@ func (s *identityStore) newSession(user identityUser) (string, *identitySession,
 
 	if err := s.saveSessionsLocked(); err != nil {
 		s.sessions = previous
+
 		return "", nil, err
 	}
 
 	return token, session, nil
-}
-
-func (s *identityStore) setPassword(id, password string) error {
-	hash, err := hashIdentityPassword(password)
-	if err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-
-	defer s.mu.Unlock()
-
-	user, ok := s.users[id]
-	if !ok {
-		return errIdentityUserMissing
-	}
-
-	if err := s.deleteUserSessionsLocked(id); err != nil {
-		return err
-	}
-
-	next := *user
-	next.Password = hash
-	next.UpdatedAt = time.Now().UTC()
-
-	return s.replaceUserLocked(next)
 }
 
 func (u identityUser) info() identityUserInfo {

@@ -125,6 +125,20 @@ func (s *supervisor) reservedHost(host string) bool {
 	return false
 }
 
+// setAppHostsLocked replaces an app's routes. Two apps can pass hostConflictError at the same time, so a host that another app claimed first stays with it. The caller holds s.mu.
+func (s *supervisor) setAppHostsLocked(a *app, old, next appConfig) {
+	s.removeAppHostsLocked(a, old)
+
+	for _, host := range appHosts(next) {
+		if owner := s.hosts[host]; owner != nil && owner.name != a.name {
+			log.Printf("app %s: host %q already belongs to %s; not routed", a.name, host, owner.name)
+			continue
+		}
+
+		s.hosts[host] = a
+	}
+}
+
 // wildcardCoversReserved reports whether a wildcard pattern also selects a host that belongs to the supervisor.
 func (s *supervisor) wildcardCoversReserved(pattern string) bool {
 	suffix, ok := strings.CutPrefix(pattern, "*.")
@@ -146,24 +160,6 @@ func (s *supervisor) wildcardCoversReserved(pattern string) bool {
 	}
 
 	return false
-}
-
-// withoutReservedWildcards drops aliases that would cover a supervisor host, so an app stored before they were rejected still loads.
-func (s *supervisor) withoutReservedWildcards(cfg appConfig) appConfig {
-	hosts := make([]string, 0, len(cfg.Hosts))
-
-	for _, host := range cfg.Hosts {
-		if s.wildcardCoversReserved(host) {
-			log.Printf("app %s: host %q covers a supervisor host; not routed", cfg.Name, host)
-			continue
-		}
-
-		hosts = append(hosts, host)
-	}
-
-	cfg.Hosts = hosts
-
-	return cfg
 }
 
 // hostConflictError reports the first reserved or overlapping host in cfg. except lets an app keep its own hosts while it is updated.
@@ -191,18 +187,22 @@ func (s *supervisor) hostConflictError(cfg appConfig, except string) error {
 	return nil
 }
 
-// setAppHostsLocked replaces an app's routes. Two apps can pass hostConflictError at the same time, so a host that another app claimed first stays with it. The caller holds s.mu.
-func (s *supervisor) setAppHostsLocked(a *app, old, next appConfig) {
-	s.removeAppHostsLocked(a, old)
+// withoutReservedWildcards drops aliases that would cover a supervisor host, so an app stored before they were rejected still loads.
+func (s *supervisor) withoutReservedWildcards(cfg appConfig) appConfig {
+	hosts := make([]string, 0, len(cfg.Hosts))
 
-	for _, host := range appHosts(next) {
-		if owner := s.hosts[host]; owner != nil && owner.name != a.name {
-			log.Printf("app %s: host %q already belongs to %s; not routed", a.name, host, owner.name)
+	for _, host := range cfg.Hosts {
+		if s.wildcardCoversReserved(host) {
+			log.Printf("app %s: host %q covers a supervisor host; not routed", cfg.Name, host)
 			continue
 		}
 
-		s.hosts[host] = a
+		hosts = append(hosts, host)
 	}
+
+	cfg.Hosts = hosts
+
+	return cfg
 }
 
 // validDNSName checks DNS label syntax: at most 253 bytes, labels of 1–63 characters, and no leading or trailing hyphen. Callers lower-case names first.

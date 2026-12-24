@@ -12,6 +12,54 @@ import (
 	"time"
 )
 
+// TestRecoverReplacedDirs covers a crash between the two renames of replaceDir and one before the old tree was removed.
+func TestRecoverReplacedDirs(t *testing.T) {
+	parent := t.TempDir()
+
+	for _, dir := range []string{".lost.old-abc", "kept", ".kept.old-abc", ".unrelated"} {
+		if err := os.MkdirAll(filepath.Join(parent, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(parent, dir, "origin"), []byte(dir), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	recoverReplacedDirs(parent)
+
+	for dir, want := range map[string]string{".unrelated": ".unrelated", "kept": "kept", "lost": ".lost.old-abc"} {
+		if got, err := os.ReadFile(filepath.Join(parent, dir, "origin")); err != nil || string(got) != want {
+			t.Errorf("%s holds %q, %v, want %q", dir, got, err, want)
+		}
+	}
+
+	if existsPath(filepath.Join(parent, ".kept.old-abc")) {
+		t.Error("the replaced tree was not removed")
+	}
+}
+
+func TestRemoveStagedUploads(t *testing.T) {
+	appsDir := t.TempDir()
+
+	for _, dir := range []string{"demo", ".demo.upload-1", ".demo.rollback-1", ".upload-1.tar.gz", ".other"} {
+		if err := os.MkdirAll(filepath.Join(appsDir, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	removeStagedUploads(appsDir)
+
+	entries, err := os.ReadDir(appsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(entries) != 2 || entries[0].Name() != ".other" || entries[1].Name() != "demo" {
+		t.Errorf("entries after cleanup = %v, want .other and demo", entries)
+	}
+}
+
 func appPID(a *app) int {
 	a.mu.Lock()
 
@@ -45,8 +93,8 @@ func deployQueued(t *testing.T, s *supervisor, name, archive, query string, head
 	var body bytes.Buffer
 
 	form := multipart.NewWriter(&body)
-
 	part, err := form.CreateFormFile("artifact", "app.tar.gz")
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,57 +595,5 @@ func TestFailedDeployKeepsOldProcess(t *testing.T) {
 
 	if got := appPID(old); got != oldPID {
 		t.Errorf("failed deploy changed the old pid: %d, want %d", got, oldPID)
-	}
-}
-
-// TestRecoverReplacedDirs covers a crash between the two renames of replaceDir and one before the old tree was removed.
-func TestRecoverReplacedDirs(t *testing.T) {
-	parent := t.TempDir()
-
-	for _, dir := range []string{".lost.old-abc", "kept", ".kept.old-abc", ".unrelated"} {
-		if err := os.MkdirAll(filepath.Join(parent, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(filepath.Join(parent, dir, "origin"), []byte(dir), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	recoverReplacedDirs(parent)
-
-	for dir, want := range map[string]string{
-		"lost": ".lost.old-abc",
-		"kept": "kept",
-		".unrelated": ".unrelated",
-	} {
-		if got, err := os.ReadFile(filepath.Join(parent, dir, "origin")); err != nil || string(got) != want {
-			t.Errorf("%s holds %q, %v, want %q", dir, got, err, want)
-		}
-	}
-
-	if existsPath(filepath.Join(parent, ".kept.old-abc")) {
-		t.Error("the replaced tree was not removed")
-	}
-}
-
-func TestRemoveStagedUploads(t *testing.T) {
-	appsDir := t.TempDir()
-
-	for _, dir := range []string{"demo", ".demo.upload-1", ".demo.rollback-1", ".upload-1.tar.gz", ".other"} {
-		if err := os.MkdirAll(filepath.Join(appsDir, dir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	removeStagedUploads(appsDir)
-
-	entries, err := os.ReadDir(appsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(entries) != 2 || entries[0].Name() != ".other" || entries[1].Name() != "demo" {
-		t.Errorf("entries after cleanup = %v, want .other and demo", entries)
 	}
 }

@@ -38,6 +38,14 @@ type (
 	}
 )
 
+const (
+	diskBudgetInterval = time.Minute
+	diskUsageInterval = 10 * time.Second
+)
+
+// maxAppEntries bounds inode use as well as bytes. It is a variable so tests can use a small limit.
+var maxAppEntries int64 = 100_000
+
 // get returns the cached size, calling measure when it is missing or older than diskUsageInterval. A failed measurement is cached too.
 func (c *diskUsageCache) get(measure func() (int64, error)) (int64, error) {
 	now := time.Now()
@@ -71,14 +79,6 @@ func (c *diskUsageCache) reset() {
 
 	c.mu.Unlock()
 }
-
-const (
-	diskBudgetInterval = time.Minute
-	diskUsageInterval = 10 * time.Second
-)
-
-// maxAppEntries bounds inode use as well as bytes. It is a variable so tests can use a small limit.
-var maxAppEntries int64 = 100_000
 
 // pathWithin reports whether inner is outer itself or lies below it.
 func pathWithin(inner, outer string) bool {

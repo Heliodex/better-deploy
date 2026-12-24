@@ -14,6 +14,153 @@ import (
 	"time"
 )
 
+// TestCanceledJobRunCannotCompleteRetry cancels and retries a job while its first call is still in flight.
+func TestCanceledJobRunCannotCompleteRetry(t *testing.T) {
+	t.Parallel()
+
+	calls := make(chan chan int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		status := make(chan int)
+		calls <- status
+
+		w.WriteHeader(<-status)
+	}))
+
+	defer server.Close()
+
+	manager := newJobManager(filepath.Join(t.TempDir(), "jobs"), &supervisor{
+		apps: map[string]*app{
+			"demo": {
+				name: "demo",
+				port: serverPort(t, server),
+			},
+		},
+	})
+
+	store, err := newJobStore(manager, "demo", manager.path("demo"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer store.close()
+
+	job, _, err := store.enqueue(jobEnqueueRequest{
+		Path: "/run",
+		MaxAttempts: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitRunning := func(want int) {
+		t.Helper()
+
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			store.mu.Lock()
+
+			running := store.running
+
+			store.mu.Unlock()
+
+			if running == want {
+				return
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatalf("%d jobs running, want %d", running, want)
+			}
+		}
+	}
+
+	store.dispatch()
+
+	first := <-calls
+
+	if _, err := store.cancel(job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.retry(job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	store.dispatch()
+
+	second := <-calls
+
+	first <- http.StatusOK
+
+	waitRunning(1)
+
+	if got, _ := store.get(job.ID); got.Status != jobStatusRunning {
+		t.Fatalf("the canceled call marked the retry %s", got.Status)
+	}
+
+	second <- http.StatusInternalServerError
+
+	waitRunning(0)
+
+	if got, _ := store.get(job.ID); got.Status != jobStatusDead {
+		t.Fatalf("status %s, want dead", got.Status)
+	}
+}
+
+// TestJobInterruptedByCloseIsRequeued checks that a shutdown does not spend a job's last attempt.
+func TestJobInterruptedByCloseIsRequeued(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+
+	defer server.Close()
+
+	manager := newJobManager(filepath.Join(t.TempDir(), "jobs"), &supervisor{
+		apps: map[string]*app{
+			"demo": {
+				name: "demo",
+				port: serverPort(t, server),
+			},
+		},
+	})
+
+	store, err := newJobStore(manager, "demo", manager.path("demo"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	job, _, err := store.enqueue(jobEnqueueRequest{
+		Path: "/run",
+		MaxAttempts: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store.dispatch()
+	<-started
+	store.close()
+
+	for deadline := time.Now().Add(5 * time.Second); store.busy(); {
+		if time.Now().After(deadline) {
+			t.Fatal("job did not stop")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	reloaded, err := newJobStore(manager, "demo", manager.path("demo"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := reloaded.get(job.ID); got.Status != jobStatusPending || got.Attempts != 0 {
+		t.Fatalf("status %s after %d attempts: %s", got.Status, got.Attempts, got.LastError)
+	}
+}
+
 func TestPruneTerminalJobs(t *testing.T) {
 	jobs := make([]appJob, 0, jobTerminalRetention+3)
 
@@ -274,147 +421,4 @@ func TestJobQueueRunsAndPersists(t *testing.T) {
 	}
 
 	waitJob(t, reloaded.store("demo"), keyed.ID, jobStatusSucceeded)
-}
-
-// TestJobInterruptedByCloseIsRequeued checks that a shutdown does not spend a job's last attempt.
-func TestJobInterruptedByCloseIsRequeued(t *testing.T) {
-	t.Parallel()
-
-	started := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		close(started)
-		<-r.Context().Done()
-	}))
-
-	defer server.Close()
-
-	manager := newJobManager(filepath.Join(t.TempDir(), "jobs"), &supervisor{
-		apps: map[string]*app{"demo": {
-			name: "demo",
-			port: serverPort(t, server),
-		}},
-	})
-
-	store, err := newJobStore(manager, "demo", manager.path("demo"), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	job, _, err := store.enqueue(jobEnqueueRequest{
-		Path: "/run",
-		MaxAttempts: 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	store.dispatch()
-	<-started
-	store.close()
-
-	for deadline := time.Now().Add(5 * time.Second); store.busy(); {
-		if time.Now().After(deadline) {
-			t.Fatal("job did not stop")
-		}
-
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	reloaded, err := newJobStore(manager, "demo", manager.path("demo"), 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got, _ := reloaded.get(job.ID); got.Status != jobStatusPending || got.Attempts != 0 {
-		t.Fatalf("status %s after %d attempts: %s", got.Status, got.Attempts, got.LastError)
-	}
-}
-
-// TestCanceledJobRunCannotCompleteRetry cancels and retries a job while its first call is still in flight.
-func TestCanceledJobRunCannotCompleteRetry(t *testing.T) {
-	t.Parallel()
-
-	calls := make(chan chan int)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		status := make(chan int)
-		calls <- status
-
-		w.WriteHeader(<-status)
-	}))
-
-	defer server.Close()
-
-	manager := newJobManager(filepath.Join(t.TempDir(), "jobs"), &supervisor{
-		apps: map[string]*app{"demo": {
-			name: "demo",
-			port: serverPort(t, server),
-		}},
-	})
-
-	store, err := newJobStore(manager, "demo", manager.path("demo"), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer store.close()
-
-	job, _, err := store.enqueue(jobEnqueueRequest{
-		Path: "/run",
-		MaxAttempts: 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	waitRunning := func(want int) {
-		t.Helper()
-
-		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			store.mu.Lock()
-
-			running := store.running
-
-			store.mu.Unlock()
-
-			if running == want {
-				return
-			}
-
-			if time.Now().After(deadline) {
-				t.Fatalf("%d jobs running, want %d", running, want)
-			}
-		}
-	}
-
-	store.dispatch()
-
-	first := <-calls
-
-	if _, err := store.cancel(job.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := store.retry(job.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	store.dispatch()
-
-	second := <-calls
-
-	first <- http.StatusOK
-
-	waitRunning(1)
-
-	if got, _ := store.get(job.ID); got.Status != jobStatusRunning {
-		t.Fatalf("the canceled call marked the retry %s", got.Status)
-	}
-
-	second <- http.StatusInternalServerError
-
-	waitRunning(0)
-
-	if got, _ := store.get(job.ID); got.Status != jobStatusDead {
-		t.Fatalf("status %s, want dead", got.Status)
-	}
 }

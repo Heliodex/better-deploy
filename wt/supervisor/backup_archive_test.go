@@ -13,6 +13,81 @@ import (
 	"testing"
 )
 
+func TestArchiveDataSkipsVanishingFiles(t *testing.T) {
+	dir := t.TempDir()
+	out := t.TempDir()
+
+	defer churnFiles(t, dir)()
+
+	for i := range 20 {
+		if err := archiveData(dir, filepath.Join(out, strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestCopyDataFilePadsShrunkenFile keeps the archive valid when a file is truncated after its header was written.
+func TestCopyDataFilePadsShrunkenFile(t *testing.T) {
+	var out bytes.Buffer
+
+	if err := copyPadded(&out, strings.NewReader("ab"), 4); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := out.String(); got != "ab\x00\x00" {
+		t.Errorf("copied %q, want the content padded with zeros", got)
+	}
+}
+
+// TestOversizedSnapshotRestores checks that the import limits do not make the supervisor's own large snapshots unusable.
+func TestOversizedSnapshotRestores(t *testing.T) {
+	old := maxBackupTarFiles
+	maxBackupTarFiles = 2
+
+	defer func() {
+		maxBackupTarFiles = old
+	}()
+
+	_, m := testBackupManager(t)
+	data := filepath.Join(m.dataDir, "demo")
+
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		if err := os.WriteFile(filepath.Join(data, strconv.Itoa(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	snapshot, err := m.create(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	staged, hasData, err := m.stageData("demo", snapshot.Name)
+	if err != nil || !hasData {
+		t.Fatalf("stage snapshot: hasData = %t, err = %v", hasData, err)
+	}
+
+	defer os.RemoveAll(staged)
+
+	exported, err := m.exportSnapshot("demo", snapshot.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imported, err := m.importSnapshot("demo", exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.stageData("demo", imported.Name); err == nil {
+		t.Error("an imported archive over the limit was extracted")
+	}
+}
+
 // readArchiveEntries returns each tar entry name and its contents from a gzip-compressed archive.
 func readArchiveEntries(t *testing.T, path string) map[string]string {
 	t.Helper()
@@ -99,80 +174,5 @@ func TestArchiveDataWritesRegularFilesAndDirectories(t *testing.T) {
 
 	if _, ok := entries["link"]; ok {
 		t.Fatalf("archive entries = %v, want the symlink skipped", entries)
-	}
-}
-
-func TestArchiveDataSkipsVanishingFiles(t *testing.T) {
-	dir := t.TempDir()
-	out := t.TempDir()
-
-	defer churnFiles(t, dir)()
-
-	for i := range 20 {
-		if err := archiveData(dir, filepath.Join(out, strconv.Itoa(i))); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// TestCopyDataFilePadsShrunkenFile keeps the archive valid when a file is truncated after its header was written.
-func TestCopyDataFilePadsShrunkenFile(t *testing.T) {
-	var out bytes.Buffer
-
-	if err := copyPadded(&out, strings.NewReader("ab"), 4); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := out.String(); got != "ab\x00\x00" {
-		t.Errorf("copied %q, want the content padded with zeros", got)
-	}
-}
-
-// TestOversizedSnapshotRestores checks that the import limits do not make the supervisor's own large snapshots unusable.
-func TestOversizedSnapshotRestores(t *testing.T) {
-	old := maxBackupTarFiles
-	maxBackupTarFiles = 2
-
-	defer func() {
-		maxBackupTarFiles = old
-	}()
-
-	_, m := testBackupManager(t)
-	data := filepath.Join(m.dataDir, "demo")
-
-	if err := os.MkdirAll(data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range 3 {
-		if err := os.WriteFile(filepath.Join(data, strconv.Itoa(i)), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	snapshot, err := m.create(t.Context(), "demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	staged, hasData, err := m.stageData("demo", snapshot.Name)
-	if err != nil || !hasData {
-		t.Fatalf("stage snapshot: hasData = %t, err = %v", hasData, err)
-	}
-
-	defer os.RemoveAll(staged)
-
-	exported, err := m.exportSnapshot("demo", snapshot.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	imported, err := m.importSnapshot("demo", exported)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, _, err := m.stageData("demo", imported.Name); err == nil {
-		t.Error("an imported archive over the limit was extracted")
 	}
 }

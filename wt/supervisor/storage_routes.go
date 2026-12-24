@@ -31,20 +31,22 @@ type (
 	}
 )
 
-func (storageBody) Close() error {
-	return nil
-}
+// acquireSlot takes a slot from the semaphore, returning false when it stays full for storageQueueTimeout.
+func acquireSlot(w http.ResponseWriter, r *http.Request, slots chan struct{}) bool {
+	timer := time.NewTimer(storageQueueTimeout)
 
-func (w *storageResponseWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
+	defer timer.Stop()
 
-func (w *storageResponseWriter) WriteHeader(status int) {
-	w.release()
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-r.Context().Done():
+	case <-timer.C:
+	}
 
-	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(storageResponseTimeout))
+	writeError(w, http.StatusServiceUnavailable, "storage busy")
 
-	w.ResponseWriter.WriteHeader(status)
+	return false
 }
 
 // readStorageBody reads a bounded request body within storageBodyTimeout and writes the matching error when it cannot.
@@ -55,8 +57,8 @@ func readStorageBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(storageBodyTimeout))
-
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStorageBody))
+
 	if err == nil {
 		_ = controller.SetReadDeadline(time.Time{})
 
@@ -95,37 +97,6 @@ func readStorageJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	}
 
 	return true
-}
-
-// readStorageStatement decodes and validates a request that holds one statement. maxRows falls back to the service limit.
-func readStorageStatement(w http.ResponseWriter, r *http.Request, query bool) (statement storageStatement, params []any, maxRows int, ok bool) {
-	var req storageRequest
-	if !readStorageJSON(w, r, &req) {
-		return statement, nil, 0, false
-	}
-
-	statement = storageStatement{
-		SQL: req.SQL,
-		Params: req.Params,
-		Query: query,
-	}
-
-	if err := validateStorageSQL(statement.SQL); err != nil {
-		writeStorageError(w, err)
-		return statement, nil, 0, false
-	}
-
-	params, err := decodeStorageParams(statement.Params)
-	if err != nil {
-		writeStorageError(w, err)
-		return statement, nil, 0, false
-	}
-
-	if maxRows = req.MaxRows; maxRows <= 0 || maxRows > maxStorageRows {
-		maxRows = maxStorageRows
-	}
-
-	return statement, params, maxRows, true
 }
 
 // readStorageRows scans and encodes a query result, stopping at maxRows or when the remaining response budget is spent. The rows it returns are deducted from the budget.
@@ -189,22 +160,150 @@ func readStorageRows(rows *sql.Rows, maxRows int, budget *int) (storageResult, e
 	return result, nil
 }
 
-// acquireSlot takes a slot from the semaphore, returning false when it stays full for storageQueueTimeout.
-func acquireSlot(w http.ResponseWriter, r *http.Request, slots chan struct{}) bool {
-	timer := time.NewTimer(storageQueueTimeout)
-
-	defer timer.Stop()
-
-	select {
-	case slots <- struct{}{}:
-		return true
-	case <-r.Context().Done():
-	case <-timer.C:
+// readStorageStatement decodes and validates a request that holds one statement. maxRows falls back to the service limit.
+func readStorageStatement(w http.ResponseWriter, r *http.Request, query bool) (statement storageStatement, params []any, maxRows int, ok bool) {
+	var req storageRequest
+	if !readStorageJSON(w, r, &req) {
+		return statement, nil, 0, false
 	}
 
-	writeError(w, http.StatusServiceUnavailable, "storage busy")
+	statement = storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+		Query: query,
+	}
 
-	return false
+	if err := validateStorageSQL(statement.SQL); err != nil {
+		writeStorageError(w, err)
+		return statement, nil, 0, false
+	}
+
+	params, err := decodeStorageParams(statement.Params)
+	if err != nil {
+		writeStorageError(w, err)
+		return statement, nil, 0, false
+	}
+
+	if maxRows = req.MaxRows; maxRows <= 0 || maxRows > maxStorageRows {
+		maxRows = maxStorageRows
+	}
+
+	return statement, params, maxRows, true
+}
+
+func (storageBody) Close() error {
+	return nil
+}
+
+func (w *storageResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *storageResponseWriter) WriteHeader(status int) {
+	w.release()
+
+	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(storageResponseTimeout))
+
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// batch runs a list of write statements in one transaction.
+func (s *storageServer) batch(w http.ResponseWriter, r *http.Request, app string) {
+	var req storageStatementsRequest
+	if !readStorageJSON(w, r, &req) {
+		return
+	}
+
+	for i, statement := range req.Statements {
+		if statement.Query {
+			writeStorageError(w, fmt.Errorf("%w: batch statement %d cannot query", errStorageInvalid, i+1))
+			return
+		}
+	}
+
+	params, ok := validateStorageStatements(w, req.Statements, true)
+	if !ok {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
+
+	defer cancel()
+
+	results, changes, err := s.executeTransaction(ctx, app, r.Header.Get(requestIDHeader), req.Statements, params)
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+
+	s.logChanges(app, changes)
+	writeJSON(w, http.StatusOK, storageStatementsResponse{
+		Results: results,
+	})
+}
+
+// exec runs one write request in a transaction, so several statements in one string apply together, and records the touched rows in the change log.
+func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string) {
+	statement, params, maxRows, ok := readStorageStatement(w, r, false)
+	if !ok {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
+
+	defer cancel()
+
+	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, run.result)
+}
+
+// query runs one statement on the query-only pool.
+func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string) {
+	statement, params, maxRows, ok := readStorageStatement(w, r, true)
+	if !ok {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
+
+	defer cancel()
+
+	var result storageResult
+
+	budget := maxStorageResult
+
+	err := s.withReadConn(ctx, app, func(conn *sql.Conn) error {
+		unregister, err := requireStorageAuthoriser(conn, true)
+		if err != nil {
+			return err
+		}
+
+		defer func() {
+			_ = unregister()
+		}()
+
+		rows, err := conn.QueryContext(ctx, statement.SQL, params...)
+		if err != nil {
+			return err
+		}
+
+		defer rows.Close()
+
+		result, err = readStorageRows(rows, maxRows, &budget)
+
+		return err
+	})
+	if err != nil {
+		writeStorageError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
 }
 
 // slotsFor returns the app's own request semaphore, creating it on first use.
@@ -264,26 +363,6 @@ func (s *storageServer) serveQuery(w http.ResponseWriter, r *http.Request, app s
 	}, r, app)
 }
 
-// exec runs one write request in a transaction, so several statements in one string apply together, and records the touched rows in the change log.
-func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string) {
-	statement, params, maxRows, ok := readStorageStatement(w, r, false)
-	if !ok {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
-
-	defer cancel()
-
-	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, run.result)
-}
-
 func (s *storageServer) handle(w http.ResponseWriter, r *http.Request) {
 	app, ok := s.appFor(r)
 	if !ok {
@@ -304,85 +383,6 @@ func (s *storageServer) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.serveQuery(w, r, app)
-}
-
-// batch runs a list of write statements in one transaction.
-func (s *storageServer) batch(w http.ResponseWriter, r *http.Request, app string) {
-	var req storageStatementsRequest
-	if !readStorageJSON(w, r, &req) {
-		return
-	}
-
-	for i, statement := range req.Statements {
-		if statement.Query {
-			writeStorageError(w, fmt.Errorf("%w: batch statement %d cannot query", errStorageInvalid, i+1))
-			return
-		}
-	}
-
-	params, ok := validateStorageStatements(w, req.Statements, true)
-	if !ok {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
-
-	defer cancel()
-
-	results, changes, err := s.executeTransaction(ctx, app, r.Header.Get(requestIDHeader), req.Statements, params)
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	s.logChanges(app, changes)
-	writeJSON(w, http.StatusOK, storageStatementsResponse{
-		Results: results,
-	})
-}
-
-// query runs one statement on the query-only pool.
-func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string) {
-	statement, params, maxRows, ok := readStorageStatement(w, r, true)
-	if !ok {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), storageTimeout)
-
-	defer cancel()
-
-	var result storageResult
-
-	budget := maxStorageResult
-
-	err := s.withReadConn(ctx, app, func(conn *sql.Conn) error {
-		unregister, err := requireStorageAuthoriser(conn, true)
-		if err != nil {
-			return err
-		}
-
-		defer func() {
-			_ = unregister()
-		}()
-
-		rows, err := conn.QueryContext(ctx, statement.SQL, params...)
-		if err != nil {
-			return err
-		}
-
-		defer rows.Close()
-
-		result, err = readStorageRows(rows, maxRows, &budget)
-
-		return err
-	})
-	if err != nil {
-		writeStorageError(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, result)
 }
 
 // writeReturning runs a statement that both changes rows and returns them, such as INSERT ... RETURNING, and records the rows in the change log.

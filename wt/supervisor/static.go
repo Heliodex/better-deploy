@@ -22,8 +22,8 @@ func acceptsEncoding(header, encoding string) bool {
 
 	for item := range strings.SplitSeq(header, ",") {
 		fields := strings.Split(strings.TrimSpace(item), ";")
-
 		name := strings.ToLower(strings.TrimSpace(fields[0]))
+
 		if name != encoding && name != "*" {
 			continue
 		}

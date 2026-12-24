@@ -70,6 +70,30 @@ func TestAppDiskUsageAndQuota(t *testing.T) {
 	}
 }
 
+func TestTreeBytesCountsHardlinksOnce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "blob")
+
+	if err := os.WriteFile(path, make([]byte, 1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		if err := os.Link(path, filepath.Join(dir, fmt.Sprintf("link-%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bytes, err := treeBytes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes != 1000 {
+		t.Errorf("bytes = %d, want 1000", bytes)
+	}
+}
+
 func TestTrustedDiskQuotaStaysSoft(t *testing.T) {
 	s := testSupervisor()
 	s.cfg.stateDir = t.TempDir()
@@ -290,29 +314,5 @@ func TestWalkUsageIgnoresVanishingFiles(t *testing.T) {
 		if bytes != 1000 {
 			t.Fatalf("bytes = %d, want 1000", bytes)
 		}
-	}
-}
-
-func TestTreeBytesCountsHardlinksOnce(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "blob")
-
-	if err := os.WriteFile(path, make([]byte, 1000), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	for i := range 3 {
-		if err := os.Link(path, filepath.Join(dir, fmt.Sprintf("link-%d", i))); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	bytes, err := treeBytes(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if bytes != 1000 {
-		t.Errorf("bytes = %d, want 1000", bytes)
 	}
 }

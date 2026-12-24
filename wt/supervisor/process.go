@@ -43,6 +43,28 @@ func (a *app) endRequest() {
 	a.requests.Done()
 }
 
+// handleRunnerEvent forwards one runner event into logs, PIDs and ports.
+func (a *app) handleRunnerEvent(event runnerEvent, out io.Writer) {
+	switch event.Op {
+	case runnerOpOutput:
+		if len(event.Data) > 0 {
+			_, _ = out.Write(event.Data)
+		}
+	case runnerOpPort:
+		a.mu.Lock()
+		if a.port == 0 {
+			a.port = event.Port
+		}
+		a.mu.Unlock()
+	case runnerOpWork:
+		a.mu.Lock()
+
+		a.workPID = event.WorkPID
+
+		a.mu.Unlock()
+	}
+}
+
 // markDraining stops new proxied requests from entering the app before its in-flight requests are drained.
 func (a *app) markDraining() {
 	a.mu.Lock()
@@ -51,6 +73,46 @@ func (a *app) markDraining() {
 	a.ready = false
 
 	a.mu.Unlock()
+}
+
+// adoptableProcesses picks the live process of each app from the runner snapshot and stops the rest.
+// A handover during a deploy leaves two processes for one app, or one that never finished starting.
+func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
+	live := map[string]runnerAppInfo{}
+	discard := func(info runnerAppInfo, reason string) {
+		log.Printf("app %s: %s; stopping pid %d", info.Name, reason, info.PID)
+
+		_ = s.runner.Stop(info.ID)
+	}
+
+	for _, info := range s.runnerSnapshot {
+		if info.Port == 0 {
+			discard(info, "still starting at the handover")
+			continue
+		}
+
+		// An upload directory that still exists was never installed.
+		if info.Dir != filepath.Join(s.cfg.appsDir, info.Name) && existsPath(info.Dir) {
+			discard(info, "not installed before the handover")
+			continue
+		}
+
+		other, ok := live[info.Name]
+		if !ok {
+			live[info.Name] = info
+			continue
+		}
+
+		if other.Started.After(info.Started) {
+			info, other = other, info
+		}
+
+		live[info.Name] = info
+
+		discard(other, "replaced by a newer version")
+	}
+
+	return live
 }
 
 // cancelRestart stops a pending restart timer.
@@ -63,22 +125,6 @@ func (s *supervisor) cancelRestart(a *app) {
 		a.timer.Stop()
 
 		a.timer = nil
-	}
-}
-
-// logDependencyCycles warns about apps whose dependency chain loops back on itself. They answer 503 until one of them is changed, which needs a running supervisor.
-func (s *supervisor) logDependencyCycles() {
-	for _, a := range s.allApps() {
-		a.mu.Lock()
-
-		name := a.name
-		deps := append([]string(nil), a.cfg.DependsOn...)
-
-		a.mu.Unlock()
-
-		if err := s.dependencyCycleError(name, deps); err != nil {
-			log.Printf("app %s: %v; it will not serve requests until this is fixed", name, err)
-		}
 	}
 }
 
@@ -105,6 +151,80 @@ func (s *supervisor) kill(a *app) {
 		_ = cmd.Process.Kill()
 
 		<-done
+	}
+}
+
+// launchConfig returns the config a running process was started with, which bounds what it can do until it restarts.
+func (s *supervisor) launchConfig(info runnerAppInfo) (appConfig, error) {
+	if len(info.Config) == 0 {
+		return readAppConfig(filepath.Join(s.cfg.appsDir, info.Name), info.Name, s.cfg.domain, s.cfg.tenantMode)
+	}
+
+	var stored appConfig
+
+	if err := json.Unmarshal(info.Config, &stored); err != nil {
+		return appConfig{}, err
+	}
+
+	return normaliseAppConfig(stored, info.Name, s.cfg.domain, s.cfg.tenantMode)
+}
+
+// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups that hold no process.
+func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
+	if s.cgroups != nil {
+		s.cgroups.removeEmpty()
+	}
+
+	if s.egress == nil || len(s.runnerSnapshot) == 0 {
+		return nil
+	}
+
+	var launches []egressLaunch
+
+	for _, info := range s.runnerSnapshot {
+		if info.UID <= 0 {
+			continue
+		}
+
+		launch := egressLaunch{
+			app: info.Name,
+			id: info.ID,
+			uid: info.UID,
+			port: info.Port,
+		}
+
+		// The rules follow the launch config, because a changed app.json only applies after a restart. A process that is about to be stopped, or whose config is unreadable, may reach nothing.
+		cfg, err := s.launchConfig(info)
+		if err != nil {
+			log.Printf("app %s: launch config: %v; blocking its network until it restarts", info.Name, err)
+		}
+
+		launch.rejectAll = err != nil || live[info.Name].ID != info.ID || !existsPath(filepath.Join(s.cfg.appsDir, info.Name))
+
+		if err == nil && cfg.Network != "storage" {
+			continue
+		}
+
+		launch.extra = cfg.Egress
+		launches = append(launches, launch)
+	}
+
+	return s.egress.adopt(launches)
+}
+
+// logDependencyCycles warns about apps whose dependency chain loops back on itself. They answer 503 until one of them is changed, which needs a running supervisor.
+func (s *supervisor) logDependencyCycles() {
+	for _, a := range s.allApps() {
+		a.mu.Lock()
+
+		name := a.name
+		deps := append([]string(nil), a.cfg.DependsOn...)
+
+		a.mu.Unlock()
+
+		if err := s.dependencyCycleError(name, deps); err != nil {
+			log.Printf("app %s: %v; it will not serve requests until this is fixed", name, err)
+		}
 	}
 }
 
@@ -261,28 +381,6 @@ func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{},
 	s.finishExit(a, cmd, done, exitErr, "app %s: exited: %v")
 }
 
-// handleRunnerEvent forwards one runner event into logs, PIDs and ports.
-func (a *app) handleRunnerEvent(event runnerEvent, out io.Writer) {
-	switch event.Op {
-	case runnerOpOutput:
-		if len(event.Data) > 0 {
-			_, _ = out.Write(event.Data)
-		}
-	case runnerOpWork:
-		a.mu.Lock()
-
-		a.workPID = event.WorkPID
-
-		a.mu.Unlock()
-	case runnerOpPort:
-		a.mu.Lock()
-		if a.port == 0 {
-			a.port = event.Port
-		}
-		a.mu.Unlock()
-	}
-}
-
 // consumeRunnerStream handles one launch's events until it exits. Output buffered before the exit is written first.
 func (s *supervisor) consumeRunnerStream(a *app, cmd *exec.Cmd, done chan struct{}, stream *runnerStream, out io.Writer, nsRoot string) {
 	for {
@@ -398,7 +496,6 @@ func (s *supervisor) stop(a *app) {
 	a.mu.Unlock()
 	s.stopSchedule(a)
 	s.kill(a)
-
 	iso.close(s)
 }
 
@@ -470,26 +567,6 @@ func (s *supervisor) drainAndStop(a *app, action string) {
 	s.stop(a)
 }
 
-// spawn creates an app from a bundle and starts its process and schedule.
-func (s *supervisor) spawn(name, dir string, cfg appConfig) (*app, error) {
-	return s.createApp(name, dir, cfg, false)
-}
-
-// launchConfig returns the config a running process was started with, which bounds what it can do until it restarts.
-func (s *supervisor) launchConfig(info runnerAppInfo) (appConfig, error) {
-	if len(info.Config) == 0 {
-		return readAppConfig(filepath.Join(s.cfg.appsDir, info.Name), info.Name, s.cfg.domain, s.cfg.tenantMode)
-	}
-
-	var stored appConfig
-
-	if err := json.Unmarshal(info.Config, &stored); err != nil {
-		return appConfig{}, err
-	}
-
-	return normaliseAppConfig(stored, info.Name, s.cfg.domain, s.cfg.tenantMode)
-}
-
 // loadAppEntry adopts the running app with this name, or creates it from its directory. Invalid apps are logged and skipped.
 // The runner's own Dir is not used, because a deploy starts the process from its upload directory and renames that afterwards.
 // Its config is not used either: config changes and static deploys update app.json without restarting the process.
@@ -537,90 +614,6 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 	s.register(a)
 }
 
-// adoptableProcesses picks the live process of each app from the runner snapshot and stops the rest.
-// A handover during a deploy leaves two processes for one app, or one that never finished starting.
-func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
-	live := map[string]runnerAppInfo{}
-
-	discard := func(info runnerAppInfo, reason string) {
-		log.Printf("app %s: %s; stopping pid %d", info.Name, reason, info.PID)
-
-		_ = s.runner.Stop(info.ID)
-	}
-
-	for _, info := range s.runnerSnapshot {
-		if info.Port == 0 {
-			discard(info, "still starting at the handover")
-			continue
-		}
-
-		// An upload directory that still exists was never installed.
-		if info.Dir != filepath.Join(s.cfg.appsDir, info.Name) && existsPath(info.Dir) {
-			discard(info, "not installed before the handover")
-			continue
-		}
-
-		other, ok := live[info.Name]
-		if !ok {
-			live[info.Name] = info
-			continue
-		}
-
-		if other.Started.After(info.Started) {
-			info, other = other, info
-		}
-
-		live[info.Name] = info
-
-		discard(other, "replaced by a newer version")
-	}
-
-	return live
-}
-
-// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups that hold no process.
-func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
-	if s.cgroups != nil {
-		s.cgroups.removeEmpty()
-	}
-
-	if s.egress == nil || len(s.runnerSnapshot) == 0 {
-		return nil
-	}
-
-	var launches []egressLaunch
-
-	for _, info := range s.runnerSnapshot {
-		if info.UID <= 0 {
-			continue
-		}
-
-		launch := egressLaunch{
-			app: info.Name,
-			id: info.ID,
-			uid: info.UID,
-			port: info.Port,
-		}
-
-		// The rules follow the launch config, because a changed app.json only applies after a restart. A process that is about to be stopped, or whose config is unreadable, may reach nothing.
-		cfg, err := s.launchConfig(info)
-		if err != nil {
-			log.Printf("app %s: launch config: %v; blocking its network until it restarts", info.Name, err)
-		}
-
-		launch.rejectAll = err != nil || live[info.Name].ID != info.ID || !existsPath(filepath.Join(s.cfg.appsDir, info.Name))
-
-		if err == nil && cfg.Network != "storage" {
-			continue
-		}
-
-		launch.extra = cfg.Egress
-		launches = append(launches, launch)
-	}
-
-	return s.egress.adopt(launches)
-}
-
 // loadApps reads the apps directory, adopts runner processes and creates the rest, asleep when they have an idle timeout.
 func (s *supervisor) loadApps() error {
 	snapshot := s.adoptableProcesses()
@@ -656,6 +649,11 @@ func (s *supervisor) loadApps() error {
 	s.logDependencyCycles()
 
 	return nil
+}
+
+// spawn creates an app from a bundle and starts its process and schedule.
+func (s *supervisor) spawn(name, dir string, cfg appConfig) (*app, error) {
+	return s.createApp(name, dir, cfg, false)
 }
 
 // waitForPort waits for the app process to report its serve port and stores it on the app.

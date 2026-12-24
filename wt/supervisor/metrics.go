@@ -26,7 +26,6 @@ type (
 	// metricKey is one series of a labelled family.
 	metricKey interface {
 		comparable
-
 		labels() string
 	}
 
@@ -57,6 +56,16 @@ type (
 	}
 )
 
+// metricMethod keeps the method label to a fixed set, because clients can send any token as a method.
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace:
+		return method
+	}
+
+	return "OTHER"
+}
+
 func (m *metrics) beginRequest(app string) {
 	if m == nil {
 		return
@@ -67,16 +76,6 @@ func (m *metrics) beginRequest(app string) {
 	m.inflight[app]++
 
 	m.mu.Unlock()
-}
-
-// metricMethod keeps the method label to a fixed set, because clients can send any token as a method.
-func metricMethod(method string) string {
-	switch method {
-	case http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace:
-		return method
-	}
-
-	return "OTHER"
 }
 
 func (m *metrics) endRequest(app, method string, status int, duration time.Duration) {
@@ -219,6 +218,43 @@ func promLabels(pairs ...string) string {
 	return strings.Join(labels, ",")
 }
 
+func (k durationMetricKey) labels() string {
+	return promLabels("app", k.app, "method", k.method)
+}
+
+func (k outcomeKey) labels() string {
+	return promLabels("app", k.app, "action", k.action, "result", k.result)
+}
+
+func (k requestMetricKey) labels() string {
+	return promLabels("app", k.app, "method", k.method, "status", k.status)
+}
+
+func (k storageDurationKey) labels() string {
+	return promLabels("app", k.app, "pool", k.pool)
+}
+
+func (k storageMetricKey) labels() string {
+	return promLabels("app", k.app, "pool", k.pool, "result", k.result)
+}
+
+// sortedSeries yields a family's label sets in order with their values.
+func sortedSeries[K metricKey, V any](values map[K]V) iter.Seq2[string, V] {
+	return func(yield func(string, V) bool) {
+		series := make(map[string]V, len(values))
+
+		for key, value := range values {
+			series[key.labels()] = value
+		}
+
+		for _, labels := range slices.Sorted(maps.Keys(series)) {
+			if !yield(labels, series[labels]) {
+				return
+			}
+		}
+	}
+}
+
 // writeMetric appends one metric sample with optional labels.
 func writeMetric(builder *strings.Builder, name, labels, value string) {
 	builder.WriteString(name)
@@ -260,40 +296,12 @@ func (m *metrics) renderApps(builder *strings.Builder, s *supervisor) {
 	}
 }
 
-func (k durationMetricKey) labels() string {
-	return promLabels("app", k.app, "method", k.method)
-}
+// renderInflight writes the current in-flight gauge; the caller holds m.mu.
+func (m *metrics) renderInflight(builder *strings.Builder) {
+	builder.WriteString("# HELP wt_inflight_requests Requests currently being proxied.\n# TYPE wt_inflight_requests gauge\n")
 
-func (k outcomeKey) labels() string {
-	return promLabels("app", k.app, "action", k.action, "result", k.result)
-}
-
-func (k requestMetricKey) labels() string {
-	return promLabels("app", k.app, "method", k.method, "status", k.status)
-}
-
-func (k storageDurationKey) labels() string {
-	return promLabels("app", k.app, "pool", k.pool)
-}
-
-func (k storageMetricKey) labels() string {
-	return promLabels("app", k.app, "pool", k.pool, "result", k.result)
-}
-
-// sortedSeries yields a family's label sets in order with their values.
-func sortedSeries[K metricKey, V any](values map[K]V) iter.Seq2[string, V] {
-	return func(yield func(string, V) bool) {
-		series := make(map[string]V, len(values))
-
-		for key, value := range values {
-			series[key.labels()] = value
-		}
-
-		for _, labels := range slices.Sorted(maps.Keys(series)) {
-			if !yield(labels, series[labels]) {
-				return
-			}
-		}
+	for _, app := range slices.Sorted(maps.Keys(m.inflight)) {
+		writeMetric(builder, "wt_inflight_requests", promLabels("app", app), strconv.FormatInt(m.inflight[app], 10))
 	}
 }
 
@@ -313,15 +321,6 @@ func writeDurations[K metricKey](builder *strings.Builder, name, help string, va
 	for labels, stat := range sortedSeries(values) {
 		writeMetric(builder, name+"_sum", labels, fmt.Sprintf("%.6f", float64(stat.nanos)/float64(time.Second)))
 		writeMetric(builder, name+"_count", labels, strconv.FormatUint(stat.count, 10))
-	}
-}
-
-// renderInflight writes the current in-flight gauge; the caller holds m.mu.
-func (m *metrics) renderInflight(builder *strings.Builder) {
-	builder.WriteString("# HELP wt_inflight_requests Requests currently being proxied.\n# TYPE wt_inflight_requests gauge\n")
-
-	for _, app := range slices.Sorted(maps.Keys(m.inflight)) {
-		writeMetric(builder, "wt_inflight_requests", promLabels("app", app), strconv.FormatInt(m.inflight[app], 10))
 	}
 }
 

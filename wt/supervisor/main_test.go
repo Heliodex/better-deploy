@@ -59,6 +59,57 @@ func TestDrainApp(t *testing.T) {
 	}
 }
 
+// TestExtractTarGzRejectsOverflowingSize covers a declared size that would wrap the running total past the limit.
+func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "bomb.tar.gz")
+	file, err := os.Create(archive)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gz := gzip.NewWriter(file)
+	tw := tar.NewWriter(gz)
+
+	for _, entry := range []struct {
+		name string
+		size int64
+	}{
+		{"small", 1},
+		{"huge", math.MaxInt64},
+	} {
+		if err := tw.WriteHeader(&tar.Header{
+			Name: entry.name,
+			Size: entry.size,
+			Mode: 0o644,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := tw.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := gz.Write(make([]byte, 1<<20)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := errors.Join(gz.Close(), file.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	dst := t.TempDir()
+
+	if err := extractTarGzLimited(archive, dst, 1<<10, 10); err == nil {
+		t.Fatal("expected a size error")
+	}
+
+	if _, err := os.Stat(filepath.Join(dst, "huge")); !os.IsNotExist(err) {
+		t.Errorf("an entry over the limit was written: %v", err)
+	}
+}
+
 func TestFormatAccessLog(t *testing.T) {
 	cases := []struct {
 		method string
@@ -118,8 +169,8 @@ func TestHandleProxyLogsRequest(t *testing.T) {
 	}
 
 	s := testSupervisor()
-
 	logs, err := newAppLog(t.TempDir())
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,56 +417,6 @@ func TestLoopbackListen(t *testing.T) {
 	}
 }
 
-func TestTokenlessPublicListen(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		cfg config
-		want string
-	}{
-		{
-			name: "loopback listener only",
-			cfg: config{listen: "127.0.0.1:8080"},
-		},
-		{
-			name: "trusted proxy requires token",
-			cfg: config{listen: "127.0.0.1:8080", trustedProxies: mustTrustedProxies(t, "127.0.0.1")},
-			want: "127.0.0.1:8080 behind trusted proxies",
-		},
-		{
-			name: "public main listener",
-			cfg: config{listen: "0.0.0.0:8080"},
-			want: "0.0.0.0:8080",
-		},
-		{
-			name: "public admin listener",
-			cfg: config{listen: "127.0.0.1:8080", adminListen: "tcp:0.0.0.0:8081"},
-			want: "tcp:0.0.0.0:8081",
-		},
-		{
-			name: "loopback admin listener",
-			cfg: config{listen: "127.0.0.1:8080", adminListen: "127.0.0.1:8081"},
-		},
-		{
-			name: "unix admin listener",
-			cfg: config{listen: "127.0.0.1:8080", adminListen: "unix:/run/wt/admin.sock"},
-		},
-		{
-			name: "bootstrap token",
-			cfg: config{listen: "127.0.0.1:8080", adminListen: "0.0.0.0:8081", token: "secret"},
-		},
-		{
-			name: "untrusted auth required",
-			cfg: config{listen: "127.0.0.1:8080", adminListen: "0.0.0.0:8081", tenantMode: tenantUntrusted},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := tokenlessPublicListen(tc.cfg); got != tc.want {
-				t.Errorf("tokenlessPublicListen() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // TestMain doubles as a fake wasmtime: tests launch the test binary itself, and it serves health checks instead of running tests.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == runnerArg {
@@ -454,6 +455,7 @@ func TestMain(m *testing.M) {
 		err = http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}))
+
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -629,6 +631,80 @@ func TestShutdownServerWaitsForInflightHandler(t *testing.T) {
 	}
 }
 
+func TestTokenlessPublicListen(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg config
+		want string
+	}{
+		{
+			name: "loopback listener only",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+			},
+		},
+		{
+			name: "trusted proxy requires token",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				trustedProxies: mustTrustedProxies(t, "127.0.0.1"),
+			},
+			want: "127.0.0.1:8080 behind trusted proxies",
+		},
+		{
+			name: "public main listener",
+			cfg: config{
+				listen: "0.0.0.0:8080",
+			},
+			want: "0.0.0.0:8080",
+		},
+		{
+			name: "public admin listener",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				adminListen: "tcp:0.0.0.0:8081",
+			},
+			want: "tcp:0.0.0.0:8081",
+		},
+		{
+			name: "loopback admin listener",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				adminListen: "127.0.0.1:8081",
+			},
+		},
+		{
+			name: "unix admin listener",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				adminListen: "unix:/run/wt/admin.sock",
+			},
+		},
+		{
+			name: "bootstrap token",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				token: "secret",
+				adminListen: "0.0.0.0:8081",
+			},
+		},
+		{
+			name: "untrusted auth required",
+			cfg: config{
+				listen: "127.0.0.1:8080",
+				tenantMode: tenantUntrusted,
+				adminListen: "0.0.0.0:8081",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tokenlessPublicListen(tc.cfg); got != tc.want {
+				t.Errorf("tokenlessPublicListen() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestValidName(t *testing.T) {
 	for _, name := range []string{"hello", "notes", "my-app", "a1"} {
 		if !validName(name) {
@@ -677,6 +753,32 @@ func TestWaitReadyHonorsStartupTimeout(t *testing.T) {
 
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Errorf("waitReady waited %s for a 150ms timeout", elapsed)
+	}
+}
+
+func TestWaitReadyReportsTheResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+
+		// The headers arrive well before the body.
+		_ = http.NewResponseController(w).Flush()
+
+		time.Sleep(20 * time.Millisecond)
+
+		_, _ = io.WriteString(w, "database is down")
+	}))
+
+	defer server.Close()
+
+	a := &app{
+		port: listenerPort(t, server.Listener),
+		cfg: appConfig{
+			Health: "/",
+		},
+	}
+
+	if err := testSupervisor().waitReadyUntil(a, make(chan struct{}), time.Now().Add(200*time.Millisecond)); err == nil || !strings.Contains(err.Error(), "database is down") {
+		t.Errorf("error = %v, want the response body", err)
 	}
 }
 
@@ -805,82 +907,5 @@ func TestExtractTarGzRejectsTraversal(t *testing.T) {
 
 	if err := extractTarGz(archive, t.TempDir()); err == nil {
 		t.Fatal("expected traversal error")
-	}
-}
-
-// TestExtractTarGzRejectsOverflowingSize covers a declared size that would wrap the running total past the limit.
-func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
-	archive := filepath.Join(t.TempDir(), "bomb.tar.gz")
-
-	file, err := os.Create(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gz := gzip.NewWriter(file)
-	tw := tar.NewWriter(gz)
-
-	for _, entry := range []struct {
-		name string
-		size int64
-	}{
-		{"small", 1},
-		{"huge", math.MaxInt64},
-	} {
-		if err := tw.WriteHeader(&tar.Header{
-			Name: entry.name,
-			Mode: 0o644,
-			Size: entry.size,
-		}); err != nil {
-			t.Fatal(err)
-		}
-
-		if _, err := tw.Write([]byte("x")); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, err := gz.Write(make([]byte, 1<<20)); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := errors.Join(gz.Close(), file.Close()); err != nil {
-		t.Fatal(err)
-	}
-
-	dst := t.TempDir()
-
-	if err := extractTarGzLimited(archive, dst, 1<<10, 10); err == nil {
-		t.Fatal("expected a size error")
-	}
-
-	if _, err := os.Stat(filepath.Join(dst, "huge")); !os.IsNotExist(err) {
-		t.Errorf("an entry over the limit was written: %v", err)
-	}
-}
-
-func TestWaitReadyReportsTheResponseBody(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-
-		// The headers arrive well before the body.
-		_ = http.NewResponseController(w).Flush()
-
-		time.Sleep(20 * time.Millisecond)
-
-		_, _ = io.WriteString(w, "database is down")
-	}))
-	defer server.Close()
-
-	a := &app{
-		port: listenerPort(t, server.Listener),
-		cfg: appConfig{
-			Health: "/",
-		},
-	}
-
-	err := testSupervisor().waitReadyUntil(a, make(chan struct{}), time.Now().Add(200*time.Millisecond))
-	if err == nil || !strings.Contains(err.Error(), "database is down") {
-		t.Errorf("error = %v, want the response body", err)
 	}
 }

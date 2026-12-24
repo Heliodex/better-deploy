@@ -190,8 +190,8 @@ func (s *supervisor) handleAppFetch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxAppFetchBody)
-
 	body, err := io.ReadAll(r.Body)
+
 	if err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			writeError(w, http.StatusRequestEntityTooLarge, "app fetch body is too large")

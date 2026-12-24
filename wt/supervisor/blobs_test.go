@@ -15,6 +15,36 @@ import (
 	"time"
 )
 
+func TestBlobGCKeepsUppercaseDigest(t *testing.T) {
+	store, err := newBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := testSupervisor()
+	s.blobs = store
+
+	info, _, err := store.store("demo", "", strings.NewReader("kept"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(2 * time.Millisecond)
+
+	rec := httptest.NewRecorder()
+	body := `{"olderThan":"1ms","keep":["` + strings.ToUpper(info.Digest) + `"]}`
+
+	s.handleAppBlobGC(rec, httptest.NewRequest(http.MethodPost, "/apps/demo/blobs/gc", strings.NewReader(body)), "demo")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("gc = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if blobs, err := store.list("demo"); err != nil || len(blobs) != 1 {
+		t.Errorf("blobs after gc = %v, %v, want the kept blob", blobs, err)
+	}
+}
+
 func TestBlobSignatureVector(t *testing.T) {
 	const secret string = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
@@ -153,8 +183,8 @@ func TestBlobAdminLifecycle(t *testing.T) {
 	}
 
 	info.CreatedAt = time.Now().Add(-48 * time.Hour)
-
 	data, err = json.Marshal(info)
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,35 +385,5 @@ func TestBlobUploadRejectsOverQuota(t *testing.T) {
 				t.Errorf("over-quota upload left %s behind", entry.Name())
 			}
 		}
-	}
-}
-
-func TestBlobGCKeepsUppercaseDigest(t *testing.T) {
-	store, err := newBlobStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s := testSupervisor()
-	s.blobs = store
-
-	info, _, err := store.store("demo", "", strings.NewReader("kept"), 10)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	time.Sleep(2 * time.Millisecond)
-
-	rec := httptest.NewRecorder()
-	body := `{"olderThan":"1ms","keep":["` + strings.ToUpper(info.Digest) + `"]}`
-
-	s.handleAppBlobGC(rec, httptest.NewRequest(http.MethodPost, "/apps/demo/blobs/gc", strings.NewReader(body)), "demo")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("gc = %d: %s", rec.Code, rec.Body.String())
-	}
-
-	if blobs, err := store.list("demo"); err != nil || len(blobs) != 1 {
-		t.Errorf("blobs after gc = %v, %v, want the kept blob", blobs, err)
 	}
 }

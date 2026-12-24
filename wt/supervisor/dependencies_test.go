@@ -62,6 +62,37 @@ func TestDependenciesGateRouting(t *testing.T) {
 	}
 }
 
+// TestDependencyCycleDoesNotStopStartup covers a cycle on disk, which must only affect the apps in it.
+func TestDependencyCycleDoesNotStopStartup(t *testing.T) {
+	s := newLifecycleSupervisor(t)
+
+	for name, dep := range map[string]string{"a": "b", "b": "a"} {
+		dir := filepath.Join(s.cfg.appsDir, name)
+
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, "main.cwasm"), []byte("cwasm"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		config := fmt.Sprintf(`{"name":%q,"idle_timeout":"1m","depends_on":[%q]}`, name, dep)
+
+		if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := s.loadApps(); err != nil {
+		t.Fatalf("load apps: %v", err)
+	}
+
+	if len(s.apps) != 2 {
+		t.Errorf("loaded %d apps, want 2", len(s.apps))
+	}
+}
+
 func TestDependencyCycles(t *testing.T) {
 	s := testSupervisor()
 	a := &app{
@@ -223,39 +254,5 @@ func TestReadyzDistinctFromLiveness(t *testing.T) {
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("readyz while stopping = %d, want 503", rec.Code)
-	}
-}
-
-// TestDependencyCycleDoesNotStopStartup covers a cycle on disk, which must only affect the apps in it.
-func TestDependencyCycleDoesNotStopStartup(t *testing.T) {
-	s := newLifecycleSupervisor(t)
-
-	for name, dep := range map[string]string{
-		"a": "b",
-		"b": "a",
-	} {
-		dir := filepath.Join(s.cfg.appsDir, name)
-
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-
-		if err := os.WriteFile(filepath.Join(dir, "main.cwasm"), []byte("cwasm"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		config := fmt.Sprintf(`{"name":%q,"idle_timeout":"1m","depends_on":[%q]}`, name, dep)
-
-		if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(config), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := s.loadApps(); err != nil {
-		t.Fatalf("load apps: %v", err)
-	}
-
-	if len(s.apps) != 2 {
-		t.Errorf("loaded %d apps, want 2", len(s.apps))
 	}
 }

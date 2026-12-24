@@ -105,7 +105,13 @@ func TestSeccompNoEgressHelper(t *testing.T) {
 	}
 
 	// Invalid arguments fail with another error when the filter lets the call through.
-	for _, nr := range []uintptr{unix.SYS_CONNECT, unix.SYS_SENDTO, unix.SYS_SENDMSG, unix.SYS_SENDMMSG, unix.SYS_IO_URING_SETUP} {
+	for _, nr := range []uintptr{
+		unix.SYS_CONNECT,
+		unix.SYS_SENDTO,
+		unix.SYS_SENDMSG,
+		unix.SYS_SENDMMSG,
+		unix.SYS_IO_URING_SETUP,
+	} {
 		if _, _, errno := unix.RawSyscall(nr, ^uintptr(0), 0, 0); errno != unix.EPERM {
 			t.Errorf("syscall %d = %v, want EPERM", nr, errno)
 		}

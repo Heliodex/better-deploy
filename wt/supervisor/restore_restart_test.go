@@ -65,21 +65,6 @@ func restoreFixture(t *testing.T) (*supervisor, string) {
 	return s, info.Name
 }
 
-func TestRestoreIgnoresClientDisconnectAfterStop(t *testing.T) {
-	s, name := restoreFixture(t)
-	ctx, cancel := context.WithCancel(context.Background())
-
-	cancel()
-
-	rec := httptest.NewRecorder()
-
-	s.restoreBackupLocked(ctx, rec, "notes", name)
-
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "data restored but app did not restart") {
-		t.Errorf("restore = %d %s, want a completed restore and a restart attempt", rec.Code, rec.Body.String())
-	}
-}
-
 func TestRestoreFailureRestartsApp(t *testing.T) {
 	s, name := restoreFixture(t)
 
@@ -94,12 +79,26 @@ func TestRestoreFailureRestartsApp(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-
 	if s.restoreBackupLocked(context.Background(), rec, "notes", name) {
 		t.Fatal("restore succeeded with a closed database")
 	}
 
 	if !strings.Contains(rec.Body.String(), "app did not restart") {
 		t.Errorf("restore = %d %s, want a restart attempt after the failure", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRestoreIgnoresClientDisconnectAfterStop(t *testing.T) {
+	s, name := restoreFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	rec := httptest.NewRecorder()
+
+	s.restoreBackupLocked(ctx, rec, "notes", name)
+
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "data restored but app did not restart") {
+		t.Errorf("restore = %d %s, want a completed restore and a restart attempt", rec.Code, rec.Body.String())
 	}
 }

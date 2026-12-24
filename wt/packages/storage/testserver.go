@@ -92,30 +92,6 @@ type (
 
 var testServerSequence atomic.Uint64
 
-// NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
-func NewTestServer() (*TestServer, error) {
-	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
-
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	// A single connection keeps an in-memory database visible to sessions and serialises test traffic.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-
-	server := &TestServer{
-		Token: "test-token",
-		db: db,
-		sessions: map[string]*sql.Tx{},
-		checksums: map[int]string{},
-		kv: map[string]testKVItem{},
-	}
-	server.Server = httptest.NewServer(http.HandlerFunc(server.handle))
-
-	return server, nil
-}
-
 // Close stops the HTTP server and rolls back any open sessions.
 func (s *TestServer) Close() {
 	s.Server.Close()
@@ -142,6 +118,24 @@ func (s *TestServer) NewClient(httpClient *http.Client) *Client {
 		token: s.Token,
 		http: httpClient,
 	}
+}
+
+// testConstraintName names the constraints an app is likely to react to, as the supervisor does.
+func testConstraintName(code int) string {
+	switch code {
+	case sqlite3.SQLITE_CONSTRAINT_CHECK:
+		return "CHECK"
+	case sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+		return "FOREIGN KEY"
+	case sqlite3.SQLITE_CONSTRAINT_NOTNULL:
+		return "NOT NULL"
+	case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
+		return "PRIMARY KEY"
+	case sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+		return "UNIQUE"
+	}
+
+	return "CONSTRAINT"
 }
 
 // testMigrationChecksum hashes a migration's statements so a re-sent version can be compared with the one applied.
@@ -289,6 +283,27 @@ func testQuery(ctx context.Context, q testQueryer, request testRequest) (testRes
 	}, nil
 }
 
+// readOnlyQuery runs one query with writes refused, which the supervisor does through its authoriser.
+func (s *TestServer) readOnlyQuery(ctx context.Context, request testRequest) (testResponse, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return testResponse{}, err
+	}
+
+	defer conn.Close()
+
+	if _, err := conn.ExecContext(ctx, `pragma query_only = 1`); err != nil {
+		return testResponse{}, err
+	}
+
+	// The server has one connection, so a cancelled request must still make it writable again.
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `pragma query_only = 0`)
+	}()
+
+	return testQuery(ctx, conn, request)
+}
+
 // writeStorageTestJSON writes one storage response.
 func writeStorageTestJSON(w http.ResponseWriter, status int, value any) {
 	data, err := json.Marshal(value)
@@ -314,8 +329,8 @@ func writeStorageTestError(w http.ResponseWriter, status int, message, code stri
 // readStorageTestJSON decodes a bounded JSON body and writes a 400 on failure.
 func readStorageTestJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
-
 	data, err := io.ReadAll(r.Body)
+
 	if err != nil {
 		writeStorageTestError(w, http.StatusBadRequest, err.Error(), "invalid")
 		return false
@@ -422,24 +437,6 @@ func (s *TestServer) handleKV(w http.ResponseWriter, r *http.Request, op string)
 	}
 }
 
-// testConstraintName names the constraints an app is likely to react to, as the supervisor does.
-func testConstraintName(code int) string {
-	switch code {
-	case sqlite3.SQLITE_CONSTRAINT_CHECK:
-		return "CHECK"
-	case sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
-		return "FOREIGN KEY"
-	case sqlite3.SQLITE_CONSTRAINT_NOTNULL:
-		return "NOT NULL"
-	case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
-		return "PRIMARY KEY"
-	case sqlite3.SQLITE_CONSTRAINT_UNIQUE:
-		return "UNIQUE"
-	}
-
-	return "CONSTRAINT"
-}
-
 // writeStorageTestSQLError maps a driver error to the supervisor's storage error shape.
 func writeStorageTestSQLError(w http.ResponseWriter, err error) {
 	status, body := http.StatusInternalServerError, errorResponse{
@@ -502,6 +499,7 @@ func (s *TestServer) handleBatch(w http.ResponseWriter, r *http.Request) {
 
 	for i, statement := range request.Statements {
 		results[i], err = testExec(r.Context(), tx, statement)
+
 		if err != nil {
 			_ = tx.Rollback()
 
@@ -727,27 +725,6 @@ func (s *TestServer) respondWrite(ctx context.Context, w http.ResponseWriter, re
 	writeStorageTestJSON(w, http.StatusOK, response)
 }
 
-// readOnlyQuery runs one query with writes refused, which the supervisor does through its authoriser.
-func (s *TestServer) readOnlyQuery(ctx context.Context, request testRequest) (testResponse, error) {
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return testResponse{}, err
-	}
-
-	defer conn.Close()
-
-	if _, err := conn.ExecContext(ctx, `pragma query_only = 1`); err != nil {
-		return testResponse{}, err
-	}
-
-	// The server has one connection, so a cancelled request must still make it writable again.
-	defer func() {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `pragma query_only = 0`)
-	}()
-
-	return testQuery(ctx, conn, request)
-}
-
 // handle authenticates one storage request and dispatches the same endpoint shape as the supervisor.
 func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer "+s.Token {
@@ -801,4 +778,28 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
+func NewTestServer() (*TestServer, error) {
+	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
+	db, err := sql.Open("sqlite", dsn)
+
+	if err != nil {
+		return nil, err
+	}
+	// A single connection keeps an in-memory database visible to sessions and serialises test traffic.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	server := &TestServer{
+		Token: "test-token",
+		db: db,
+		sessions: map[string]*sql.Tx{},
+		checksums: map[int]string{},
+		kv: map[string]testKVItem{},
+	}
+	server.Server = httptest.NewServer(http.HandlerFunc(server.handle))
+
+	return server, nil
 }

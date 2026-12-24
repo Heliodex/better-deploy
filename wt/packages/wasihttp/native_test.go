@@ -80,8 +80,8 @@ func TestServeUntilSignalFinishesInFlightRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	started := make(chan struct{})
 	release := make(chan struct{})
+	started := make(chan struct{})
 	server := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			close(started)
@@ -90,8 +90,8 @@ func TestServeUntilSignalFinishesInFlightRequests(t *testing.T) {
 			_, _ = io.WriteString(w, "done")
 		}),
 	}
-	signals := make(chan os.Signal, 1)
 	served := make(chan error, 1)
+	signals := make(chan os.Signal, 1)
 
 	go func() {
 		served <- serveUntilSignal(server, listener, signals)

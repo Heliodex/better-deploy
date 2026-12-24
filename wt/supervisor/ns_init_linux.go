@@ -399,7 +399,6 @@ func nsInitMain(args []string) {
 	// Seccomp filters and the credential switch are per-thread.
 	// Locking this goroutine keeps the child on the thread that installed the filter and dropped the capabilities, so wasmtime inherits both.
 	runtime.LockOSThread()
-
 	syscall.CloseOnExec(nsPIDFile)
 	syscall.CloseOnExec(nsGoFile)
 

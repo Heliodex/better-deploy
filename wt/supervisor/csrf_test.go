@@ -6,10 +6,67 @@ import (
 	"testing"
 )
 
+func TestAdminCSRFGuardAllowsSameOriginFetch(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+
+	req.AddCookie(&http.Cookie{
+		Name: authCookieName,
+		Value: "secret",
+	})
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Errorf("same-origin fetch = %d, want 204", res.Code)
+	}
+}
+
+func TestAdminCSRFGuardAllowsSameOriginRequest(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+
+	req.AddCookie(&http.Cookie{
+		Name: authCookieName,
+		Value: "secret",
+	})
+	req.Header.Set("Origin", "http://supervisor.example.com")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("same-origin POST = %d: %s", res.Code, res.Body.String())
+	}
+}
+
+func TestAdminCSRFGuardRejectsSameSiteFetch(t *testing.T) {
+	s := testSupervisor()
+	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
+
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+
+	res := httptest.NewRecorder()
+
+	s.adminHandler().ServeHTTP(res, req)
+
+	if res.Code != http.StatusForbidden {
+		t.Errorf("same-site POST = %d, want 403", res.Code)
+	}
+}
+
 func TestAdminCSRFGuardRejectsSiblingOrigin(t *testing.T) {
 	s := testSupervisor()
 	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+
+	req.AddCookie(&http.Cookie{
+		Name: authCookieName,
+		Value: "secret",
+	})
 	req.Header.Set("Origin", "http://app.example.com")
 
 	res := httptest.NewRecorder()
@@ -25,40 +82,14 @@ func TestAdminCSRFGuardRejectsSiblingOrigin(t *testing.T) {
 	}
 }
 
-func TestAdminCSRFGuardAllowsSameOriginRequest(t *testing.T) {
-	s := testSupervisor()
-	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
-	req.Header.Set("Origin", "http://supervisor.example.com")
-
-	res := httptest.NewRecorder()
-
-	s.adminHandler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusNoContent {
-		t.Fatalf("same-origin POST = %d: %s", res.Code, res.Body.String())
-	}
-}
-
-func TestAdminCSRFGuardAllowsSameOriginFetch(t *testing.T) {
-	s := testSupervisor()
-	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
-	req.Header.Set("Sec-Fetch-Site", "same-origin")
-
-	res := httptest.NewRecorder()
-
-	s.adminHandler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusNoContent {
-		t.Errorf("same-origin fetch = %d, want 204", res.Code)
-	}
-}
-
 func TestAdminCSRFGuardRequiresOriginForCookieMutation(t *testing.T) {
 	s := testSupervisor()
 	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
-	req.AddCookie(&http.Cookie{Name: authCookieName, Value: "secret"})
+
+	req.AddCookie(&http.Cookie{
+		Name: authCookieName,
+		Value: "secret",
+	})
 
 	res := httptest.NewRecorder()
 
@@ -69,25 +100,11 @@ func TestAdminCSRFGuardRequiresOriginForCookieMutation(t *testing.T) {
 	}
 }
 
-func TestTokenlessAdminRejectsRebindingHost(t *testing.T) {
-	s := testSupervisor()
-	s.cfg.token = ""
-	req := httptest.NewRequest(http.MethodPost, "http://attacker.example.com/logout", nil)
-	req.Header.Set("Origin", "http://attacker.example.com")
-
-	res := httptest.NewRecorder()
-
-	s.adminHandler().ServeHTTP(res, req)
-
-	if res.Code != http.StatusMisdirectedRequest {
-		t.Errorf("tokenless request for attacker host = %d, want 421", res.Code)
-	}
-}
-
 func TestTokenlessAdminAllowsLoopbackHost(t *testing.T) {
 	s := testSupervisor()
 	s.cfg.token = ""
 	req := httptest.NewRequest(http.MethodPost, "http://localhost/logout", nil)
+
 	req.Header.Set("Origin", "http://localhost")
 
 	res := httptest.NewRecorder()
@@ -99,16 +116,18 @@ func TestTokenlessAdminAllowsLoopbackHost(t *testing.T) {
 	}
 }
 
-func TestAdminCSRFGuardRejectsSameSiteFetch(t *testing.T) {
+func TestTokenlessAdminRejectsRebindingHost(t *testing.T) {
 	s := testSupervisor()
-	req := httptest.NewRequest(http.MethodPost, "http://supervisor.example.com/logout", nil)
-	req.Header.Set("Sec-Fetch-Site", "same-site")
+	s.cfg.token = ""
+	req := httptest.NewRequest(http.MethodPost, "http://attacker.example.com/logout", nil)
+
+	req.Header.Set("Origin", "http://attacker.example.com")
 
 	res := httptest.NewRecorder()
 
 	s.adminHandler().ServeHTTP(res, req)
 
-	if res.Code != http.StatusForbidden {
-		t.Errorf("same-site POST = %d, want 403", res.Code)
+	if res.Code != http.StatusMisdirectedRequest {
+		t.Errorf("tokenless request for attacker host = %d, want 421", res.Code)
 	}
 }

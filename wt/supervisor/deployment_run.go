@@ -55,6 +55,19 @@ func (w *deploymentLogWriter) WriteHeader(status int) {
 	w.status = status
 }
 
+// cancelDeploymentRuns cancels every run of one app that has not started installing.
+func (s *supervisor) cancelDeploymentRuns(app string) {
+	s.deployRunsMu.Lock()
+
+	defer s.deployRunsMu.Unlock()
+
+	for _, run := range s.deployRuns {
+		if run.app == app {
+			run.cancel()
+		}
+	}
+}
+
 // deploymentLog appends redacted text, adding a trailing newline when it is missing.
 func (s *supervisor) deploymentLog(app, id, text string) {
 	if text == "" {
@@ -117,6 +130,21 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 	}
 
 	return info
+}
+
+// failDeployment ends a run that did not install and drops history over the limits. The caller holds the app lock.
+func (s *supervisor) failDeployment(name, id, status string, cause error) {
+	s.metrics.observeDeploy(name, status)
+
+	// Followers stop reading once the status is terminal, so the log line goes first.
+	s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, cause)
+	s.finishDeploymentRun(name, id, status, cause)
+
+	if err := s.deployments.prune(name); err != nil {
+		log.Printf("deploy history %s: prune: %v", name, err)
+	}
+
+	s.resetHistoryUsage(name)
 }
 
 // handleDeploymentCancel cancels a queued or running deployment.
@@ -261,34 +289,6 @@ func (s *supervisor) registerDeploymentRun(run *deploymentRun) {
 	s.deployRuns[deploymentKey(run.app, run.id)] = run
 }
 
-// cancelDeploymentRuns cancels every run of one app that has not started installing.
-func (s *supervisor) cancelDeploymentRuns(app string) {
-	s.deployRunsMu.Lock()
-
-	defer s.deployRunsMu.Unlock()
-
-	for _, run := range s.deployRuns {
-		if run.app == app {
-			run.cancel()
-		}
-	}
-}
-
-// failDeployment ends a run that did not install and drops history over the limits. The caller holds the app lock.
-func (s *supervisor) failDeployment(name, id, status string, cause error) {
-	s.metrics.observeDeploy(name, status)
-
-	// Followers stop reading once the status is terminal, so the log line goes first.
-	s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, cause)
-	s.finishDeploymentRun(name, id, status, cause)
-
-	if err := s.deployments.prune(name); err != nil {
-		log.Printf("deploy history %s: prune: %v", name, err)
-	}
-
-	s.resetHistoryUsage(name)
-}
-
 // runDeployment installs a staged bundle, records it and updates the run's status and log.
 func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged *stagedDeploy) {
 	defer staged.cleanup()
@@ -350,7 +350,6 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 
 	if _, err := s.deployments.recordAt(name, id, info, next.dir); err != nil {
 		s.failDeployment(name, id, deploymentStatusFail, fmt.Errorf("record deployment: %w", err))
-
 		return
 	}
 

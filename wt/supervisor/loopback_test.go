@@ -49,10 +49,12 @@ func TestLoopbackCallsDoNotFollowRedirects(t *testing.T) {
 		name: "demo",
 		port: serverPort(t, redirecting),
 		cfg: appConfig{
-			Schedule: []scheduleConfig{{
-				Every: "1s",
-				Path: "/tick",
-			}},
+			Schedule: []scheduleConfig{
+				{
+					Every: "1s",
+					Path: "/tick",
+				},
+			},
 		},
 	}
 	s := &supervisor{
@@ -80,9 +82,7 @@ func TestLoopbackCallsDoNotFollowRedirects(t *testing.T) {
 
 	defer s.stopSchedule(a)
 
-	deadline := time.Now().Add(5 * time.Second)
-
-	for {
+	for deadline := time.Now().Add(5 * time.Second); ; {
 		got, _ := store.get(job.ID)
 
 		a.mu.Lock()

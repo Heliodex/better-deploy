@@ -48,7 +48,6 @@ func TestNamespaceDeniedIgnoresAppOutput(t *testing.T) {
 	fmt.Fprintln(output, "open /etc/thing: permission denied")
 
 	exited := withLaunchLog("main", output, errors.New("app exited before it reported a serve address"))
-
 	if namespaceDenied(exited) {
 		t.Error("app output matched a namespace failure")
 	}

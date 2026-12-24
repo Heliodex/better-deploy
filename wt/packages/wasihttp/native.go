@@ -25,11 +25,13 @@ import (
 // Transport implements [http.RoundTripper] using net/http.
 type Transport struct{}
 
-// defaultClientTimeout matches the wasi:http client so callers see the same default on both backends.
-const defaultClientTimeout = 30 * time.Second
+const (
+	// defaultClientTimeout matches the wasi:http client so callers see the same default on both backends.
+	defaultClientTimeout = 30 * time.Second
 
-// shutdownTimeout bounds how long a stopping server waits for in-flight requests.
-const shutdownTimeout = 10 * time.Second
+	// shutdownTimeout bounds how long a stopping server waits for in-flight requests.
+	shutdownTimeout = 10 * time.Second
+)
 
 // NewClient returns a new HTTP client with the same default timeout as the wasi:http client.
 func NewClient() *http.Client {

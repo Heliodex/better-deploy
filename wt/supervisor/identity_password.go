@@ -15,6 +15,17 @@ import (
 // identityHashSlots bounds concurrent password hashing, so a burst of logins cannot take every CPU.
 var identityHashSlots = make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))
 
+// identityPasswordKey runs PBKDF2-SHA256 within the hashing slots.
+func identityPasswordKey(password string, salt []byte, iter, length int) ([]byte, error) {
+	identityHashSlots <- struct{}{}
+
+	defer func() {
+		<-identityHashSlots
+	}()
+
+	return pbkdf2.Key(sha256.New, password, salt, iter, length)
+}
+
 // identityTokenHash is the SHA-256 hex digest stored for a session token.
 func identityTokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -31,17 +42,6 @@ func newIdentityToken(bytes int) (string, error) {
 	}
 
 	return hex.EncodeToString(value), nil
-}
-
-// identityPasswordKey runs PBKDF2-SHA256 within the hashing slots.
-func identityPasswordKey(password string, salt []byte, iter, length int) ([]byte, error) {
-	identityHashSlots <- struct{}{}
-
-	defer func() {
-		<-identityHashSlots
-	}()
-
-	return pbkdf2.Key(sha256.New, password, salt, iter, length)
 }
 
 // validateIdentityPassword enforces the password length bounds.

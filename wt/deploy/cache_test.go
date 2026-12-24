@@ -66,74 +66,6 @@ func TestBundleCanOmitComponent(t *testing.T) {
 	}
 }
 
-// bundledManifest returns the app.json packed for m.
-func bundledManifest(t *testing.T, dir string, m manifest) string {
-	t.Helper()
-
-	data, err := bundle(dir, m, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gz, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	reader := tar.NewReader(gz)
-
-	if _, err := reader.Next(); err != nil {
-		t.Fatal(err)
-	}
-
-	packed, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return string(packed)
-}
-
-func TestBundleCarriesEnvOverrides(t *testing.T) {
-	dir := t.TempDir()
-
-	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","env":{"FOO":"old","KEEP":"yes"}}`)
-
-	m, err := readManifest(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	applyDeployEnv(&m, map[string]string{"BAR": "added", "FOO": "new"})
-
-	packed := bundledManifest(t, dir, m)
-
-	for _, want := range []string{`"FOO": "new"`, `"BAR": "added"`, `"KEEP": "yes"`} {
-		if !strings.Contains(packed, want) {
-			t.Errorf("bundled app.json lacks %s: %s", want, packed)
-		}
-	}
-}
-
-func TestBundleManifestIsDeterministic(t *testing.T) {
-	dir := t.TempDir()
-
-	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","host":"demo.localhost","health":"/healthz","memory_mb":1,"network":"none"}`)
-
-	m, err := readManifest(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	first := bundledManifest(t, dir, m)
-
-	for range 50 {
-		if next := bundledManifest(t, dir, m); next != first {
-			t.Fatalf("bundled app.json changed between runs:\n%s\n%s", first, next)
-		}
-	}
-}
-
 func TestComponentInputHashCoversToolchainSources(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {
@@ -233,5 +165,73 @@ func TestComponentInputHashIgnoresStaticAndOutputs(t *testing.T) {
 
 	if afterGo == first {
 		t.Error("Go change did not alter the component hash")
+	}
+}
+
+// bundledManifest returns the app.json packed for m.
+func bundledManifest(t *testing.T, dir string, m manifest) string {
+	t.Helper()
+
+	data, err := bundle(dir, m, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader := tar.NewReader(gz)
+
+	if _, err := reader.Next(); err != nil {
+		t.Fatal(err)
+	}
+
+	packed, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(packed)
+}
+
+func TestBundleCarriesEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","env":{"FOO":"old","KEEP":"yes"}}`)
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	applyDeployEnv(&m, map[string]string{"BAR": "added", "FOO": "new"})
+
+	packed := bundledManifest(t, dir, m)
+
+	for _, want := range []string{`"FOO": "new"`, `"BAR": "added"`, `"KEEP": "yes"`} {
+		if !strings.Contains(packed, want) {
+			t.Errorf("bundled app.json lacks %s: %s", want, packed)
+		}
+	}
+}
+
+func TestBundleManifestIsDeterministic(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","host":"demo.localhost","health":"/healthz","memory_mb":1,"network":"none"}`)
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := bundledManifest(t, dir, m)
+
+	for range 50 {
+		if next := bundledManifest(t, dir, m); next != first {
+			t.Fatalf("bundled app.json changed between runs:\n%s\n%s", first, next)
+		}
 	}
 }

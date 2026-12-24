@@ -10,9 +10,9 @@ import (
 
 // TestStalledRequestsBlockOnlyTheirApp opens enough stalled connections for one app to fill every global query slot.
 func TestStalledRequestsBlockOnlyTheirApp(t *testing.T) {
-	t.Parallel()
+	const large string = `{"sql":"with recursive n(i) as (select 1 union all select i + 1 from n where i < 15) select hex(zeroblob(250000)) from n"}`
 
-	large := `{"sql":"with recursive n(i) as (select 1 union all select i + 1 from n where i < 15) select hex(zeroblob(250000)) from n"}`
+	t.Parallel()
 
 	for name, request := range map[string]string{
 		"upload": "Content-Length: 100\r\n\r\n{",

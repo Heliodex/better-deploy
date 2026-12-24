@@ -26,10 +26,23 @@ var (
 		"target": {},
 	}
 	devIgnoredFiles = map[string]struct{}{"artefact.json": {}, "main": {}, "main.wasm": {}}
+
+	// devWatchInterval spaces the source scans. Tests stub it down.
+	devWatchInterval = time.Second
 )
 
-// devWatchInterval spaces the source scans. Tests stub it down.
-var devWatchInterval = time.Second
+// addDevFile records one watched path when it is a regular file.
+func addDevFile(state map[string]devFileState, path string) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+
+	state[path] = devFileState{
+		modified: info.ModTime(),
+		size: info.Size(),
+	}
+}
 
 // devIgnoredDir reports whether a directory holds dependencies or files that a build writes.
 func devIgnoredDir(path string) bool {
@@ -48,19 +61,6 @@ func devIgnoredFile(name string) bool {
 	return slices.ContainsFunc([]string{".cwasm", ".cwasm.stale", ".gen.go", ".gen.ts", ".tar.gz"}, func(suffix string) bool {
 		return strings.HasSuffix(name, suffix)
 	})
-}
-
-// addDevFile records one watched path when it is a regular file.
-func addDevFile(state map[string]devFileState, path string) {
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-
-	state[path] = devFileState{
-		modified: info.ModTime(),
-		size: info.Size(),
-	}
 }
 
 // addDevTree records the source files under root, ignoring build output, dependencies and any directory name in skip.

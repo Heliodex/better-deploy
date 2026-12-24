@@ -121,8 +121,8 @@ func clientFlags(args []string, requireHost bool) (clientOptions, []string, erro
 		profile: profileName,
 		appDomain: profile.AppDomain,
 		jsonOut: values.jsonOut,
-		timeout: values.timeout,
 		timeoutSet: values.timeoutSet,
+		timeout: values.timeout,
 	}, rest, nil
 }
 
@@ -160,11 +160,6 @@ func checkAPI(status int, body []byte) error {
 	}
 
 	return fmt.Errorf("status %d: %s", status, text)
-}
-
-// printBody prints a response body as the supervisor sent it.
-func printBody(body []byte) {
-	fmt.Println(strings.TrimSpace(string(body)))
 }
 
 // newRequest creates a supervisor API request with the bearer token.
@@ -219,4 +214,9 @@ func apiBody(cfg clientOptions, method, path string, body io.Reader, contentType
 	}
 
 	return data, checkAPI(status, data)
+}
+
+// printBody prints a response body as the supervisor sent it.
+func printBody(body []byte) {
+	fmt.Println(strings.TrimSpace(string(body)))
 }

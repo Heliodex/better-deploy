@@ -36,6 +36,41 @@ const (
 	loginMaxTrackedAddresses = 10_000
 )
 
+// pruneLocked drops windows that have expired without a live lockout, so one-off addresses do not accumulate. The caller holds the lock.
+func (l *loginLimiter) pruneLocked(now time.Time) {
+	for key, attempt := range l.attempts {
+		if attempt.blockedUntil.After(now) || now.Sub(attempt.firstFailure) <= loginWindow {
+			continue
+		}
+
+		delete(l.attempts, key)
+	}
+
+	if !l.overflow.blockedUntil.After(now) && now.Sub(l.overflow.firstFailure) > loginWindow {
+		l.overflow = loginAttempt{}
+	}
+}
+
+// reset clears an address's failure window after a successful login.
+func (l *loginLimiter) reset(key string) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	if _, tracked := l.attempts[key]; tracked {
+		delete(l.attempts, key)
+		return
+	}
+
+	l.overflow = loginAttempt{}
+}
+
+func newLoginLimiter() *loginLimiter {
+	return &loginLimiter{
+		attempts: map[string]loginAttempt{},
+	}
+}
+
 func nextLoginAttempt(attempt loginAttempt, now time.Time) loginAttempt {
 	if attempt.firstFailure.IsZero() || now.Sub(attempt.firstFailure) > loginWindow {
 		attempt = loginAttempt{
@@ -50,21 +85,6 @@ func nextLoginAttempt(attempt loginAttempt, now time.Time) loginAttempt {
 	}
 
 	return attempt
-}
-
-// pruneLocked drops windows that have expired without a live lockout, so one-off addresses do not accumulate. The caller holds the lock.
-func (l *loginLimiter) pruneLocked(now time.Time) {
-	for key, attempt := range l.attempts {
-		if attempt.blockedUntil.After(now) || now.Sub(attempt.firstFailure) <= loginWindow {
-			continue
-		}
-
-		delete(l.attempts, key)
-	}
-
-	if !l.overflow.blockedUntil.After(now) && now.Sub(l.overflow.firstFailure) > loginWindow {
-		l.overflow = loginAttempt{}
-	}
 }
 
 // allow reports whether another attempt is permitted and how long to wait when it is not. A permitted attempt counts as failed until reset, so parallel attempts cannot all pass before the first one fails.
@@ -97,26 +117,6 @@ func (l *loginLimiter) allow(key string, now time.Time) (bool, time.Duration) {
 	}
 
 	return true, 0
-}
-
-// reset clears an address's failure window after a successful login.
-func (l *loginLimiter) reset(key string) {
-	l.mu.Lock()
-
-	defer l.mu.Unlock()
-
-	if _, tracked := l.attempts[key]; tracked {
-		delete(l.attempts, key)
-		return
-	}
-
-	l.overflow = loginAttempt{}
-}
-
-func newLoginLimiter() *loginLimiter {
-	return &loginLimiter{
-		attempts: map[string]loginAttempt{},
-	}
 }
 
 // handleLogin checks the token or scoped credential and issues the admin cookie. The panel still sends a bearer token for its own requests, but EventSource can only use the cookie.

@@ -23,16 +23,6 @@ type scheduleRun struct {
 	NextRun time.Time `json:"nextRun,omitzero"`
 }
 
-// newLoopbackClient calls an app's own loopback port. It never follows redirects, because the app chooses the target and the supervisor is not bound by the app's egress rules.
-func newLoopbackClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-}
-
 // recordScheduleRun stores an entry's latest call, carrying the failure streak forward.
 func (a *app) recordScheduleRun(run scheduleRun, failed bool) {
 	a.mu.Lock()
@@ -56,8 +46,8 @@ func callSchedule(ctx context.Context, client *http.Client, method, target, labe
 		Name: label,
 		LastRun: time.Now().UTC(),
 	}
-
 	request, err := http.NewRequestWithContext(ctx, method, target, nil)
+
 	if err != nil {
 		run.Error = err.Error()
 
@@ -90,6 +80,16 @@ func callSchedule(ctx context.Context, client *http.Client, method, target, labe
 	}
 
 	return run, false, true
+}
+
+// newLoopbackClient calls an app's own loopback port. It never follows redirects, because the app chooses the target and the supervisor is not bound by the app's egress rules.
+func newLoopbackClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // scheduleLabels names each entry: its name, or its method and path. Repeated default labels get a #n suffix, so every entry keeps its own status.

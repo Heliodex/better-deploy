@@ -419,8 +419,8 @@ func TestBackupImportRejectsEmptyArchive(t *testing.T) {
 	_, backups := testBackupManager(t)
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "empty.tar.gz")
-
 	file, err := os.Create(archive)
+
 	if err != nil {
 		t.Fatal(err)
 	}

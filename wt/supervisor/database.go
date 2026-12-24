@@ -132,8 +132,8 @@ func (s *storageServer) databaseRows(ctx context.Context, app, table string, lim
 		defer rows.Close()
 
 		budget := maxStorageResult
-
 		page, err := readStorageRows(rows, limit, &budget)
+
 		if err != nil {
 			return err
 		}

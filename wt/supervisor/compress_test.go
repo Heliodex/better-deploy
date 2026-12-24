@@ -13,6 +13,35 @@ import (
 	"time"
 )
 
+func TestAcceptsEncodingPrefersExactMatch(t *testing.T) {
+	for header, want := range map[string]bool{"": false, "*": true, "*, gzip;q=0": false, "*;q=0, gzip": true, "br, *;q=0": false} {
+		if got := acceptsEncoding(header, "gzip"); got != want {
+			t.Errorf("acceptsEncoding(%q) = %t, want %t", header, got, want)
+		}
+	}
+}
+
+func TestCompressResponseSkipsPartialContent(t *testing.T) {
+	res := &http.Response{
+		StatusCode: http.StatusPartialContent,
+		Request: httptest.NewRequest(http.MethodGet, "/", nil),
+		Header: http.Header{
+			"Content-Range": {"bytes 0-999/5000"},
+			"Content-Type": {"text/plain"},
+		},
+		ContentLength: 1000,
+		Body: http.NoBody,
+	}
+
+	if err := compressResponse(res, "gzip"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := res.Header.Get("Content-Encoding"); got != "" {
+		t.Errorf("a partial response was encoded as %q", got)
+	}
+}
+
 func TestCompressibleMediaType(t *testing.T) {
 	for mediaType, want := range map[string]bool{
 		"application/json": true,
@@ -242,40 +271,5 @@ func TestProxyStreamsCompressedNDJSON(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("first NDJSON line was held back by compression")
-	}
-}
-
-func TestCompressResponseSkipsPartialContent(t *testing.T) {
-	res := &http.Response{
-		StatusCode: http.StatusPartialContent,
-		Request: httptest.NewRequest(http.MethodGet, "/", nil),
-		Header: http.Header{
-			"Content-Type": {"text/plain"},
-			"Content-Range": {"bytes 0-999/5000"},
-		},
-		ContentLength: 1000,
-		Body: http.NoBody,
-	}
-
-	if err := compressResponse(res, "gzip"); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := res.Header.Get("Content-Encoding"); got != "" {
-		t.Errorf("a partial response was encoded as %q", got)
-	}
-}
-
-func TestAcceptsEncodingPrefersExactMatch(t *testing.T) {
-	for header, want := range map[string]bool{
-		"*;q=0, gzip": true,
-		"*, gzip;q=0": false,
-		"*": true,
-		"br, *;q=0": false,
-		"": false,
-	} {
-		if got := acceptsEncoding(header, "gzip"); got != want {
-			t.Errorf("acceptsEncoding(%q) = %t, want %t", header, got, want)
-		}
 	}
 }

@@ -282,35 +282,63 @@ func extractTarGz(src, dst string) error {
 	return extractTarGzLimited(src, dst, maxExtractBytes, maxTarFiles)
 }
 
-// replaceDir swaps dst for src, moving the old tree aside first and restoring it when the install fails.
-func replaceDir(src, dst string) error {
-	var backup string
+func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archiveCleanup func(), appsDir string) (dir string, cleanup func(), ok bool) {
+	cleanup = archiveCleanup
+	uploadDir, err := os.MkdirTemp(appsDir, "."+name+".upload-")
 
-	if _, err := os.Stat(dst); err == nil {
-		backup = filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".old-"+strconv.FormatInt(time.Now().UnixNano(), 36))
-
-		if err := os.Rename(dst, backup); err != nil {
-			return fmt.Errorf("move old app aside: %w", err)
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat app directory: %w", err)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "create upload directory")
+		return "", cleanup, false
 	}
 
-	if err := os.Rename(src, dst); err != nil {
-		if backup != "" {
-			_ = os.Rename(backup, dst)
-		}
+	cleanup = func() {
+		archiveCleanup()
 
-		return fmt.Errorf("install app: %w", err)
+		_ = os.RemoveAll(uploadDir)
 	}
 
-	if backup != "" {
-		if err := os.RemoveAll(backup); err != nil {
-			log.Printf("remove old app %s: %v", backup, err)
-		}
+	if err := extractTarGz(archiveName, uploadDir); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return "", cleanup, false
 	}
 
-	return nil
+	return uploadDir, cleanup, true
+}
+
+func receiveBundleArchive(w http.ResponseWriter, file io.Reader, appsDir string) (archiveName string, cleanup func(), ok bool) {
+	cleanup = func() {}
+	archive, err := os.CreateTemp(appsDir, ".upload-*.tar.gz")
+
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "create temp file")
+		return "", cleanup, false
+	}
+
+	archiveName = archive.Name()
+	cleanup = func() {
+		_ = os.Remove(archiveName)
+	}
+
+	defer func() {
+		if !ok {
+			cleanup()
+		}
+	}()
+
+	if _, err := io.Copy(archive, io.LimitReader(file, maxUploadBytes)); err != nil {
+		_ = archive.Close()
+
+		writeError(w, http.StatusBadRequest, "read artifact: "+err.Error())
+
+		return "", cleanup, false
+	}
+
+	if err := archive.Close(); err != nil {
+		writeError(w, http.StatusInternalServerError, "close temp file")
+		return "", cleanup, false
+	}
+
+	return archiveName, cleanup, true
 }
 
 // recoverReplacedDirs finishes replaceDir swaps in parent that a crash interrupted: a tree whose replacement never arrived goes back, any other old tree is removed.
@@ -357,9 +385,7 @@ func removeStagedUploads(appsDir string) {
 
 	for _, entry := range entries {
 		name := entry.Name()
-		staged := strings.Contains(name, ".upload-") || strings.Contains(name, ".rollback-")
-
-		if !strings.HasPrefix(name, ".") || !staged {
+		if staged := strings.Contains(name, ".upload-") || strings.Contains(name, ".rollback-"); !strings.HasPrefix(name, ".") || !staged {
 			continue
 		}
 
@@ -367,6 +393,37 @@ func removeStagedUploads(appsDir string) {
 			log.Printf("remove staged upload %s: %v", name, err)
 		}
 	}
+}
+
+// replaceDir swaps dst for src, moving the old tree aside first and restoring it when the install fails.
+func replaceDir(src, dst string) error {
+	var backup string
+
+	if _, err := os.Stat(dst); err == nil {
+		backup = filepath.Join(filepath.Dir(dst), "."+filepath.Base(dst)+".old-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+
+		if err := os.Rename(dst, backup); err != nil {
+			return fmt.Errorf("move old app aside: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat app directory: %w", err)
+	}
+
+	if err := os.Rename(src, dst); err != nil {
+		if backup != "" {
+			_ = os.Rename(backup, dst)
+		}
+
+		return fmt.Errorf("install app: %w", err)
+	}
+
+	if backup != "" {
+		if err := os.RemoveAll(backup); err != nil {
+			log.Printf("remove old app %s: %v", backup, err)
+		}
+	}
+
+	return nil
 }
 
 // installStatic replaces app.json and static/ in the live directory without restarting the running process.
@@ -510,11 +567,13 @@ func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name 
 	}
 
 	dir, cleanup, ok = extractBundleArchive(w, name, archiveName, archiveCleanup, s.cfg.appsDir)
+
 	if !ok {
 		return "", appConfig{}, cleanup, false
 	}
 
 	cfg, err = readAppConfig(dir, name, s.cfg.domain, s.cfg.tenantMode)
+
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return "", appConfig{}, cleanup, false
@@ -533,65 +592,6 @@ func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name 
 	}
 
 	return dir, cfg, cleanup, true
-}
-
-func receiveBundleArchive(w http.ResponseWriter, file io.Reader, appsDir string) (archiveName string, cleanup func(), ok bool) {
-	cleanup = func() {}
-
-	archive, err := os.CreateTemp(appsDir, ".upload-*.tar.gz")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "create temp file")
-		return "", cleanup, false
-	}
-
-	archiveName = archive.Name()
-	cleanup = func() {
-		_ = os.Remove(archiveName)
-	}
-
-	defer func() {
-		if !ok {
-			cleanup()
-		}
-	}()
-
-	if _, err := io.Copy(archive, io.LimitReader(file, maxUploadBytes)); err != nil {
-		_ = archive.Close()
-
-		writeError(w, http.StatusBadRequest, "read artifact: "+err.Error())
-
-		return "", cleanup, false
-	}
-
-	if err := archive.Close(); err != nil {
-		writeError(w, http.StatusInternalServerError, "close temp file")
-		return "", cleanup, false
-	}
-
-	return archiveName, cleanup, true
-}
-
-func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archiveCleanup func(), appsDir string) (dir string, cleanup func(), ok bool) {
-	cleanup = archiveCleanup
-
-	uploadDir, err := os.MkdirTemp(appsDir, "."+name+".upload-")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "create upload directory")
-		return "", cleanup, false
-	}
-
-	cleanup = func() {
-		archiveCleanup()
-
-		_ = os.RemoveAll(uploadDir)
-	}
-
-	if err := extractTarGz(archiveName, uploadDir); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return "", cleanup, false
-	}
-
-	return uploadDir, cleanup, true
 }
 
 // replayDeploy reads a persisted deploy response for an idempotency key.

@@ -151,23 +151,6 @@ func TestResolveConfigKeepsExplicitAppDomain(t *testing.T) {
 	}
 }
 
-func TestResolveConfigUsesDefaultProfile(t *testing.T) {
-	t.Setenv("WT_DEPLOY_HOST", "")
-	t.Setenv("WT_TOKEN", "")
-	t.Setenv("WT_PROFILE", "")
-
-	path := writeProfileTestConfig(t)
-
-	cfg, err := resolveConfig([]string{"--config", path, "--dir", "."})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if cfg.host != "https://wt.example.com" || cfg.token != "remote-token" || cfg.profile != "remote" || cfg.appDomain != "example.com" {
-		t.Errorf("cfg = %+v", cfg)
-	}
-}
-
 func TestResolveConfigSingleDashFlags(t *testing.T) {
 	t.Setenv("WT_DEPLOY_HOST", "")
 	t.Setenv("WT_TOKEN", "")
@@ -194,6 +177,23 @@ func TestResolveConfigSingleDashFlags(t *testing.T) {
 		if bundleCfg.appDomain != "localhost" {
 			t.Errorf("resolveBundleConfig(%v) app domain = %q, want localhost", args, bundleCfg.appDomain)
 		}
+	}
+}
+
+func TestResolveConfigUsesDefaultProfile(t *testing.T) {
+	t.Setenv("WT_DEPLOY_HOST", "")
+	t.Setenv("WT_TOKEN", "")
+	t.Setenv("WT_PROFILE", "")
+
+	path := writeProfileTestConfig(t)
+
+	cfg, err := resolveConfig([]string{"--config", path, "--dir", "."})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.host != "https://wt.example.com" || cfg.token != "remote-token" || cfg.profile != "remote" || cfg.appDomain != "example.com" {
+		t.Errorf("cfg = %+v", cfg)
 	}
 }
 

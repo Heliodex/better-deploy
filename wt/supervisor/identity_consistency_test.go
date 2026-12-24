@@ -51,23 +51,6 @@ func TestIdentityDisableRevokesSessionsOnDisk(t *testing.T) {
 	}
 }
 
-func TestIdentityLoginDoesNotOutliveReset(t *testing.T) {
-	store, _, user := testIdentityStore(t)
-
-	checked, err := store.authenticate("ada@example.com", "correct horse battery")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.setPassword(user.ID, "a brand new password"); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, _, err := store.newSession(checked); err == nil {
-		t.Error("a login checked before the reset still got a session")
-	}
-}
-
 func TestIdentityFailedSaveKeepsState(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
@@ -116,6 +99,23 @@ func TestIdentityFailedSaveKeepsState(t *testing.T) {
 
 	if _, err := store.authenticate("ada@example.com", "correct horse battery"); err != nil {
 		t.Errorf("old password after failed saves: %v", err)
+	}
+}
+
+func TestIdentityLoginDoesNotOutliveReset(t *testing.T) {
+	store, _, user := testIdentityStore(t)
+
+	checked, err := store.authenticate("ada@example.com", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.setPassword(user.ID, "a brand new password"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := store.newSession(checked); err == nil {
+		t.Error("a login checked before the reset still got a session")
 	}
 }
 

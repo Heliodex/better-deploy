@@ -10,6 +10,43 @@ import (
 	"time"
 )
 
+// deploymentMetadata fills the history entry for a successful bundle.
+func deploymentMetadata(previous deploymentInfo, id string, now time.Time, record componentRecord, static map[string]string, total int64, artifact artifactInfo) deploymentInfo {
+	digest, size, _ := record.digest()
+
+	if previous.QueuedAt.IsZero() {
+		previous.QueuedAt = now
+	}
+
+	if previous.StartedAt.IsZero() {
+		previous.StartedAt = now
+	}
+
+	previous.ID = id
+	previous.DeployedAt = now
+	previous.FinishedAt = now
+	previous.Digest = digest
+	previous.Size = size
+	previous.WasmDigest = record.wasmDigest
+	previous.WasmBytes = record.wasmSize
+
+	if record.nativeDigest != "" {
+		previous.Runtime = runtimeNative
+	} else {
+		previous.Runtime = artifact.Wasmtime
+	}
+
+	previous.Target = artifact.Target
+	previous.Rebuildable = record.files["main.wasm"] != ""
+	previous.Bytes = total
+	previous.Blobs = record.files
+	previous.Static = static
+	previous.Status = deploymentStatusOK
+	previous.Error = ""
+
+	return previous
+}
+
 // failureText bounds an error for history and replaces invalid UTF-8, which app output can contain and JSON rejects.
 func failureText(message string) string {
 	if len(message) > deploymentErrorBytes {
@@ -56,43 +93,6 @@ func (m *deploymentManager) recordFailure(app, digest, message string) (deployme
 	return recorded, nil
 }
 
-// deploymentMetadata fills the history entry for a successful bundle.
-func deploymentMetadata(previous deploymentInfo, id string, now time.Time, record componentRecord, static map[string]string, total int64, artifact artifactInfo) deploymentInfo {
-	digest, size, _ := record.digest()
-
-	if previous.QueuedAt.IsZero() {
-		previous.QueuedAt = now
-	}
-
-	if previous.StartedAt.IsZero() {
-		previous.StartedAt = now
-	}
-
-	previous.ID = id
-	previous.DeployedAt = now
-	previous.FinishedAt = now
-	previous.Digest = digest
-	previous.Size = size
-	previous.WasmDigest = record.wasmDigest
-	previous.WasmBytes = record.wasmSize
-
-	if record.nativeDigest != "" {
-		previous.Runtime = runtimeNative
-	} else {
-		previous.Runtime = artifact.Wasmtime
-	}
-
-	previous.Target = artifact.Target
-	previous.Rebuildable = record.files["main.wasm"] != ""
-	previous.Bytes = total
-	previous.Blobs = record.files
-	previous.Static = static
-	previous.Status = deploymentStatusOK
-	previous.Error = ""
-
-	return previous
-}
-
 // installRecord moves a staged entry to dst. An existing run is filled in place with its metadata last, so status and log readers never find it missing.
 func installRecord(temp, dst string) error {
 	if !existsPath(dst) {
@@ -131,8 +131,8 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 	defer os.RemoveAll(temp)
 
 	artifact, _ := readArtifact(source)
-
 	record, static, total, err := m.stageDeployment(app, source, temp)
+
 	if err != nil {
 		return deploymentInfo{}, err
 	}

@@ -31,18 +31,19 @@ func TestDBFlagsAfterStatement(t *testing.T) {
 }
 
 func TestDBQueryPrintsExactValues(t *testing.T) {
+	const want string = "a\n9007199254740993\t1.5\ttext\tNULL\ttrue\t{\"$b64\":\"AA==\"}\n"
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"columns":["a"],"rows":[[9007199254740993,1.5,"text",null,true,{"$b64":"AA=="}]]}`))
 	}))
 
 	defer server.Close()
 
-	out := captureStdout(t, func() {
+	if out := captureStdout(t, func() {
 		if err := runDB([]string{"demo", "query", "select 1", testHostFlag, server.URL}); err != nil {
 			t.Error(err)
 		}
-	})
-	if want := "a\n9007199254740993\t1.5\ttext\tNULL\ttrue\t{\"$b64\":\"AA==\"}\n"; out != want {
+	}); out != want {
 		t.Errorf("output = %q, want %q", out, want)
 	}
 }

@@ -333,12 +333,41 @@ func TestResetNamespaceRoots(t *testing.T) {
 	}
 
 	info, err = os.Stat(filepath.Join(dir, ".ns"))
+
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if info.Mode().Perm() != 0o700 {
 		t.Errorf("trusted .ns mode = %o, want 700", info.Mode().Perm())
+	}
+}
+
+// TestRunnerReportsNamespaceSetupFailure starts the helper with no namespace plan, so it fails before it could run an app.
+func TestRunnerReportsNamespaceSetupFailure(t *testing.T) {
+	client, _, _ := startTestRunner(t)
+
+	stream, _, err := client.Start(runnerStartRequest{
+		ID: "demo",
+		Name: "demo",
+		Path: "unused",
+		Namespaced: true,
+		HostID: os.Getuid(),
+		HostGID: os.Getgid(),
+		Env: minimalEnv(),
+	})
+	if err != nil {
+		t.Skipf("user namespaces are unavailable: %v", err)
+	}
+
+	select {
+	case <-stream.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the exit")
+	}
+
+	if !stream.setupFailed.Load() {
+		t.Error("the helper's setup failure was not reported")
 	}
 }
 
@@ -371,33 +400,5 @@ func TestValidateIsolationConfig(t *testing.T) {
 		tenantMode: tenantTrusted,
 	}); err != nil {
 		t.Errorf("trusted mode should keep both optional: %v", err)
-	}
-}
-
-// TestRunnerReportsNamespaceSetupFailure starts the helper with no namespace plan, so it fails before it could run an app.
-func TestRunnerReportsNamespaceSetupFailure(t *testing.T) {
-	client, _, _ := startTestRunner(t)
-
-	stream, _, err := client.Start(runnerStartRequest{
-		ID: "demo",
-		Name: "demo",
-		Path: "unused",
-		Namespaced: true,
-		HostID: os.Getuid(),
-		HostGID: os.Getgid(),
-		Env: minimalEnv(),
-	})
-	if err != nil {
-		t.Skipf("user namespaces are unavailable: %v", err)
-	}
-
-	select {
-	case <-stream.exited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the exit")
-	}
-
-	if !stream.setupFailed.Load() {
-		t.Error("the helper's setup failure was not reported")
 	}
 }

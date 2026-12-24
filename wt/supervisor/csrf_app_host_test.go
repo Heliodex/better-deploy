@@ -9,6 +9,7 @@ import (
 
 func TestCSRFGuardCoversOnlyAdminHost(t *testing.T) {
 	s := testSupervisor()
+
 	backendApp(t, s, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), appConfig{})

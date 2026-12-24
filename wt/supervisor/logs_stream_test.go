@@ -11,6 +11,34 @@ import (
 	"testing"
 )
 
+func TestLogStampsSortAsText(t *testing.T) {
+	t.Parallel()
+
+	logs, err := newAppLog(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer logs.close()
+
+	for n := range 2000 {
+		if _, err := logs.Write([]byte(strconv.Itoa(n) + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entries, err := logs.tail(maxLogTail)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for n, entry := range entries {
+		if entry.Message != strconv.Itoa(n) || len(entry.Time) != len(entries[0].Time) {
+			t.Fatalf("entry %d is %q stamped %s", n, entry.Message, entry.Time)
+		}
+	}
+}
+
 // streamBoundary opens a log stream and returns the numbers of the last backlog line and the first live line.
 func streamBoundary(t *testing.T, target string) (backlog, live int) {
 	t.Helper()
@@ -89,8 +117,8 @@ func TestLogStreamHasNoHoleAfterBacklog(t *testing.T) {
 
 	defer server.Close()
 
-	stop := make(chan struct{})
 	done := make(chan struct{})
+	stop := make(chan struct{})
 
 	go func() {
 		defer close(done)
@@ -113,34 +141,6 @@ func TestLogStreamHasNoHoleAfterBacklog(t *testing.T) {
 	for range 50 {
 		if backlog, live := streamBoundary(t, server.URL); live != backlog+1 {
 			t.Fatalf("line %d followed line %d", live, backlog)
-		}
-	}
-}
-
-func TestLogStampsSortAsText(t *testing.T) {
-	t.Parallel()
-
-	logs, err := newAppLog(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer logs.close()
-
-	for n := range 2000 {
-		if _, err := logs.Write([]byte(strconv.Itoa(n) + "\n")); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	entries, err := logs.tail(maxLogTail)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for n, entry := range entries {
-		if entry.Message != strconv.Itoa(n) || len(entry.Time) != len(entries[0].Time) {
-			t.Fatalf("entry %d is %q stamped %s", n, entry.Message, entry.Time)
 		}
 	}
 }

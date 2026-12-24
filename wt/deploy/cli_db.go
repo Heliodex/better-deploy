@@ -18,22 +18,6 @@ type storageQueryResponse struct {
 	Truncated bool `json:"truncated"`
 }
 
-// formatDBValue renders one JSON cell. Only strings are decoded, so a large integer keeps every digit.
-func formatDBValue(value jsontext.Value) string {
-	switch value.Kind() {
-	case jsontext.KindNull:
-		return "NULL"
-	case jsontext.KindString:
-		var text string
-
-		if err := json.Unmarshal(value, &text); err == nil {
-			return text
-		}
-	}
-
-	return string(value)
-}
-
 // dbRequest parses the statement and flags of one db action and returns the response body.
 func dbRequest(cfg clientOptions, name, action string, args []string) ([]byte, error) {
 	flags := newFlagSet("db " + action)
@@ -76,6 +60,22 @@ func dbRequest(cfg clientOptions, name, action string, args []string) ([]byte, e
 	}
 
 	return apiBody(cfg, http.MethodPost, "/apps/"+name+"/database/"+action, bytes.NewReader(data), "application/json")
+}
+
+// formatDBValue renders one JSON cell. Only strings are decoded, so a large integer keeps every digit.
+func formatDBValue(value jsontext.Value) string {
+	switch value.Kind() {
+	case jsontext.KindNull:
+		return "NULL"
+	case jsontext.KindString:
+		var text string
+
+		if err := json.Unmarshal(value, &text); err == nil {
+			return text
+		}
+	}
+
+	return string(value)
 }
 
 // printDBRows prints a query result as tab-separated columns.

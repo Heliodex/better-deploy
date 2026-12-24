@@ -259,8 +259,8 @@ func sameIdleTimeout(local, runtime any, scheduled bool) bool {
 // compareManifest reports the local app.json fields that differ from the effective runtime config.
 func compareManifest(dir, name string, config map[string]any) *manifestComparison {
 	path := filepath.Join(dir, "app.json")
-
 	data, err := os.ReadFile(path)
+
 	if err != nil {
 		return nil
 	}

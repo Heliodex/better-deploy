@@ -90,6 +90,11 @@ func changeLimitParam(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return parsed, true
 }
 
+// omittedChangeParams stands in for parameters too large for the change log.
+func omittedChangeParams() []jsontext.Value {
+	return []jsontext.Value{jsontext.Value(`"<params omitted: too large>"`)}
+}
+
 // preUpdateValues fetches a row's values, checks their encoded size against the budget, and only then base64-encodes blobs.
 func preUpdateValues(data sqlite.SQLitePreUpdateData, isNew bool, budget int) ([]any, int, error) {
 	count := data.Count()
@@ -406,11 +411,6 @@ func (c *rowChangeCollector) resolveColumns(ctx context.Context, conn *sql.Conn)
 	}
 }
 
-// omittedChangeParams stands in for parameters too large for the change log.
-func omittedChangeParams() []jsontext.Value {
-	return []jsontext.Value{jsontext.Value(`"<params omitted: too large>"`)}
-}
-
 // trimChange keeps a single statement from filling the log with a huge parameter blob.
 func trimChange(change storageChange) storageChange {
 	line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
@@ -469,8 +469,8 @@ func (s *storageServer) logChanges(app string, changes []storageChange) {
 		}
 
 		change = trimChange(change)
-
 		line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
+
 		if err != nil {
 			continue
 		}

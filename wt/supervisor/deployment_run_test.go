@@ -13,6 +13,40 @@ import (
 	"time"
 )
 
+func TestFailedDeploymentsArePruned(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.appsDir = t.TempDir()
+	s.cfg.stateDir = t.TempDir()
+	s.deployments = newDeploymentManager(t.TempDir())
+
+	for range deploymentKeep + 3 {
+		run, err := s.deployments.createRun("demo", "digest")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The empty bundle has no component, so the install fails.
+		s.runDeployment(t.Context(), "demo", run.ID, &stagedDeploy{
+			dir: t.TempDir(),
+			cleanup: func() {},
+		})
+
+		log, err := s.deployments.readLog("demo", run.ID)
+		if err != nil || !strings.Contains(string(log), "failed") {
+			t.Fatalf("log of the newest run = %q, %v", log, err)
+		}
+	}
+
+	ids, err := s.deployments.ids("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ids) != deploymentKeep {
+		t.Errorf("retained runs = %d, want %d", len(ids), deploymentKeep)
+	}
+}
+
 func getDeployment(t *testing.T, s *supervisor, name, id string) (*httptest.ResponseRecorder, deploymentInfo) {
 	t.Helper()
 
@@ -44,8 +78,8 @@ func postDeployment(t *testing.T, s *supervisor, name, archive string) *httptest
 	var body bytes.Buffer
 
 	form := multipart.NewWriter(&body)
-
 	part, err := form.CreateFormFile("artifact", "app.tar.gz")
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,29 +112,6 @@ func TestAsyncDeploymentRejectsBadBundle(t *testing.T) {
 
 	if rec := postDeployment(t, s, "demo", archive); rec.Code != http.StatusBadRequest {
 		t.Errorf("deployment without a component = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestRejectedBundleCleansTemporaryFiles(t *testing.T) {
-	s := newLifecycleSupervisor(t)
-	s.cfg.domain = "localhost"
-	s.deployments = newDeploymentManager(filepath.Join(s.cfg.stateDir, ".deployments"))
-	archive := writeTarGz(t, map[string]string{
-		"app.json": "{invalid",
-		"main.wasm": "wasm",
-	})
-
-	if rec := postDeployment(t, s, "demo", archive); rec.Code != http.StatusBadRequest {
-		t.Fatalf("deployment with invalid config = %d, want 400: %s", rec.Code, rec.Body.String())
-	}
-
-	entries, err := os.ReadDir(s.cfg.appsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(entries) != 0 {
-		t.Errorf("rejected bundle left temporary files: %v", entries)
 	}
 }
 
@@ -207,36 +218,22 @@ func TestAsyncDeploymentResource(t *testing.T) {
 	}
 }
 
-func TestFailedDeploymentsArePruned(t *testing.T) {
-	s := testSupervisor()
-	s.cfg.appsDir = t.TempDir()
-	s.cfg.stateDir = t.TempDir()
-	s.deployments = newDeploymentManager(t.TempDir())
+func TestRejectedBundleCleansTemporaryFiles(t *testing.T) {
+	s := newLifecycleSupervisor(t)
+	s.cfg.domain = "localhost"
+	s.deployments = newDeploymentManager(filepath.Join(s.cfg.stateDir, ".deployments"))
+	archive := writeTarGz(t, map[string]string{"app.json": "{invalid", "main.wasm": "wasm"})
 
-	for range deploymentKeep + 3 {
-		run, err := s.deployments.createRun("demo", "digest")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		// The empty bundle has no component, so the install fails.
-		s.runDeployment(t.Context(), "demo", run.ID, &stagedDeploy{
-			dir: t.TempDir(),
-			cleanup: func() {},
-		})
-
-		log, err := s.deployments.readLog("demo", run.ID)
-		if err != nil || !strings.Contains(string(log), "failed") {
-			t.Fatalf("log of the newest run = %q, %v", log, err)
-		}
+	if rec := postDeployment(t, s, "demo", archive); rec.Code != http.StatusBadRequest {
+		t.Fatalf("deployment with invalid config = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
 
-	ids, err := s.deployments.ids("demo")
+	entries, err := os.ReadDir(s.cfg.appsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(ids) != deploymentKeep {
-		t.Errorf("retained runs = %d, want %d", len(ids), deploymentKeep)
+	if len(entries) != 0 {
+		t.Errorf("rejected bundle left temporary files: %v", entries)
 	}
 }

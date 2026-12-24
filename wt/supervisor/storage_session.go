@@ -155,58 +155,71 @@ func (s *storageServer) openSession(ctx context.Context, w http.ResponseWriter, 
 	}, true
 }
 
-// closeSessions rolls back and removes the app's open sessions, or every app's when app is empty.
-func (s *storageServer) closeSessions(app string) {
+// registerSession turns a reservation into a live session, or just releases it when session is nil. It reports false when the service closed in the meantime.
+func (s *storageServer) registerSession(app string, session *storageSession) bool {
 	s.sessionMu.Lock()
 
-	var closing []*storageSession
+	defer s.sessionMu.Unlock()
 
-	for id, session := range s.sessions {
-		if app != "" && session.app != app {
-			continue
-		}
+	s.sessionsOpening[app]--
 
-		delete(s.sessions, id)
-
-		closing = append(closing, session)
+	if s.sessionsOpening[app] == 0 {
+		delete(s.sessionsOpening, app)
 	}
-	s.sessionMu.Unlock()
 
-	for _, session := range closing {
-		_ = s.finishSession(context.Background(), session, false)
+	s.sessionCond.Broadcast()
+
+	if session == nil || s.sessionClosed {
+		return false
 	}
+
+	s.sessions[session.id] = session
+
+	return true
 }
 
-// pauseSessions blocks the app's new sessions, rolls back its open ones and waits for any that were just being opened, so nothing keeps a connection to its database file. The returned function lets sessions open again.
-func (s *storageServer) pauseSessions(app string) func() {
-	s.sessionMu.Lock()
-
-	s.sessionsPaused[app]++
-
-	s.sessionMu.Unlock()
-
-	// Closing the open sessions first frees the write lock that a session being opened may be waiting for.
-	s.closeSessions(app)
-	s.sessionMu.Lock()
-
-	for s.sessionsOpening[app] > 0 {
-		s.sessionCond.Wait()
-	}
-	s.sessionMu.Unlock()
-	s.closeSessions(app)
-
-	return func() {
+// reserveSession waits for a pause to end and claims one of the app's session places. It runs before the session opens a connection, so a waiting session holds neither a transaction nor a database file.
+func (s *storageServer) reserveSession(ctx context.Context, w http.ResponseWriter, app string) bool {
+	defer context.AfterFunc(ctx, func() {
 		s.sessionMu.Lock()
-
-		s.sessionsPaused[app]--
-
-		if s.sessionsPaused[app] == 0 {
-			delete(s.sessionsPaused, app)
-		}
-
 		s.sessionCond.Broadcast()
 		s.sessionMu.Unlock()
+	})()
+
+	s.sessionMu.Lock()
+
+	defer s.sessionMu.Unlock()
+
+	for s.sessionsPaused[app] > 0 && !s.sessionClosed && ctx.Err() == nil {
+		s.sessionCond.Wait()
 	}
+
+	if s.sessionClosed {
+		writeError(w, http.StatusServiceUnavailable, "storage is shutting down")
+		return false
+	}
+
+	if err := ctx.Err(); err != nil {
+		writeStorageError(w, err)
+		return false
+	}
+
+	appSessions := s.sessionsOpening[app]
+
+	for _, other := range s.sessions {
+		if other.app == app {
+			appSessions++
+		}
+	}
+
+	if !countBudget(maxStorageSessions).allows(int64(appSessions)) {
+		writeError(w, http.StatusTooManyRequests, "too many storage sessions")
+		return false
+	}
+
+	s.sessionsOpening[app]++
+
+	return true
 }
 
 // changes builds change-log entries for the writes recorded during the session.
@@ -218,43 +231,6 @@ func (session *storageSession) changes() []storageChange {
 	}
 
 	return out
-}
-
-// record keeps a write for the change log until commit, within a fixed amount of memory however long the session lives.
-func (session *storageSession) record(statement storageStatement, requestID string, run storageRun) {
-	if session.logFull {
-		last := &session.writes[len(session.writes)-1].run
-		last.affected += run.affected
-		last.end = run.end
-		last.omitted += run.omitted
-
-		return
-	}
-
-	size := len(statement.SQL) + storageWriteOverhead
-
-	for _, param := range statement.Params {
-		size += len(param)
-	}
-
-	if size > maxChangeEntrySize {
-		statement.Params = omittedChangeParams()
-		size = len(statement.SQL) + storageWriteOverhead
-	}
-
-	if session.writeBytes+size > maxChangeLogBytes {
-		session.logFull = true
-		statement = storageStatement{
-			SQL: "-- later statements omitted: session is too large",
-		}
-	}
-
-	session.writeBytes += size
-	session.writes = append(session.writes, storageSessionWrite{
-		statement: statement,
-		requestID: requestID,
-		run: run,
-	})
 }
 
 // finishSession commits or rolls back the pinned transaction, logs committed writes and releases the connection.
@@ -333,99 +309,26 @@ func (s *storageServer) closeSession(ctx context.Context, id, app string, commit
 	return s.finishSession(ctx, session, commit)
 }
 
-// closeSessionsFor rolls back the app's sessions, including any being opened.
-func (s *storageServer) closeSessionsFor(app string) {
-	s.pauseSessions(app)()
-}
-
-// expireSessions rolls back sessions whose lease has elapsed.
-func (s *storageServer) expireSessions(now time.Time) {
+// closeSessions rolls back and removes the app's open sessions, or every app's when app is empty.
+func (s *storageServer) closeSessions(app string) {
 	s.sessionMu.Lock()
 
-	var expired []*storageSession
+	var closing []*storageSession
 
 	for id, session := range s.sessions {
-		if now.Before(session.expiresAt) {
+		if app != "" && session.app != app {
 			continue
 		}
 
 		delete(s.sessions, id)
 
-		expired = append(expired, session)
+		closing = append(closing, session)
 	}
 	s.sessionMu.Unlock()
 
-	for _, session := range expired {
+	for _, session := range closing {
 		_ = s.finishSession(context.Background(), session, false)
 	}
-}
-
-// reserveSession waits for a pause to end and claims one of the app's session places. It runs before the session opens a connection, so a waiting session holds neither a transaction nor a database file.
-func (s *storageServer) reserveSession(ctx context.Context, w http.ResponseWriter, app string) bool {
-	defer context.AfterFunc(ctx, func() {
-		s.sessionMu.Lock()
-
-		s.sessionCond.Broadcast()
-		s.sessionMu.Unlock()
-	})()
-
-	s.sessionMu.Lock()
-
-	defer s.sessionMu.Unlock()
-
-	for s.sessionsPaused[app] > 0 && !s.sessionClosed && ctx.Err() == nil {
-		s.sessionCond.Wait()
-	}
-
-	if s.sessionClosed {
-		writeError(w, http.StatusServiceUnavailable, "storage is shutting down")
-		return false
-	}
-
-	if err := ctx.Err(); err != nil {
-		writeStorageError(w, err)
-		return false
-	}
-
-	appSessions := s.sessionsOpening[app]
-
-	for _, other := range s.sessions {
-		if other.app == app {
-			appSessions++
-		}
-	}
-
-	if !countBudget(maxStorageSessions).allows(int64(appSessions)) {
-		writeError(w, http.StatusTooManyRequests, "too many storage sessions")
-		return false
-	}
-
-	s.sessionsOpening[app]++
-
-	return true
-}
-
-// registerSession turns a reservation into a live session, or just releases it when session is nil. It reports false when the service closed in the meantime.
-func (s *storageServer) registerSession(app string, session *storageSession) bool {
-	s.sessionMu.Lock()
-
-	defer s.sessionMu.Unlock()
-
-	s.sessionsOpening[app]--
-
-	if s.sessionsOpening[app] == 0 {
-		delete(s.sessionsOpening, app)
-	}
-
-	s.sessionCond.Broadcast()
-
-	if session == nil || s.sessionClosed {
-		return false
-	}
-
-	s.sessions[session.id] = session
-
-	return true
 }
 
 // createSession opens and registers a new pinned transaction.
@@ -459,6 +362,64 @@ func (s *storageServer) createSession(w http.ResponseWriter, r *http.Request, ap
 	}
 
 	writeJSON(w, http.StatusOK, response)
+}
+
+// expireSessions rolls back sessions whose lease has elapsed.
+func (s *storageServer) expireSessions(now time.Time) {
+	s.sessionMu.Lock()
+
+	var expired []*storageSession
+
+	for id, session := range s.sessions {
+		if now.Before(session.expiresAt) {
+			continue
+		}
+
+		delete(s.sessions, id)
+
+		expired = append(expired, session)
+	}
+	s.sessionMu.Unlock()
+
+	for _, session := range expired {
+		_ = s.finishSession(context.Background(), session, false)
+	}
+}
+
+// pauseSessions blocks the app's new sessions, rolls back its open ones and waits for any that were just being opened, so nothing keeps a connection to its database file. The returned function lets sessions open again.
+func (s *storageServer) pauseSessions(app string) func() {
+	s.sessionMu.Lock()
+
+	s.sessionsPaused[app]++
+
+	s.sessionMu.Unlock()
+
+	// Closing the open sessions first frees the write lock that a session being opened may be waiting for.
+	s.closeSessions(app)
+	s.sessionMu.Lock()
+	for s.sessionsOpening[app] > 0 {
+		s.sessionCond.Wait()
+	}
+	s.sessionMu.Unlock()
+	s.closeSessions(app)
+
+	return func() {
+		s.sessionMu.Lock()
+
+		s.sessionsPaused[app]--
+
+		if s.sessionsPaused[app] == 0 {
+			delete(s.sessionsPaused, app)
+		}
+
+		s.sessionCond.Broadcast()
+		s.sessionMu.Unlock()
+	}
+}
+
+// closeSessionsFor rolls back the app's sessions, including any being opened.
+func (s *storageServer) closeSessionsFor(app string) {
+	s.pauseSessions(app)()
 }
 
 // sessionLoop expires idle sessions once a second until shutdown.
@@ -512,6 +473,43 @@ func (s *storageServer) withSession(id, app string, fn func(*storageSession) err
 	}
 
 	return fn(session)
+}
+
+// record keeps a write for the change log until commit, within a fixed amount of memory however long the session lives.
+func (session *storageSession) record(statement storageStatement, requestID string, run storageRun) {
+	if session.logFull {
+		last := &session.writes[len(session.writes)-1].run
+		last.affected += run.affected
+		last.end = run.end
+		last.omitted += run.omitted
+
+		return
+	}
+
+	size := len(statement.SQL) + storageWriteOverhead
+
+	for _, param := range statement.Params {
+		size += len(param)
+	}
+
+	if size > maxChangeEntrySize {
+		statement.Params = omittedChangeParams()
+		size = len(statement.SQL) + storageWriteOverhead
+	}
+
+	if session.writeBytes+size > maxChangeLogBytes {
+		session.logFull = true
+		statement = storageStatement{
+			SQL: "-- later statements omitted: session is too large",
+		}
+	}
+
+	session.writeBytes += size
+	session.writes = append(session.writes, storageSessionWrite{
+		statement: statement,
+		requestID: requestID,
+		run: run,
+	})
 }
 
 // writeSessionError maps session errors to their HTTP statuses.

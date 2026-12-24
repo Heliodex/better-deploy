@@ -285,43 +285,6 @@ func TestPrepareBuildsRebuildsEditsSavedDuringBuild(t *testing.T) {
 	}
 }
 
-func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
-	dir := t.TempDir()
-
-	writeTestFile(t, filepath.Join(dir, "main.wasm"), "wasm")
-	writeTestFile(t, filepath.Join(dir, "main.cwasm"), "stale")
-
-	cfg := &deployConfig{
-		dir: dir,
-		wasmtime: fakeCompiler(t, "compiled"),
-		target: testTarget,
-	}
-
-	status, err := prepareBuilds(cfg, manifest{
-		Name: testAppName,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !status.ComponentRecompiled || status.ComponentReused {
-		t.Errorf("prepareBuilds() = %+v, want a recompiled component", status)
-	}
-
-	if got := readTestFile(t, filepath.Join(dir, "main.cwasm")); got != "compiled" {
-		t.Errorf("main.cwasm = %q, want the compiler output", got)
-	}
-
-	info, err := readArtifactFile(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if info.WasmSHA256 != digestOf("wasm") || info.Target != testTarget || !info.Epoch {
-		t.Errorf("artifact = %+v, want the wasm digest, target and epoch support", info)
-	}
-}
-
 func TestPrepareBuildsRebuildsStaticAfterRegistryChange(t *testing.T) {
 	dir := t.TempDir()
 	bin := t.TempDir()
@@ -360,26 +323,31 @@ func TestPrepareBuildsRebuildsStaticAfterRegistryChange(t *testing.T) {
 	}
 }
 
-func TestPrepareBuildsWithoutWasmtime(t *testing.T) {
+func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
 	dir := t.TempDir()
 
+	writeTestFile(t, filepath.Join(dir, "main.wasm"), "wasm")
 	writeTestFile(t, filepath.Join(dir, "main.cwasm"), "stale")
 
 	cfg := &deployConfig{
 		dir: dir,
-		wasmtime: filepath.Join(dir, "missing-wasmtime"),
+		wasmtime: fakeCompiler(t, "compiled"),
 		target: testTarget,
 	}
 
-	if _, err := prepareBuilds(cfg, manifest{
+	status, err := prepareBuilds(cfg, manifest{
 		Name: testAppName,
-		BuildComponent: "printf wasm > main.wasm",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if fileExists(filepath.Join(dir, "main.cwasm")) {
-		t.Error("stale main.cwasm was kept without a compiler")
+	if !status.ComponentRecompiled || status.ComponentReused {
+		t.Errorf("prepareBuilds() = %+v, want a recompiled component", status)
+	}
+
+	if got := readTestFile(t, filepath.Join(dir, "main.cwasm")); got != "compiled" {
+		t.Errorf("main.cwasm = %q, want the compiler output", got)
 	}
 
 	info, err := readArtifactFile(dir)
@@ -387,8 +355,8 @@ func TestPrepareBuildsWithoutWasmtime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if info.WasmSHA256 != digestOf("wasm") || info.Epoch || info.Wasmtime != "" {
-		t.Errorf("artifact = %+v, want only the wasm digest and size", info)
+	if info.WasmSHA256 != digestOf("wasm") || info.Target != testTarget || !info.Epoch {
+		t.Errorf("artifact = %+v, want the wasm digest, target and epoch support", info)
 	}
 }
 
@@ -494,6 +462,38 @@ func TestPrepareBuildsSplitsPhases(t *testing.T) {
 
 	if got := readTestFile(t, logPath); got != "component\nstatic\nstatic\ncomponent\n" {
 		t.Errorf("Go build log = %q", got)
+	}
+}
+
+func TestPrepareBuildsWithoutWasmtime(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.cwasm"), "stale")
+
+	cfg := &deployConfig{
+		dir: dir,
+		wasmtime: filepath.Join(dir, "missing-wasmtime"),
+		target: testTarget,
+	}
+
+	if _, err := prepareBuilds(cfg, manifest{
+		Name: testAppName,
+		BuildComponent: "printf wasm > main.wasm",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if fileExists(filepath.Join(dir, "main.cwasm")) {
+		t.Error("stale main.cwasm was kept without a compiler")
+	}
+
+	info, err := readArtifactFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.WasmSHA256 != digestOf("wasm") || info.Epoch || info.Wasmtime != "" {
+		t.Errorf("artifact = %+v, want only the wasm digest and size", info)
 	}
 }
 

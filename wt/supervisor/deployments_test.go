@@ -14,6 +14,39 @@ import (
 	"time"
 )
 
+// TestDeploymentFailureTextIsValidUTF8 covers app output and a length cut through a character, neither of which JSON accepts.
+func TestDeploymentFailureTextIsValidUTF8(t *testing.T) {
+	for name, message := range map[string]string{
+		"invalid byte": "exited: \xff",
+		"split character": strings.Repeat("a", deploymentErrorBytes-1) + "é",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := testSupervisor()
+			s.deployments = newDeploymentManager(t.TempDir())
+
+			run, err := s.deployments.createRun("demo", "digest")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			s.finishDeploymentRun("demo", run.ID, deploymentStatusFail, errors.New(message))
+
+			stored, err := s.deployments.info("demo", run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if stored.Status != deploymentStatusFail || stored.Error == "" {
+				t.Errorf("stored run = %q with error %q, want a failure", stored.Status, stored.Error)
+			}
+
+			if _, err := s.deployments.recordFailure("demo", "digest", message); err != nil {
+				t.Errorf("recordFailure = %v", err)
+			}
+		})
+	}
+}
+
 func TestDeploymentHistoryLegacyStaticWithoutMetadata(t *testing.T) {
 	manager := newDeploymentManager(t.TempDir())
 	id := time.Now().UTC().Format(deploymentTimeLayout)
@@ -104,6 +137,35 @@ func TestDeploymentHistoryRecordsFailure(t *testing.T) {
 	}
 }
 
+func TestRecoverRunsFailsInterruptedDeployments(t *testing.T) {
+	m := newDeploymentManager(t.TempDir())
+
+	run, err := m.createRun("demo", "digest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	finished, err := m.recordFailure("demo", "digest", "broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.recoverRuns()
+
+	info, err := m.info("demo", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.Status != deploymentStatusFail || info.Error == "" || info.FinishedAt.IsZero() {
+		t.Errorf("interrupted run = %+v, want a finished failure", info)
+	}
+
+	if info, err := m.info("demo", finished.ID); err != nil || info.Error != "broken" {
+		t.Errorf("finished run = %+v, %v, want it unchanged", info, err)
+	}
+}
+
 func TestRollbackInstallsPreviousBundle(t *testing.T) {
 	s := newLifecycleSupervisor(t)
 	a := spawnTestApp(t, s, "demo")
@@ -164,7 +226,6 @@ func TestRollbackRejectsDependencyCycle(t *testing.T) {
 			DependsOn: []string{"demo"},
 		},
 	}
-
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/apps/demo/rollback/"+info.ID, nil)
 
@@ -528,6 +589,47 @@ func TestDeploymentInfoEndpoint(t *testing.T) {
 	}
 }
 
+// TestRecordAtKeepsEntryReadable checks that a finished run is filled in place, so a client polling its status never sees it missing.
+func TestRecordAtKeepsEntryReadable(t *testing.T) {
+	m := newDeploymentManager(t.TempDir())
+	source := writeDeploymentSource(t, "demo.localhost")
+
+	run, err := m.createRun("demo", "digest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(m.appDir("demo"), run.ID)
+
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.appendLog("demo", run.ID, []byte("started\n"))
+
+	if _, err := m.recordAt("demo", run.ID, run, source); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !os.SameFile(before, after) {
+		t.Error("recording replaced the run's directory")
+	}
+
+	if _, err := m.bundle("demo", run.ID); err != nil {
+		t.Errorf("bundle = %v", err)
+	}
+
+	if data, err := m.readLog("demo", run.ID); err != nil || string(data) != "started\n" {
+		t.Errorf("log = %q, %v", data, err)
+	}
+}
+
 func writeStaticFile(t *testing.T, source, rel, body string) {
 	t.Helper()
 
@@ -742,108 +844,5 @@ func TestDeploymentHistorySharesStatic(t *testing.T) {
 
 	if !os.SameFile(firstInfo, blobInfo) {
 		t.Error("the bundle's static file is not hardline to its blob")
-	}
-}
-
-// TestDeploymentFailureTextIsValidUTF8 covers app output and a length cut through a character, neither of which JSON accepts.
-func TestDeploymentFailureTextIsValidUTF8(t *testing.T) {
-	for name, message := range map[string]string{
-		"invalid byte": "exited: \xff",
-		"split character": strings.Repeat("a", deploymentErrorBytes-1) + "é",
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := testSupervisor()
-			s.deployments = newDeploymentManager(t.TempDir())
-
-			run, err := s.deployments.createRun("demo", "digest")
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			s.finishDeploymentRun("demo", run.ID, deploymentStatusFail, errors.New(message))
-
-			stored, err := s.deployments.info("demo", run.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-
-			if stored.Status != deploymentStatusFail || stored.Error == "" {
-				t.Errorf("stored run = %q with error %q, want a failure", stored.Status, stored.Error)
-			}
-
-			if _, err := s.deployments.recordFailure("demo", "digest", message); err != nil {
-				t.Errorf("recordFailure = %v", err)
-			}
-		})
-	}
-}
-
-func TestRecoverRunsFailsInterruptedDeployments(t *testing.T) {
-	m := newDeploymentManager(t.TempDir())
-
-	run, err := m.createRun("demo", "digest")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	finished, err := m.recordFailure("demo", "digest", "broken")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m.recoverRuns()
-
-	info, err := m.info("demo", run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if info.Status != deploymentStatusFail || info.Error == "" || info.FinishedAt.IsZero() {
-		t.Errorf("interrupted run = %+v, want a finished failure", info)
-	}
-
-	if info, err := m.info("demo", finished.ID); err != nil || info.Error != "broken" {
-		t.Errorf("finished run = %+v, %v, want it unchanged", info, err)
-	}
-}
-
-// TestRecordAtKeepsEntryReadable checks that a finished run is filled in place, so a client polling its status never sees it missing.
-func TestRecordAtKeepsEntryReadable(t *testing.T) {
-	m := newDeploymentManager(t.TempDir())
-	source := writeDeploymentSource(t, "demo.localhost")
-
-	run, err := m.createRun("demo", "digest")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := filepath.Join(m.appDir("demo"), run.ID)
-
-	before, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m.appendLog("demo", run.ID, []byte("started\n"))
-
-	if _, err := m.recordAt("demo", run.ID, run, source); err != nil {
-		t.Fatal(err)
-	}
-
-	after, err := os.Stat(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !os.SameFile(before, after) {
-		t.Error("recording replaced the run's directory")
-	}
-
-	if _, err := m.bundle("demo", run.ID); err != nil {
-		t.Errorf("bundle = %v", err)
-	}
-
-	if data, err := m.readLog("demo", run.ID); err != nil || string(data) != "started\n" {
-		t.Errorf("log = %q, %v", data, err)
 	}
 }

@@ -13,8 +13,8 @@ import (
 // compatRepoPath returns the app directory relative to the repository root, with a trailing slash.
 func compatRepoPath(dir string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), "git", "-C", dir, "rev-parse", "--show-prefix")
-
 	out, err := cmd.Output()
+
 	if err != nil {
 		return "", fmt.Errorf("read repo prefix: %w", err)
 	}

@@ -36,7 +36,6 @@ func TestStartDevSupervisorRejectsBusyPort(t *testing.T) {
 	}
 
 	defer listener.Close()
-
 	go func() {
 		_ = http.Serve(listener, http.NotFoundHandler())
 	}()

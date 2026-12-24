@@ -108,6 +108,45 @@ func (p *isolationPlan) attachProcess(s *supervisor, pid int) error {
 	return s.cgroups.addPID(p.id, pid)
 }
 
+// close removes the plan's firewall, cgroup and namespace resources. It is safe to call more than once.
+func (p *isolationPlan) close(s *supervisor) {
+	if p == nil || p.closed {
+		return
+	}
+
+	p.closed = true
+
+	if s.egress != nil {
+		if err := s.egress.remove(p.app.name, p.id); err != nil {
+			log.Printf("app %s: remove egress rules: %v", p.app.name, err)
+		}
+	}
+
+	if s.cgroups != nil && p.id != "" {
+		if err := s.cgroups.remove(p.id); err != nil {
+			log.Printf("app %s: remove cgroup: %v", p.app.name, err)
+		}
+	}
+
+	if p.nsRoot != "" {
+		_ = os.RemoveAll(p.nsRoot)
+	}
+}
+
+// fallBack drops the plan's isolation for a trusted native app whose host cannot provide it.
+func (p *isolationPlan) fallBack(s *supervisor, missing string, err error) {
+	p.close(s)
+
+	p.uid, p.gid = 0, 0
+
+	p.app.mu.Lock()
+
+	p.app.uid = 0
+
+	p.app.mu.Unlock()
+	log.Printf("app %s: %s unavailable (%v); running un-namespaced inside the supervisor boundary", p.app.name, missing, err)
+}
+
 // applyEgress installs the app's owner-match rules now that its loopback port is known.
 func (s *supervisor) applyEgress(a *app, launch string) error {
 	if s.egress == nil {
@@ -195,45 +234,6 @@ func (s *supervisor) prepareRootIsolation(a *app, cfg appConfig, dataDir string,
 	plan.cgroup = path
 
 	return nil
-}
-
-// close removes the plan's firewall, cgroup and namespace resources. It is safe to call more than once.
-func (p *isolationPlan) close(s *supervisor) {
-	if p == nil || p.closed {
-		return
-	}
-
-	p.closed = true
-
-	if s.egress != nil {
-		if err := s.egress.remove(p.app.name, p.id); err != nil {
-			log.Printf("app %s: remove egress rules: %v", p.app.name, err)
-		}
-	}
-
-	if s.cgroups != nil && p.id != "" {
-		if err := s.cgroups.remove(p.id); err != nil {
-			log.Printf("app %s: remove cgroup: %v", p.app.name, err)
-		}
-	}
-
-	if p.nsRoot != "" {
-		_ = os.RemoveAll(p.nsRoot)
-	}
-}
-
-// fallBack drops the plan's isolation for a trusted native app whose host cannot provide it.
-func (p *isolationPlan) fallBack(s *supervisor, missing string, err error) {
-	p.close(s)
-
-	p.uid, p.gid = 0, 0
-
-	p.app.mu.Lock()
-
-	p.app.uid = 0
-
-	p.app.mu.Unlock()
-	log.Printf("app %s: %s unavailable (%v); running un-namespaced inside the supervisor boundary", p.app.name, missing, err)
 }
 
 // prepareIsolation allocates the app uid, /data ownership, quota, cgroup and namespaces before the process starts.

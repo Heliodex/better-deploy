@@ -65,7 +65,28 @@ func TestTestServer(t *testing.T) {
 	}
 }
 
-func TestTestServerRequiresToken(t *testing.T) {
+func TestTestServerKeepsLargeIntegers(t *testing.T) {
+	const want int64 = 1<<53 + 1
+
+	server, err := NewTestServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer server.Close()
+
+	var got int64
+
+	if err := server.NewClient(server.Client()).QueryRow(t.Context(), `select ?`, want).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got != want {
+		t.Errorf("integer = %d, want %d", got, want)
+	}
+}
+
+func TestTestServerQueryRejectsWrites(t *testing.T) {
 	server, err := NewTestServer()
 	if err != nil {
 		t.Fatal(err)
@@ -74,10 +95,19 @@ func TestTestServerRequiresToken(t *testing.T) {
 	defer server.Close()
 
 	client := server.NewClient(server.Client())
-	client.token = "wrong"
 
-	if _, err := client.Exec(t.Context(), `select 1`); err == nil {
-		t.Error("wrong token was accepted")
+	if _, err := client.Exec(t.Context(), `create table notes (id integer primary key)`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.Query(t.Context(), `insert into notes (id) values (1) returning id`)
+
+	if storageErr, ok := errors.AsType[*Error](err); !ok || storageErr.Status != http.StatusForbidden || storageErr.Code != "denied" {
+		t.Errorf("write through query = %#v", err)
+	}
+
+	if _, err := client.WriteReturning(t.Context(), `insert into notes (id) values (1) returning id`); err != nil {
+		t.Errorf("write after a rejected query: %v", err)
 	}
 }
 
@@ -112,14 +142,13 @@ func TestTestServerReportsConstraints(t *testing.T) {
 	} {
 		_, err := client.Exec(t.Context(), statement)
 
-		storageErr, ok := errors.AsType[*Error](err)
-		if !ok || storageErr.Status != http.StatusConflict || storageErr.Code != "constraint" || storageErr.Constraint != constraint || storageErr.SQLiteCode == 0 {
+		if storageErr, ok := errors.AsType[*Error](err); !ok || storageErr.Status != http.StatusConflict || storageErr.Code != "constraint" || storageErr.Constraint != constraint || storageErr.SQLiteCode == 0 {
 			t.Errorf("%s violation = %#v", constraint, err)
 		}
 	}
 }
 
-func TestTestServerQueryRejectsWrites(t *testing.T) {
+func TestTestServerRequiresToken(t *testing.T) {
 	server, err := NewTestServer()
 	if err != nil {
 		t.Fatal(err)
@@ -128,40 +157,9 @@ func TestTestServerQueryRejectsWrites(t *testing.T) {
 	defer server.Close()
 
 	client := server.NewClient(server.Client())
+	client.token = "wrong"
 
-	if _, err := client.Exec(t.Context(), `create table notes (id integer primary key)`); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.Query(t.Context(), `insert into notes (id) values (1) returning id`)
-
-	storageErr, ok := errors.AsType[*Error](err)
-	if !ok || storageErr.Status != http.StatusForbidden || storageErr.Code != "denied" {
-		t.Errorf("write through query = %#v", err)
-	}
-
-	if _, err := client.WriteReturning(t.Context(), `insert into notes (id) values (1) returning id`); err != nil {
-		t.Errorf("write after a rejected query: %v", err)
-	}
-}
-
-func TestTestServerKeepsLargeIntegers(t *testing.T) {
-	server, err := NewTestServer()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer server.Close()
-
-	const want int64 = 1<<53 + 1
-
-	var got int64
-
-	if err := server.NewClient(server.Client()).QueryRow(t.Context(), `select ?`, want).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-
-	if got != want {
-		t.Errorf("integer = %d, want %d", got, want)
+	if _, err := client.Exec(t.Context(), `select 1`); err == nil {
+		t.Error("wrong token was accepted")
 	}
 }

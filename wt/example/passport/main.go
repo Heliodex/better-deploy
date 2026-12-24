@@ -401,7 +401,6 @@ func (a *passportApp) storeSession(w http.ResponseWriter, r *http.Request, ident
 
 	now := time.Now().UTC()
 	expiresAt := now.Add(sessionTTL)
-
 	_, err = a.store.Batch(r.Context(), storage.Statement{
 		SQL: `delete from sessions where expires_at <= ?`,
 		Args: []any{now.Format(app.TimestampFormat)},
@@ -424,6 +423,7 @@ func (a *passportApp) storeSession(w http.ResponseWriter, r *http.Request, ident
 			expiresAt.Format(app.TimestampFormat),
 		},
 	})
+
 	if err != nil {
 		log.Printf("store session: %v", err)
 		app.WriteErrorCode(w, http.StatusInternalServerError, "internal", "could not store the session")
@@ -540,8 +540,8 @@ func (a *passportApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	redirectURI := app.PublicURL(r) + "/auth/callback/"
-
 	authoriseURL, err := a.oauth.AuthoriseURL(r.Context(), redirectURI, state, nonce, challenge)
+
 	if err != nil {
 		log.Printf("oauth discovery: %v", err)
 		authFailed(w, r, "provider")
@@ -556,6 +556,7 @@ func (a *passportApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 		SQL: `insert into login_flows (state, verifier, nonce, redirect_uri, created_at) values (?, ?, ?, ?, ?)`,
 		Args: []any{state, verifier, nonce, redirectURI, time.Now().UTC().Format(app.TimestampFormat)},
 	})
+
 	if err != nil {
 		log.Printf("store login flow: %v", err)
 		authFailed(w, r, "internal")

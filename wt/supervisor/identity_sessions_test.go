@@ -23,6 +23,44 @@ func fillSessions(store *identityStore, userID string, count int) {
 	}
 }
 
+func TestIdentitySessionCaps(t *testing.T) {
+	store, _, user := testIdentityStore(t)
+
+	fillSessions(store, user.ID, 500)
+	fillSessions(store, "other", identityMaxSessions-500)
+
+	token, _, err := store.newSession(*store.users[user.ID])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := store.session(token); err != nil {
+		t.Errorf("new session was evicted: %v", err)
+	}
+
+	var owned int
+
+	for _, session := range store.sessions {
+		if session.UserID == user.ID {
+			owned++
+		}
+	}
+
+	if owned != 100 {
+		t.Errorf("user has %d sessions, want the cap of 100", owned)
+	}
+
+	fillSessions(store, "other", identityMaxSessions)
+
+	if _, _, err := store.newSession(*store.users[user.ID]); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := len(store.sessions); got != identityMaxSessions {
+		t.Errorf("store has %d sessions, want at most %d", got, identityMaxSessions)
+	}
+}
+
 func TestIdentitySessionsOverCapStillLoad(t *testing.T) {
 	store, dir, user := testIdentityStore(t)
 
@@ -43,43 +81,5 @@ func TestIdentitySessionsOverCapStillLoad(t *testing.T) {
 
 	if store.sessions[user.ID+"-0"] != nil {
 		t.Error("the oldest session was kept")
-	}
-}
-
-func TestIdentitySessionCaps(t *testing.T) {
-	store, _, user := testIdentityStore(t)
-
-	fillSessions(store, user.ID, 500)
-	fillSessions(store, "other", identityMaxSessions-500)
-
-	token, _, err := store.newSession(*store.users[user.ID])
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, _, err := store.session(token); err != nil {
-		t.Errorf("new session was evicted: %v", err)
-	}
-
-	owned := 0
-
-	for _, session := range store.sessions {
-		if session.UserID == user.ID {
-			owned++
-		}
-	}
-
-	if owned != 100 {
-		t.Errorf("user has %d sessions, want the cap of 100", owned)
-	}
-
-	fillSessions(store, "other", identityMaxSessions)
-
-	if _, _, err := store.newSession(*store.users[user.ID]); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := len(store.sessions); got != identityMaxSessions {
-		t.Errorf("store has %d sessions, want at most %d", got, identityMaxSessions)
 	}
 }
