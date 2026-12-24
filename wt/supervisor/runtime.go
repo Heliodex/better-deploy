@@ -5,9 +5,10 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,10 @@ func (r *logRing) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func sortedKeys(values map[string]string) []string {
+	return slices.Sorted(maps.Keys(values))
+}
+
 // mergeEnv combines base and override with override winning for duplicate keys.
 // execve keeps duplicate entries, and libc getenv returns the first one, so passing minimalEnv and the app env as two slices would silently ignore an app's attempt to override PATH, HOME or TMPDIR.
 func mergeEnv(base, override []string) []string {
@@ -78,17 +83,9 @@ func mergeEnv(base, override []string) []string {
 		}
 	}
 
-	keys := make([]string, 0, len(values))
+	merged := make([]string, 0, len(values))
 
-	for key := range values {
-		keys = append(keys, key)
-	}
-
-	sort.Strings(keys)
-
-	merged := make([]string, 0, len(keys))
-
-	for _, key := range keys {
+	for _, key := range sortedKeys(values) {
 		merged = append(merged, key+"="+values[key])
 	}
 
@@ -162,18 +159,6 @@ func (p *portFinder) Write(data []byte) (int, error) {
 	}
 
 	return len(data), nil
-}
-
-func sortedKeys(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-
-	for key := range values {
-		keys = append(keys, key)
-	}
-
-	sort.Strings(keys)
-
-	return keys
 }
 
 // stripEnv removes one key, used for the internal namespace plan before the app environment reaches wasmtime.
