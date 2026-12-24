@@ -112,8 +112,8 @@ jobs:
 
             - name: Install wasmtime
               run: |
-                  curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.0/wasmtime-v50.0.0-x86_64-linux.tar.xz | tar -xJ
-                  echo "$PWD/wasmtime-v50.0.0-x86_64-linux" >> "$GITHUB_PATH"
+                  curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz | tar -xJ
+                  echo "$PWD/wasmtime-v50.0.1-x86_64-linux" >> "$GITHUB_PATH"
 
             - name: Run end-to-end test
               env:
