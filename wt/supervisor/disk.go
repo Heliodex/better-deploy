@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +22,10 @@ type (
 		mu sync.Mutex
 		bytes int64
 		at time.Time
+	}
+
+	fileKey struct {
+		device, inode uint64
 	}
 
 	// diskUsageResponse is the authenticated GET /usage body. budgetBytes is zero when unlimited.
@@ -55,8 +60,10 @@ func pathWithin(inner, outer string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// walkUsage adds the regular-file bytes and every non-root entry under root to the totals.
+// walkUsage adds the regular-file bytes and every non-root entry under root to the totals. Bytes shared through hardlinks count once.
 func walkUsage(root string, bytes, entries *int64) error {
+	seen := map[fileKey]struct{}{}
+
 	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsNotExist(walkErr) {
@@ -86,9 +93,24 @@ func walkUsage(root string, bytes, entries *int64) error {
 			return err
 		}
 
-		if info.Mode().IsRegular() {
-			*bytes += info.Size()
+		if !info.Mode().IsRegular() {
+			return nil
 		}
+
+		if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink > 1 {
+			key := fileKey{
+				device: stat.Dev,
+				inode: stat.Ino,
+			}
+
+			if _, ok := seen[key]; ok {
+				return nil
+			}
+
+			seen[key] = struct{}{}
+		}
+
+		*bytes += info.Size()
 
 		return nil
 	})
@@ -240,14 +262,6 @@ func (s *supervisor) monitorDiskQuota() {
 
 // treeBytes sums the regular files under root. A missing tree is empty rather than an error.
 func treeBytes(root string) (int64, error) {
-	if _, err := os.Stat(root); err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-
-		return 0, err
-	}
-
 	var total, entries int64
 
 	if err := walkUsage(root, &total, &entries); err != nil {
