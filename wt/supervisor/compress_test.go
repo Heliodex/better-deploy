@@ -244,3 +244,38 @@ func TestProxyStreamsCompressedNDJSON(t *testing.T) {
 		t.Fatal("first NDJSON line was held back by compression")
 	}
 }
+
+func TestCompressResponseSkipsPartialContent(t *testing.T) {
+	res := &http.Response{
+		StatusCode: http.StatusPartialContent,
+		Request: httptest.NewRequest(http.MethodGet, "/", nil),
+		Header: http.Header{
+			"Content-Type": {"text/plain"},
+			"Content-Range": {"bytes 0-999/5000"},
+		},
+		ContentLength: 1000,
+		Body: http.NoBody,
+	}
+
+	if err := compressResponse(res, "gzip"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := res.Header.Get("Content-Encoding"); got != "" {
+		t.Errorf("a partial response was encoded as %q", got)
+	}
+}
+
+func TestAcceptsEncodingPrefersExactMatch(t *testing.T) {
+	for header, want := range map[string]bool{
+		"*;q=0, gzip": true,
+		"*, gzip;q=0": false,
+		"*": true,
+		"br, *;q=0": false,
+		"": false,
+	} {
+		if got := acceptsEncoding(header, "gzip"); got != want {
+			t.Errorf("acceptsEncoding(%q) = %t, want %t", header, got, want)
+		}
+	}
+}

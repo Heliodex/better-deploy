@@ -34,21 +34,7 @@ func DeleteBlob(ctx context.Context, client *http.Client, digest string) error {
 		return errors.New("blob digest must be 64 hex characters")
 	}
 
-	base := strings.TrimSuffix(os.Getenv(storageURLEnv), "/")
-	token := os.Getenv(storageTokenEnv)
-
-	if base == "" || token == "" {
-		return fmt.Errorf("%s and %s are not set", storageURLEnv, storageTokenEnv)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, base+"/v1/blobs/"+digest, nil)
-	if err != nil {
-		return err
-	}
-
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := client.Do(req)
+	resp, err := loopbackDo(ctx, client, http.MethodDelete, "/v1/blobs/"+digest, nil)
 	if err != nil {
 		return err
 	}

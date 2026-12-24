@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,17 +58,11 @@ func archiveEntryPath(dst, entry string) (name, target string, err error) {
 		return "", "", nil
 	}
 
-	if path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
+	if !filepath.IsLocal(name) {
 		return "", "", fmt.Errorf("archive entry %q escapes the app directory", entry)
 	}
 
-	target = filepath.Join(dst, filepath.FromSlash(name))
-
-	if rel, err := filepath.Rel(dst, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("archive entry %q escapes the app directory", entry)
-	}
-
-	return name, target, nil
+	return name, filepath.Join(dst, name), nil
 }
 
 // canDeployStatic reports whether the running process can keep serving while only app.json and static/ change.
@@ -183,7 +178,7 @@ func extractTarDir(target, name string) error {
 
 // extractTarReg writes one regular file, keeping the archive inside the size limit.
 func extractTarReg(tr *tar.Reader, header *tar.Header, target, name string, total *int64, maxBytes int64) error {
-	if header.Size < 0 || *total+header.Size > maxBytes {
+	if header.Size < 0 || header.Size > maxBytes-*total {
 		return errors.New("archive is too large")
 	}
 
@@ -318,6 +313,62 @@ func replaceDir(src, dst string) error {
 	return nil
 }
 
+// recoverReplacedDirs finishes replaceDir swaps in parent that a crash interrupted: a tree whose replacement never arrived goes back, any other old tree is removed.
+func recoverReplacedDirs(parent string) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+
+	// Suffixes are timestamps, so the newest old tree comes last and is the one to restore.
+	for _, entry := range slices.Backward(entries) {
+		hidden, isHidden := strings.CutPrefix(entry.Name(), ".")
+		name, _, isOld := strings.Cut(hidden, ".old-")
+
+		if !isHidden || !isOld || !entry.IsDir() || !validName(name) {
+			continue
+		}
+
+		old := filepath.Join(parent, entry.Name())
+		live := filepath.Join(parent, name)
+
+		if _, err := os.Lstat(live); os.IsNotExist(err) {
+			log.Printf("restoring %s after an interrupted install", live)
+
+			if err := os.Rename(old, live); err != nil {
+				log.Printf("restore %s: %v", live, err)
+			}
+
+			continue
+		}
+
+		if err := os.RemoveAll(old); err != nil {
+			log.Printf("remove %s: %v", old, err)
+		}
+	}
+}
+
+// removeStagedUploads deletes archives and bundles that an interrupted deploy or rollback left in the apps directory.
+func removeStagedUploads(appsDir string) {
+	entries, err := os.ReadDir(appsDir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		staged := strings.Contains(name, ".upload-") || strings.Contains(name, ".rollback-")
+
+		if !strings.HasPrefix(name, ".") || !staged {
+			continue
+		}
+
+		if err := os.RemoveAll(filepath.Join(appsDir, name)); err != nil {
+			log.Printf("remove staged upload %s: %v", name, err)
+		}
+	}
+}
+
 // installStatic replaces app.json and static/ in the live directory without restarting the running process.
 func (s *supervisor) installStatic(a *app, cfg appConfig, dir string) error {
 	appJSON, err := os.ReadFile(filepath.Join(dir, "app.json"))
@@ -359,6 +410,7 @@ func (s *supervisor) installStatic(a *app, cfg appConfig, dir string) error {
 	s.mu.Lock()
 	s.setAppHostsLocked(a, oldCfg, cfg)
 	s.mu.Unlock()
+	s.jobs.setConcurrency(a.name, cfg.JobConcurrency)
 	s.broadcast()
 	log.Printf("deployed %s static only (wasm %s)", a.name, a.digest)
 
@@ -641,19 +693,15 @@ func (s *supervisor) stageDeploy(w http.ResponseWriter, r *http.Request, name st
 	return staged, true
 }
 
-// storeDeployReplay saves the response beside the deployment history. A failed write is logged; the deploy itself already succeeded.
+// storeDeployReplay saves the response of an accepted run beside the deployment history. Rejections and dry runs are not kept, so the same key can be retried.
+// A failed write is logged; the deploy itself was already accepted.
 func (s *supervisor) storeDeployReplay(name, key string, recorder *deployRecorder) {
-	if key == "" || s.deployments == nil {
+	if key == "" || s.deployments == nil || recorder.status != http.StatusAccepted {
 		return
 	}
 
-	status := recorder.status
-	if status == 0 {
-		status = http.StatusOK
-	}
-
 	entry := deployReplayEntry{
-		Status: status,
+		Status: recorder.status,
 		Header: recorder.Header().Clone(),
 		Body: append([]byte(nil), recorder.body.Bytes()...),
 		At: time.Now().UTC(),

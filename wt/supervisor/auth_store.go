@@ -54,6 +54,23 @@ type (
 
 var errAuthTokenNotFound = errors.New("token not found")
 
+// info returns the public view of a token.
+func (t authToken) info() authTokenInfo {
+	info := authTokenInfo{
+		ID: t.ID,
+		Name: t.Name,
+		Role: t.Role,
+		Apps: slices.Clone(t.Apps),
+		CreatedAt: t.CreatedAt,
+	}
+
+	if !t.ExpiresAt.IsZero() {
+		info.ExpiresAt = &t.ExpiresAt
+	}
+
+	return info
+}
+
 func (s *authStore) count() int {
 	if s == nil {
 		return 0
@@ -79,21 +96,7 @@ func (s *authStore) list() []authTokenInfo {
 	out := make([]authTokenInfo, 0, len(s.tokens))
 
 	for _, token := range s.tokens {
-		var expiresAt *time.Time
-
-		if !token.ExpiresAt.IsZero() {
-			value := token.ExpiresAt
-			expiresAt = &value
-		}
-
-		out = append(out, authTokenInfo{
-			ID: token.ID,
-			Name: token.Name,
-			Role: token.Role,
-			Apps: append([]string(nil), token.Apps...),
-			CreatedAt: token.CreatedAt,
-			ExpiresAt: expiresAt,
-		})
+		out = append(out, token.info())
 	}
 
 	slices.SortFunc(out, func(a, b authTokenInfo) int {
@@ -214,7 +217,7 @@ func tokenFilePath(cfg config) string {
 		return cfg.authFile
 	}
 
-	return filepath.Join(cfg.stateDir, ".auth", "tokens.json")
+	return filepath.Join(cfg.stateDir, authDirName, "tokens.json")
 }
 
 // tokenHash is the SHA-256 hex digest stored in the auth file.
@@ -328,21 +331,7 @@ func (s *authStore) create(name, role string, apps []string, expiresAt time.Time
 		return "", authTokenInfo{}, err
 	}
 
-	var expiresInfo *time.Time
-
-	if !stored.ExpiresAt.IsZero() {
-		value := stored.ExpiresAt
-		expiresInfo = &value
-	}
-
-	return token, authTokenInfo{
-		ID: stored.ID,
-		Name: stored.Name,
-		Role: stored.Role,
-		Apps: append([]string(nil), stored.Apps...),
-		CreatedAt: stored.CreatedAt,
-		ExpiresAt: expiresInfo,
-	}, nil
+	return token, stored.info(), nil
 }
 
 // validateStoredToken rejects an auth file entry with a missing field, bad hash or invalid role or apps.
@@ -381,8 +370,11 @@ func newAuthStore(path string) (*authStore, error) {
 		return nil, fmt.Errorf("auth dir: %w", err)
 	}
 
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("auth dir: %w", err)
+	// A configured auth file may live in a shared directory such as /etc, whose mode is not ours to change.
+	if filepath.Base(dir) == authDirName {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("auth dir: %w", err)
+		}
 	}
 
 	store := &authStore{

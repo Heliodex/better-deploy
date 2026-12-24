@@ -20,24 +20,6 @@ var (
 	contractScript string
 )
 
-// ensureWebDependencies installs the frontend packages when node_modules is missing.
-func ensureWebDependencies(webDir string) error {
-	if info, err := os.Stat(filepath.Join(webDir, "node_modules")); err == nil && info.IsDir() {
-		return nil
-	}
-
-	cmd := exec.CommandContext(context.Background(), "bun", "install")
-	cmd.Dir = webDir
-	cmd.Stdout = os.Stderr
-	cmd.Stderr = os.Stderr
-
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("bun install: %w", err)
-	}
-
-	return nil
-}
-
 // formatGeneratedClient runs the project's Biome over the emitted client so the checked-in file always matches `bun lint`. Without a Biome config the raw emitter output stands, which stays deterministic for --check either way.
 func formatGeneratedClient(webDir, outPath string, quiet bool) error {
 	config := filepath.Join(webDir, "biome.json")
@@ -285,7 +267,7 @@ func generateContractTo(dir, web, appName, outDir string, quiet bool) error {
 
 	webDir := filepath.Join(dir, web)
 
-	if err := ensureWebDependencies(webDir); err != nil {
+	if err := ensureWebDeps(webDir); err != nil {
 		return err
 	}
 

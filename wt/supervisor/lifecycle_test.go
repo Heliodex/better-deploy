@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -292,5 +293,46 @@ func TestSpawnDiscoversPort(t *testing.T) {
 
 	if a := spawnTestApp(t, s, "demo"); a.port == 0 {
 		t.Error("spawn did not discover the wasmtime serve port")
+	}
+}
+
+// TestDeleteCancelsQueuedDeployments keeps a deploy that waits behind a delete from bringing the app back.
+func TestDeleteCancelsQueuedDeployments(t *testing.T) {
+	s := newLifecycleSupervisor(t)
+	spawnTestApp(t, s, "demo")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	otherCtx, otherCancel := context.WithCancel(t.Context())
+	defer otherCancel()
+
+	s.registerDeploymentRun(&deploymentRun{
+		app: "demo",
+		id: "1",
+		cancel: cancel,
+	})
+	s.registerDeploymentRun(&deploymentRun{
+		app: "other",
+		id: "1",
+		cancel: otherCancel,
+	})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/apps/demo", nil)
+
+	req.Header.Set("Authorization", "Bearer secret")
+	s.handleDelete(rec, req, "demo")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if ctx.Err() == nil {
+		t.Error("the deleted app's deployment was not canceled")
+	}
+
+	if otherCtx.Err() != nil {
+		t.Error("another app's deployment was canceled")
 	}
 }

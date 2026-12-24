@@ -45,6 +45,7 @@ func configureUntrusted(s *supervisor, cfg config) {
 	}
 
 	s.egress.setInternal(fetchIP, fetchPort)
+	s.egress.dropRetired()
 
 	s.quota = newDataQuota(cfg.dataQuotaMode, cfg.dataQuotaFS, cfg.stateDir, cfg.setquota, cfg.findmnt, nil)
 }
@@ -250,6 +251,10 @@ func startSupervisor(cfg config) *supervisor {
 		log.Fatalf("rollback recovery: %v", err)
 	}
 
+	recoverReplacedDirs(cfg.appsDir)
+	recoverReplacedDirs(cfg.stateDir)
+	s.deployments.recoverRuns()
+
 	// Native apps always use the namespace helper, even in trusted mode, so the roots are reset unconditionally.
 	if err := resetNamespaceRoots(cfg.stateDir, cfg.untrusted()); err != nil {
 		log.Fatalf("%v", err)
@@ -257,6 +262,12 @@ func startSupervisor(cfg config) *supervisor {
 
 	if err := s.loadApps(); err != nil {
 		log.Fatalf("load apps: %v", err)
+	}
+
+	removeStagedUploads(cfg.appsDir)
+
+	for _, a := range s.allApps() {
+		recoverReplacedDirs(a.dir)
 	}
 
 	s.ready.Store(true)

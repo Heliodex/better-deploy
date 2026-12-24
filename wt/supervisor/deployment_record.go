@@ -3,19 +3,24 @@
 package main
 
 import (
-	"encoding/json/v2"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-// recordFailure keeps a failed deploy attempt in history as metadata only. It has no bundle, so it can never be rolled back to, but the panel can show why the deploy did not replace the running version.
-func (m *deploymentManager) recordFailure(app, digest, message string) (deploymentInfo, error) {
+// failureText bounds an error for history and replaces invalid UTF-8, which app output can contain and JSON rejects.
+func failureText(message string) string {
 	if len(message) > deploymentErrorBytes {
 		message = message[:deploymentErrorBytes] + "…"
 	}
 
+	return strings.ToValidUTF8(message, "\uFFFD")
+}
+
+// recordFailure keeps a failed deploy attempt in history as metadata only. It has no bundle, so it can never be rolled back to, but the panel can show why the deploy did not replace the running version.
+func (m *deploymentManager) recordFailure(app, digest, message string) (deploymentInfo, error) {
 	id, now, err := m.newID(app)
 	if err != nil {
 		return deploymentInfo{}, err
@@ -33,15 +38,10 @@ func (m *deploymentManager) recordFailure(app, digest, message string) (deployme
 		DeployedAt: now,
 		Digest: digest,
 		Status: deploymentStatusFail,
-		Error: message,
+		Error: failureText(message),
 	}
 
-	meta, err := json.Marshal(recorded)
-	if err != nil {
-		return deploymentInfo{}, err
-	}
-
-	if err := os.WriteFile(filepath.Join(temp, deploymentMetaName), append(meta, '\n'), 0o644); err != nil {
+	if err := writeDeploymentMeta(temp, recorded); err != nil {
 		return deploymentInfo{}, err
 	}
 
@@ -93,6 +93,30 @@ func deploymentMetadata(previous deploymentInfo, id string, now time.Time, recor
 	return previous
 }
 
+// installRecord moves a staged entry to dst. An existing run is filled in place with its metadata last, so status and log readers never find it missing.
+func installRecord(temp, dst string) error {
+	if !existsPath(dst) {
+		return os.Rename(temp, dst)
+	}
+
+	entries, err := os.ReadDir(temp)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		if entry.Name() == deploymentMetaName {
+			continue
+		}
+
+		if err := os.Rename(filepath.Join(temp, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+
+	return os.Rename(filepath.Join(temp, deploymentMetaName), filepath.Join(dst, deploymentMetaName))
+}
+
 // recordAt materialises a successful bundle into an existing deployment id, keeping its log and queue timestamps.
 func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, source string) (deploymentInfo, error) {
 	if err := validDeploymentID(id); err != nil {
@@ -108,7 +132,7 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 
 	artifact, _ := readArtifact(source)
 
-	record, static, total, err := m.stageDeployment(app, id, source, temp)
+	record, static, total, err := m.stageDeployment(app, source, temp)
 	if err != nil {
 		return deploymentInfo{}, err
 	}
@@ -120,7 +144,7 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 		return deploymentInfo{}, err
 	}
 
-	if err := replaceDir(temp, filepath.Join(m.appDir(app), id)); err != nil {
+	if err := installRecord(temp, filepath.Join(m.appDir(app), id)); err != nil {
 		return deploymentInfo{}, err
 	}
 
@@ -149,29 +173,12 @@ func (s *supervisor) historyBytes(a *app) int64 {
 		return 0
 	}
 
-	now := time.Now()
-
-	a.history.mu.Lock()
-	if !a.history.at.IsZero() && now.Sub(a.history.at) < diskUsageInterval {
-		bytes := a.history.bytes
-
-		a.history.mu.Unlock()
-
-		return bytes
-	}
-	a.history.mu.Unlock()
-
-	bytes, err := s.deployments.usage(a.name)
+	bytes, err := a.history.get(func() (int64, error) {
+		return s.deployments.usage(a.name)
+	})
 	if err != nil {
 		log.Printf("app %s: deployment history usage: %v", a.name, err)
 	}
-
-	a.history.mu.Lock()
-
-	a.history.bytes = bytes
-	a.history.at = now
-
-	a.history.mu.Unlock()
 
 	return bytes
 }
@@ -179,11 +186,7 @@ func (s *supervisor) historyBytes(a *app) int64 {
 // resetHistoryUsage invalidates the cached deployment history size for an app.
 func (s *supervisor) resetHistoryUsage(name string) {
 	if a := s.lookup(name); a != nil {
-		a.history.mu.Lock()
-
-		a.history.at = time.Time{}
-
-		a.history.mu.Unlock()
+		a.history.reset()
 	}
 }
 

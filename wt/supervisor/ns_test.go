@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestAppArgsForNamespaceLetsAppOverrideDefaults(t *testing.T) {
@@ -370,5 +371,33 @@ func TestValidateIsolationConfig(t *testing.T) {
 		tenantMode: tenantTrusted,
 	}); err != nil {
 		t.Errorf("trusted mode should keep both optional: %v", err)
+	}
+}
+
+// TestRunnerReportsNamespaceSetupFailure starts the helper with no namespace plan, so it fails before it could run an app.
+func TestRunnerReportsNamespaceSetupFailure(t *testing.T) {
+	client, _, _ := startTestRunner(t)
+
+	stream, _, err := client.Start(runnerStartRequest{
+		ID: "demo",
+		Name: "demo",
+		Path: "unused",
+		Namespaced: true,
+		HostID: os.Getuid(),
+		HostGID: os.Getgid(),
+		Env: minimalEnv(),
+	})
+	if err != nil {
+		t.Skipf("user namespaces are unavailable: %v", err)
+	}
+
+	select {
+	case <-stream.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the exit")
+	}
+
+	if !stream.setupFailed.Load() {
+		t.Error("the helper's setup failure was not reported")
 	}
 }

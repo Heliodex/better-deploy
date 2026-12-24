@@ -13,6 +13,22 @@ import (
 )
 
 // TestNewMatchesTemplate fails if a template file is missing from the embed list in new.go, or if node_modules or bun.lock leak into the embedded set.
+func TestScaffoldRejectsBadSDKBeforeWriting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "demo")
+
+	if _, _, err := scaffoldNew(&newConfig{
+		contract: "none",
+		dir: dir,
+		sdk: t.TempDir(),
+	}); err == nil {
+		t.Fatal("an SDK directory without go.mod was accepted")
+	}
+
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("a failed scaffold left %s behind: %v", dir, err)
+	}
+}
+
 func TestNewMatchesTemplate(t *testing.T) {
 	embedded := map[string]bool{}
 

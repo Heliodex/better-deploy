@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// maxBackupTarFiles bounds the entries extracted from an imported snapshot. It is a variable so tests can use a small limit.
+var maxBackupTarFiles = 100_000
+
 // placeImportedSnapshot moves the extracted database and data archive into the backup directory.
 func (m *backupManager) placeImportedSnapshot(app, name, database, archive string) (path, dataPath string, err error) {
 	path = filepath.Join(m.appDir(app), name)

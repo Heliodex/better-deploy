@@ -168,6 +168,35 @@ func TestResolveConfigUsesDefaultProfile(t *testing.T) {
 	}
 }
 
+func TestResolveConfigSingleDashFlags(t *testing.T) {
+	t.Setenv("WT_DEPLOY_HOST", "")
+	t.Setenv("WT_TOKEN", "")
+	t.Setenv("WT_PROFILE", "")
+	t.Setenv("WT_CONFIG", filepath.Join(t.TempDir(), "missing.json"))
+
+	path := writeProfileTestConfig(t)
+
+	for _, args := range [][]string{{"-config", path, "-profile", "local"}, {"-config=" + path, "-profile=local"}} {
+		cfg, err := resolveConfig(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if cfg.host != "http://127.0.0.1:8080" || cfg.token != "local-token" || cfg.profile != "local" {
+			t.Errorf("resolveConfig(%v) = host %q, token %q, profile %q", args, cfg.host, cfg.token, cfg.profile)
+		}
+
+		bundleCfg, err := resolveBundleConfig(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if bundleCfg.appDomain != "localhost" {
+			t.Errorf("resolveBundleConfig(%v) app domain = %q, want localhost", args, bundleCfg.appDomain)
+		}
+	}
+}
+
 func TestResolveConfigUsesProfile(t *testing.T) {
 	t.Setenv("WT_DEPLOY_HOST", "")
 	t.Setenv("WT_TOKEN", "")

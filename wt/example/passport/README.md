@@ -96,7 +96,7 @@ Then open `https://passport-wt-demo.k.hackclub.dev/`. The redirect URI sent to t
 
 The supervisor serves `GET`/`HEAD` from `static/` before proxying, and an unknown HTML navigation falls back to `static/index.html`. The app sets `"server_paths": ["/auth"]`, so `/auth/login` reaches the Go component instead of the SPA index; real static files under that prefix still win.
 
-The callback is a normal prerendered page at `web/src/routes/auth/callback/+page.svelte`. The supervisor serves its directory `index.html` for `/auth/callback/`, and the page posts the code and state to `/api/auth/callback` before returning to `/`. `POST` requests always reach the component. In development, `dev.proxy` includes `/auth` so Vite forwards the login and callback API calls.
+The callback is a normal prerendered page at `web/src/routes/auth/callback/+page.svelte`. The supervisor serves its directory `index.html` for `/auth/callback/`, and the page posts the code and state to `/api/auth/callback` before returning to `/`. `POST` requests always reach the component. In development, `dev.proxy` lists `/api` and `/auth/login`, so Vite forwards the login and the callback API call and still serves the `/auth/callback/` page itself.
 
 The app sets `paths.relative = false` in `vite.config.ts`, so assets resolve from the site root even on nested pages.
 

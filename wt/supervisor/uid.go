@@ -5,8 +5,8 @@ package main
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"sync"
 )
@@ -28,17 +28,21 @@ type (
 )
 
 // chownTree changes ownership of a directory and everything under it, without following symlinks.
-func chownTree(root string, uid, gid int) error {
-	return filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+// The app may be running and swap entries during the walk, so every step stays inside an open root.
+func chownTree(dir string, uid, gid int) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+
+	defer root.Close()
+
+	return fs.WalkDir(root.FS(), ".", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 
-		if entry.Type()&os.ModeSymlink != 0 {
-			return os.Lchown(path, uid, gid)
-		}
-
-		return os.Chown(path, uid, gid)
+		return root.Lchown(path, uid, gid)
 	})
 }
 

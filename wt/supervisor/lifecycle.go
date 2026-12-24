@@ -76,12 +76,8 @@ func (s *supervisor) purgeAppState(name string) error {
 	return nil
 }
 
-// startStopped launches an app from its existing main.cwasm and starts its schedule.
+// startStopped launches an app from its existing main.cwasm and starts its schedule. The caller holds the app lock.
 func (s *supervisor) startStopped(a *app) error {
-	a.startMu.Lock()
-
-	defer a.startMu.Unlock()
-
 	a.mu.Lock()
 	if a.cmd != nil && !a.exited && !a.retired {
 		a.mu.Unlock()
@@ -98,9 +94,15 @@ func (s *supervisor) startStopped(a *app) error {
 		return err
 	}
 
+	// A failed rollback drops the app's storage state, including its quota.
+	if s.storage != nil {
+		s.storage.setQuota(a.name, int64(cfg.DiskMB)<<20)
+	}
+
 	s.stopSchedule(a)
 	a.mu.Lock()
 
+	retired, idleStopped, done := a.retired, a.idleStopped, a.done
 	a.retired = false
 	a.draining = false
 	a.idleStopped = false
@@ -112,6 +114,14 @@ func (s *supervisor) startStopped(a *app) error {
 	a.mu.Unlock()
 
 	if err := s.launch(a, source); err != nil {
+		a.mu.Lock()
+		// Without a process no exit schedules a retry, so the app goes back to how it was stopped and an idle one can be woken again.
+		if a.done == done {
+			a.retired = retired
+			a.idleStopped = idleStopped
+		}
+		a.mu.Unlock()
+
 		return err
 	}
 
@@ -205,6 +215,8 @@ func (s *supervisor) handleDelete(w http.ResponseWriter, r *http.Request, name s
 		purge = parsed
 	}
 
+	// Deploys waiting for the app lock would otherwise install the app again right after the delete.
+	s.cancelDeploymentRuns(name)
 	s.unregister(a)
 
 	if s.bus != nil {

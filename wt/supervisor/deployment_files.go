@@ -240,8 +240,8 @@ func (m *deploymentManager) storeStatic(app, source, dst string) (map[string]str
 	return files, total, nil
 }
 
-// stageDeployment copies the manifest, artifact metadata, static files and previous log into the staging directory.
-func (m *deploymentManager) stageDeployment(app, id, source, temp string) (componentRecord, map[string]string, int64, error) {
+// stageDeployment copies the manifest, artifact metadata and static files into the staging directory.
+func (m *deploymentManager) stageDeployment(app, source, temp string) (componentRecord, map[string]string, int64, error) {
 	record, err := m.storeComponent(app, source, temp)
 	if err != nil {
 		return record, nil, 0, err
@@ -272,10 +272,6 @@ func (m *deploymentManager) stageDeployment(app, id, source, temp string) (compo
 		}
 	}
 
-	if err := copyOptional(filepath.Join(m.appDir(app), id), temp, deploymentLogName); err != nil {
-		return record, nil, 0, err
-	}
-
 	return record, static, total, nil
 }
 
@@ -303,9 +299,5 @@ func writeDeploymentMeta(temp string, info deploymentInfo) error {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(temp, deploymentMetaName), append(meta, '\n'), 0o644); err != nil {
-		return err
-	}
-
-	return nil
+	return os.WriteFile(filepath.Join(temp, deploymentMetaName), append(meta, '\n'), 0o644)
 }

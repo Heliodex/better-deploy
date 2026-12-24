@@ -5,6 +5,7 @@ package wasihttp
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 
 	wasi "github.com/heliodex/better-deploy/wt/packages/v2/binding/imports/wasi_http_0_3_0_types"
@@ -119,16 +120,22 @@ func (w *responseWriter) takeError() error {
 	return nil
 }
 
+// Write sends all of buf, or stops the request and reports an error once the client has gone away.
 func (w *responseWriter) Write(buf []byte) (int, error) {
 	if err := w.send(); err != nil {
 		return 0, err
 	}
 
-	count := w.stream.Write(buf)
-	if count == 0 && w.stream.ReaderDropped() {
-		w.stop()
-		return 0, w.takeError()
+	count := int(w.stream.WriteAll(buf))
+	if count == len(buf) {
+		return count, nil
 	}
 
-	return int(count), nil
+	w.stop()
+
+	if err := w.takeError(); err != nil {
+		return count, err
+	}
+
+	return count, io.ErrClosedPipe
 }

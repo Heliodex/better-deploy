@@ -6,7 +6,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -30,9 +29,10 @@ type (
 		mu sync.Mutex
 		info runnerAppInfo
 		cmd *exec.Cmd
-		goWriter, pidReader *os.File
-		outputDone chan struct{}
-		portPending []byte
+		goWriter *os.File
+		outputDone, setupDone chan struct{}
+		scanner portScanner
+		setupFailed bool
 	}
 
 	runnerServer struct {
@@ -169,33 +169,16 @@ func (p *runnerProcess) observePort(data []byte) int {
 		return 0
 	}
 
-	p.portPending = append(p.portPending, data...)
-
-	for {
-		index := bytes.IndexByte(p.portPending, '\n')
-		if index < 0 {
-			break
-		}
-
-		line := string(p.portPending[:index])
-		p.portPending = p.portPending[index+1:]
-
-		if port, ok := parseServePort(line); ok {
-			p.info.Port = port
-
-			return port
-		}
+	p.info.Port = p.scanner.scan(data)
+	if p.info.Port != 0 {
+		p.scanner.pending = nil
 	}
 
-	if len(p.portPending) > 8<<10 {
-		p.portPending = append([]byte(nil), p.portPending[len(p.portPending)-8<<10:]...)
-	}
-
-	return 0
+	return p.info.Port
 }
 
 // registerProcess records the started app before its output and exit watchers begin.
-func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter, pidReader *os.File) *runnerProcess {
+func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter *os.File) *runnerProcess {
 	app := &runnerProcess{
 		info: runnerAppInfo{
 			ID: request.ID,
@@ -210,8 +193,8 @@ func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd
 		},
 		cmd: cmd,
 		goWriter: goWriter,
-		pidReader: pidReader,
 		outputDone: make(chan struct{}),
+		setupDone: make(chan struct{}),
 	}
 
 	if !request.Namespaced {
@@ -324,11 +307,22 @@ func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 	}
 }
 
-// readWorkPID reads the namespace helper's work PID and announces it.
+// readWorkPID reads the namespace helper's work PID and announces it, or records that the helper failed before it ran the app.
 func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
+	defer close(app.setupDone)
 	defer reader.Close()
 
 	line, _ := bufio.NewReader(io.LimitReader(reader, 64)).ReadString('\n')
+	if line == nsSetupFailed {
+		app.mu.Lock()
+
+		app.setupFailed = true
+
+		app.mu.Unlock()
+
+		return
+	}
+
 	pid, err := strconv.Atoi(strings.TrimSpace(line))
 
 	if err != nil || pid <= 0 {
@@ -409,14 +403,15 @@ func (r *runnerServer) shutdown() {
 	_ = os.Remove(r.socket)
 }
 
-func (r *runnerServer) signal(id string, signal syscall.Signal) {
+// stop asks one app to exit.
+func (r *runnerServer) stop(id string) {
 	r.mu.Lock()
 
 	app := r.apps[id]
 
 	r.mu.Unlock()
 
-	if app == nil || signal == 0 {
+	if app == nil {
 		return
 	}
 
@@ -426,7 +421,7 @@ func (r *runnerServer) signal(id string, signal syscall.Signal) {
 
 	app.mu.Unlock()
 
-	_ = syscall.Kill(pid, signal)
+	_ = syscall.Kill(pid, syscall.SIGTERM)
 }
 
 // snapshotApps returns a name-sorted copy of every app the runner owns.
@@ -457,14 +452,11 @@ func (r *runnerServer) snapshotApps() []runnerAppInfo {
 	return out
 }
 
-func (r *runnerServer) stop(id string) {
-	r.signal(id, syscall.SIGTERM)
-}
-
 // waitApp reaps one app process, closes its pipes and announces the exit.
 func (r *runnerServer) waitApp(app *runnerProcess) {
 	err := app.cmd.Wait()
 	<-app.outputDone
+	<-app.setupDone
 
 	var (
 		code int
@@ -489,17 +481,12 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 	id := app.info.ID
 	name := app.info.Name
 	app.goWriter = nil
-	pidReader := app.pidReader
-	app.pidReader = nil
+	setupFailed := app.setupFailed
 
 	app.mu.Unlock()
 
 	if goWriter != nil {
 		_ = goWriter.Close()
-	}
-
-	if pidReader != nil {
-		_ = pidReader.Close()
 	}
 
 	r.mu.Lock()
@@ -511,6 +498,7 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 		App: name,
 		Code: code,
 		Error: message,
+		SetupFailed: setupFailed,
 	})
 }
 
@@ -556,7 +544,7 @@ func (r *runnerServer) start(request runnerStartRequest) {
 
 	closeRunnerFiles(outputWrite)
 	closeRunnerCommandFiles(cmd)
-	app := r.registerProcess(request, cmd, goWriter, pidReader)
+	app := r.registerProcess(request, cmd, goWriter)
 
 	r.send(runnerEvent{
 		Op: runnerOpStarted,
@@ -569,13 +557,16 @@ func (r *runnerServer) start(request runnerStartRequest) {
 	go r.readOutput(app, outputRead)
 	go r.waitApp(app)
 
-	if pidReader != nil {
-		go r.readWorkPID(app, pidReader)
+	if pidReader == nil {
+		close(app.setupDone)
+		return
 	}
+
+	go r.readWorkPID(app, pidReader)
 }
 
 // handleRequest dispatches one runner protocol request.
-func (r *runnerServer) handleRequest(_ net.Conn, request runnerRequest) {
+func (r *runnerServer) handleRequest(request runnerRequest) {
 	id := request.ID
 
 	switch request.Op {
@@ -584,8 +575,6 @@ func (r *runnerServer) handleRequest(_ net.Conn, request runnerRequest) {
 	case runnerOpShutdown:
 		r.shutdown()
 		os.Exit(0)
-	case runnerOpSignal:
-		r.signal(id, syscall.Signal(request.Signal))
 	case runnerOpSnapshot:
 		r.send(runnerEvent{
 			Op: runnerOpSnapshot,
@@ -652,7 +641,7 @@ func (r *runnerServer) handleConnection(conn net.Conn) {
 			continue
 		}
 
-		r.handleRequest(conn, request)
+		r.handleRequest(request)
 	}
 
 	if err := scanner.Err(); err != nil {

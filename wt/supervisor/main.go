@@ -60,7 +60,7 @@ type (
 	}
 
 	config struct {
-		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, appFetchListen, authFile, trustedProxiesValue string
+		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, adminHost, appFetchListen, authFile, trustedProxiesValue string
 		trustedProxies []netip.Prefix
 		cgroupRoot, iptables, ip6tables, dataQuotaMode, setquota, findmnt, dataQuotaFS string
 		appUIDBase int
@@ -180,6 +180,7 @@ type (
 		mu sync.RWMutex
 		apps, hosts map[string]*app
 		deployLocks appLocks
+		replayLocks appLocks
 		deployRunsMu sync.Mutex
 		deployRuns map[string]*deploymentRun
 		artifactCacheMu, loginMu sync.Mutex
@@ -199,7 +200,6 @@ const (
 	maxTarFiles = 10_000
 	// Backup archives are internal and may hold more data than an uploaded bundle.
 	maxBackupExtractBytes = 8 << 30
-	maxBackupTarFiles = 100_000
 	stopTimeout = 5 * time.Second
 	drainTimeout = 10 * time.Second
 	shutdownTimeout = 15 * time.Second
@@ -388,11 +388,11 @@ func (s *supervisor) handleAppDatabase(w http.ResponseWriter, r *http.Request, n
 func (s *supervisor) info(a *app) appInfo {
 	info := appInfo{
 		Name: a.name,
-		Port: a.port,
 	}
 
 	a.mu.Lock()
 
+	info.Port = a.port
 	info.Host = a.cfg.Host
 	info.StartedAt = a.started
 	info.DiskLimitBytes = int64(a.cfg.DiskMB) << 20
@@ -416,7 +416,7 @@ func (s *supervisor) info(a *app) appInfo {
 	}
 	a.mu.Unlock()
 
-	info.LastError = s.redactAppText(a.name, lastError)
+	info.LastError = strings.ToValidUTF8(s.redactAppText(a.name, lastError), "\uFFFD")
 	info.DiskBytes = s.diskBytes(a)
 	info.HistoryBytes = s.historyBytes(a)
 	info.OverQuota = info.DiskLimitBytes > 0 && info.DiskBytes > info.DiskLimitBytes

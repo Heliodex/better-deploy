@@ -237,7 +237,7 @@ const deploymentInfoSchema = object({
 	rebuildable: boolean(),
 	runtime: optional(string()),
 	size: pipe(number(), minValue(0)),
-	status: optional(picklist(["success", "failed"])),
+	status: optional(picklist(["queued", "running", "success", "failed", "canceled"])),
 	target: optional(string()),
 })
 
@@ -300,7 +300,7 @@ const rowChangeSchema = object({
 	new: optional(array(unknownSchema())),
 	old: optional(array(unknownSchema())),
 	op: picklist(["insert", "update", "delete"]),
-	rowId: optional(pipe(number(), integer(), minValue(0))),
+	rowId: optional(pipe(number(), integer())),
 	table: pipe(string(), minLength(1)),
 })
 

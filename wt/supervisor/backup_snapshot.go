@@ -12,9 +12,11 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -122,49 +124,39 @@ func (m *backupManager) removeSnapshot(app, name string) error {
 	return nil
 }
 
-// copyFileInto streams the first size bytes of the file at path into w.
-func copyFileInto(w io.Writer, path string, size int64) error {
-	in, err := os.Open(path)
-	if err != nil {
-		return err
-	}
+// zeroReader fills the rest of an archive entry whose file shrank while it was copied.
+type zeroReader struct{}
 
-	_, copyErr := io.CopyN(w, in, size)
-	closeErr := in.Close()
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
 
-	if copyErr != nil {
-		return copyErr
-	}
-
-	return closeErr
+	return len(p), nil
 }
 
-// addDataEntry adds one path from the app's /data tree to the archive. Missing roots and non-regular files are skipped.
-func addDataEntry(tw *tar.Writer, src, path string, entry fs.DirEntry, err error) error {
-	if err != nil {
-		if os.IsNotExist(err) && path == src {
-			return nil
-		}
+// copyPadded copies exactly size bytes from src into w, padding a source that ends early with zeros.
+func copyPadded(w io.Writer, src io.Reader, size int64) error {
+	_, err := io.CopyN(w, io.MultiReader(src, zeroReader{}), size)
 
-		return err
-	}
+	return err
+}
 
-	rel, err := filepath.Rel(src, path)
-	if err != nil {
-		return err
-	}
-
-	if rel == "." {
-		return nil
-	}
-
-	info, err := entry.Info()
+// addDataFile adds one regular file, taking its header from the open handle so it describes the bytes that are copied.
+func addDataFile(tw *tar.Writer, root *os.Root, name string) error {
+	// The app may swap the path for a FIFO after the directory read, so the open must not wait for a writer.
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
 
-	if !entry.IsDir() && !info.Mode().IsRegular() {
-		log.Printf("backup: skipping non-regular %s", rel)
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+
+	if !info.Mode().IsRegular() {
+		log.Printf("backup: skipping non-regular %s", name)
 		return nil
 	}
 
@@ -173,21 +165,65 @@ func addDataEntry(tw *tar.Writer, src, path string, entry fs.DirEntry, err error
 		return err
 	}
 
-	header.Name = filepath.ToSlash(rel)
-
-	if entry.IsDir() {
-		header.Name += "/"
-	}
+	header.Name = name
 
 	if err := tw.WriteHeader(header); err != nil {
 		return err
 	}
 
-	if !info.Mode().IsRegular() {
+	return copyPadded(tw, file, info.Size())
+}
+
+// addDataEntry adds one path from the app's /data tree to the archive. Non-regular files and entries the running app deletes meanwhile are skipped.
+func addDataEntry(tw *tar.Writer, root *os.Root, name string, entry fs.DirEntry) error {
+	if entry.Type().IsRegular() {
+		return addDataFile(tw, root, name)
+	}
+
+	if !entry.IsDir() {
+		log.Printf("backup: skipping non-regular %s", name)
 		return nil
 	}
 
-	return copyFileInto(tw, path, info.Size())
+	info, err := entry.Info()
+	if err != nil {
+		return err
+	}
+
+	header, err := tar.FileInfoHeader(info, "")
+	if err != nil {
+		return err
+	}
+
+	header.Name = name + "/"
+
+	return tw.WriteHeader(header)
+}
+
+// walkData archives every entry below src. Paths are opened through os.Root, so a symlink the app swaps in cannot reach files outside its /data.
+func walkData(tw *tar.Writer, src string) error {
+	root, err := os.OpenRoot(src)
+	if os.IsNotExist(err) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	defer root.Close()
+
+	return fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && name != "." {
+			err = addDataEntry(tw, root, name, entry)
+		}
+
+		if os.IsNotExist(err) {
+			return nil
+		}
+
+		return err
+	})
 }
 
 // archiveData writes a tar.gz of the app's /data directory. A missing directory becomes an empty archive.
@@ -200,9 +236,7 @@ func archiveData(src, dst string) error {
 	gz := gzip.NewWriter(file)
 	tw := tar.NewWriter(gz)
 
-	err = filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
-		return addDataEntry(tw, src, path, entry, err)
-	})
+	err = walkData(tw, src)
 	if err == nil {
 		err = tw.Close()
 	}
@@ -468,6 +502,22 @@ func (m *backupManager) restore(ctx context.Context, app, name string) error {
 	return nil
 }
 
+// extractLimitsLocked returns the size and entry limits for one snapshot's data archive.
+// Archives this supervisor wrote hold data that already fitted on the host, so only imported ones and those of unknown origin are bounded.
+func (m *backupManager) extractLimitsLocked(app, name string) (maxBytes int64, maxFiles int, err error) {
+	state, err := m.stateLocked(app)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	switch state.Tree.Nodes[name].Kind {
+	case backupKindManual, backupKindAutomatic:
+		return math.MaxInt64, math.MaxInt, nil
+	}
+
+	return maxBackupExtractBytes, maxBackupTarFiles, nil
+}
+
 // stageSnapshot extracts /data and, when withDB is set, copies the snapshot database to a temporary file. Both are staged under dataDir so the caller can swap them into place.
 func (m *backupManager) stageSnapshot(app, name string, withDB bool) (dataDir string, hasData bool, dbFile string, err error) {
 	name, err = validBackupName(name)
@@ -511,12 +561,17 @@ func (m *backupManager) stageSnapshot(app, name string, withDB bool) (dataDir st
 	}
 
 	if hasData {
+		maxBytes, maxFiles, err := m.extractLimitsLocked(app, name)
+		if err != nil {
+			return "", true, "", err
+		}
+
 		dataDir, err = os.MkdirTemp(m.dataDir, "."+app+".restore-")
 		if err != nil {
 			return "", true, "", err
 		}
 
-		if err := extractTarGzLimited(archive, dataDir, maxBackupExtractBytes, maxBackupTarFiles); err != nil {
+		if err := extractTarGzLimited(archive, dataDir, maxBytes, maxFiles); err != nil {
 			_ = os.RemoveAll(dataDir)
 
 			return "", true, "", err

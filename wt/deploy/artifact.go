@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -184,6 +185,15 @@ func runCompile(cfg *deployConfig) error {
 
 	if cfg.skipCompile {
 		return recordSkippedCompile(cfg, wasm, cwasm)
+	}
+
+	// The supervisor can compile main.wasm itself, so a machine without wasmtime uploads no cwasm rather than a stale one.
+	if _, err := exec.LookPath(cfg.wasmtime); errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(cwasm); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+
+		return writeArtifact(cfg, false)
 	}
 
 	temp, err := os.CreateTemp(cfg.dir, ".main-*.cwasm")

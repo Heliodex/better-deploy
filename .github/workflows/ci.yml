@@ -112,8 +112,8 @@ jobs:
 
             - name: Install wasmtime
               run: |
-                  curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.0/wasmtime-v50.0.0-x86_64-linux.tar.xz | tar -xJ
-                  echo "$PWD/wasmtime-v50.0.0-x86_64-linux" >> "$GITHUB_PATH"
+                  curl -fsSL https://github.com/bytecodealliance/wasmtime/releases/download/v50.0.1/wasmtime-v50.0.1-x86_64-linux.tar.xz | tar -xJ
+                  echo "$PWD/wasmtime-v50.0.1-x86_64-linux" >> "$GITHUB_PATH"
 
             - name: Run end-to-end test
               env:
@@ -181,7 +181,7 @@ jobs:
 
             - name: Test shared packages
               working-directory: wt/packages
-              run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./app/... ./storage/... ./httpmeta/... ./sign/... ./outbox/... ./wasihttp/...
+              run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./app/... ./storage/... ./httpmeta/... ./oauth/... ./session/... ./sign/... ./outbox/... ./wasihttp/...
 
             - name: Summarize Go coverage
               if: always()
@@ -212,6 +212,10 @@ jobs:
                   cp -r web/build static
                   (cd ../pulse && go generate ./contract/)
                   (cd ../passport && go generate ./contract/)
+
+            - name: Test examples
+              working-directory: wt/example
+              run: go test -race -count=1 ./...
 
             - name: Vet host packages
               run: |

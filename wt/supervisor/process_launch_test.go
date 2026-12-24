@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"testing"
 )
@@ -37,5 +39,25 @@ func TestEpochMismatch(t *testing.T) {
 				t.Errorf("epochMismatch() = %t, %t; want %t, %t", epoch, ok, tc.epoch, tc.ok)
 			}
 		})
+	}
+}
+
+func TestNamespaceDeniedIgnoresAppOutput(t *testing.T) {
+	output := newLogRing()
+
+	fmt.Fprintln(output, "open /etc/thing: permission denied")
+
+	exited := withLaunchLog("main", output, errors.New("app exited before it reported a serve address"))
+
+	if namespaceDenied(exited) {
+		t.Error("app output matched a namespace failure")
+	}
+
+	if !namespaceDenied(fmt.Errorf("%w: %w", errNamespaceSetup, exited)) {
+		t.Error("a helper setup failure did not match")
+	}
+
+	if !namespaceDenied(fmt.Errorf("%w: fork/exec /x: permission denied", errAppStart)) {
+		t.Error("a runner start failure did not match")
 	}
 }

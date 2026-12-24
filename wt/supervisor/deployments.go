@@ -4,12 +4,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -46,10 +45,6 @@ type (
 	// deploymentReplayFile is the on-disk form of one app's idempotency responses.
 	deploymentReplayFile struct {
 		Entries map[string]deployReplayEntry `json:"entries"`
-	}
-
-	fileKey struct {
-		device, inode uint64
 	}
 )
 
@@ -153,14 +148,7 @@ func (m *deploymentManager) createRun(app, digest string) (deploymentInfo, error
 		Status: deploymentStatusQueued,
 	}
 
-	data, err := json.Marshal(info)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-
-		return deploymentInfo{}, err
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, deploymentMetaName), append(data, '\n'), 0o644); err != nil {
+	if err := writeDeploymentMeta(dir, info); err != nil {
 		_ = os.RemoveAll(dir)
 
 		return deploymentInfo{}, err
@@ -301,50 +289,7 @@ func (m *deploymentManager) storeReplay(app, key string, entry deployReplayEntry
 
 // usage counts the bytes stored for one app, following hardlinks only once.
 func (m *deploymentManager) usage(app string) (int64, error) {
-	var total int64
-
-	seen := map[fileKey]struct{}{}
-	err := filepath.WalkDir(m.appDir(app), func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-
-			return err
-		}
-
-		if entry.IsDir() {
-			return nil
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-
-		if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-			key := fileKey{
-				device: stat.Dev,
-				inode: stat.Ino,
-			}
-
-			if _, ok := seen[key]; ok {
-				return nil
-			}
-
-			seen[key] = struct{}{}
-		}
-
-		total += info.Size()
-
-		return nil
-	})
-
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-
-	return total, err
+	return treeBytes(m.appDir(app))
 }
 
 func newDeploymentManager(dir string) *deploymentManager {
@@ -449,14 +394,8 @@ func (m *deploymentManager) gcBlobs(app string) error {
 	referenced := map[string]struct{}{}
 
 	for _, id := range ids {
-		data, err := os.ReadFile(filepath.Join(m.appDir(app), id, deploymentMetaName))
+		info, err := m.info(app, id)
 		if err != nil {
-			continue
-		}
-
-		var info deploymentInfo
-
-		if err := json.Unmarshal(data, &info); err != nil {
 			continue
 		}
 
@@ -551,14 +490,8 @@ func (m *deploymentManager) list(app string) ([]deploymentInfo, error) {
 	out := make([]deploymentInfo, 0, len(ids))
 
 	for _, id := range ids {
-		data, err := os.ReadFile(filepath.Join(m.appDir(app), id, deploymentMetaName))
+		info, err := m.info(app, id)
 		if err != nil {
-			continue
-		}
-
-		var info deploymentInfo
-
-		if err := json.Unmarshal(data, &info); err != nil {
 			continue
 		}
 
@@ -610,4 +543,35 @@ func (m *deploymentManager) updateRun(app, id string, update func(*deploymentInf
 	}
 
 	return info, nil
+}
+
+// recoverRuns fails runs a previous supervisor left queued or running. Nothing resumes them, and followers would otherwise wait forever.
+func (m *deploymentManager) recoverRuns() {
+	entries, err := os.ReadDir(m.dir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		app := entry.Name()
+
+		list, err := m.list(app)
+		if err != nil {
+			continue
+		}
+
+		for _, info := range list {
+			if info.Status != deploymentStatusQueued && info.Status != deploymentStatusRunning {
+				continue
+			}
+
+			if _, err := m.updateRun(app, info.ID, func(info *deploymentInfo) {
+				info.Status = deploymentStatusFail
+				info.FinishedAt = time.Now().UTC()
+				info.Error = "interrupted by a supervisor restart"
+			}); err != nil {
+				log.Printf("deploy history %s: recover %s: %v", app, info.ID, err)
+			}
+		}
+	}
 }

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -237,5 +239,80 @@ func TestUntrustedEntryQuotaStopsApp(t *testing.T) {
 
 	if !strings.Contains(lastError, "file count quota exceeded") {
 		t.Errorf("lastError = %q, want a file count quota message", lastError)
+	}
+}
+
+// churnFiles creates and removes files in dir until stop is called, so directory walks see entries vanish.
+func churnFiles(t *testing.T, dir string) (stop func()) {
+	t.Helper()
+
+	for i := range 1000 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("kept-%d", i)), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	quit := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		for i := 0; ; i++ {
+			select {
+			case <-quit:
+				return
+			default:
+			}
+
+			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("temp-%d", i%200)), nil, 0o644)
+			_ = os.Remove(filepath.Join(dir, fmt.Sprintf("temp-%d", (i+100)%200)))
+		}
+	})
+
+	return func() {
+		close(quit)
+		wg.Wait()
+	}
+}
+
+func TestWalkUsageIgnoresVanishingFiles(t *testing.T) {
+	dir := t.TempDir()
+
+	defer churnFiles(t, dir)()
+
+	for range 50 {
+		var bytes, entries int64
+
+		if err := walkUsage(dir, &bytes, &entries); err != nil {
+			t.Fatal(err)
+		}
+
+		if bytes != 1000 {
+			t.Fatalf("bytes = %d, want 1000", bytes)
+		}
+	}
+}
+
+func TestTreeBytesCountsHardlinksOnce(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "blob")
+
+	if err := os.WriteFile(path, make([]byte, 1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		if err := os.Link(path, filepath.Join(dir, fmt.Sprintf("link-%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bytes, err := treeBytes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes != 1000 {
+		t.Errorf("bytes = %d, want 1000", bytes)
 	}
 }

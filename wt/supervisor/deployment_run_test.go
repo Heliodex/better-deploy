@@ -206,3 +206,37 @@ func TestAsyncDeploymentResource(t *testing.T) {
 		t.Errorf("cancel terminal deployment = %d, want 409", cancelRec.Code)
 	}
 }
+
+func TestFailedDeploymentsArePruned(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.appsDir = t.TempDir()
+	s.cfg.stateDir = t.TempDir()
+	s.deployments = newDeploymentManager(t.TempDir())
+
+	for range deploymentKeep + 3 {
+		run, err := s.deployments.createRun("demo", "digest")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The empty bundle has no component, so the install fails.
+		s.runDeployment(t.Context(), "demo", run.ID, &stagedDeploy{
+			dir: t.TempDir(),
+			cleanup: func() {},
+		})
+
+		log, err := s.deployments.readLog("demo", run.ID)
+		if err != nil || !strings.Contains(string(log), "failed") {
+			t.Fatalf("log of the newest run = %q, %v", log, err)
+		}
+	}
+
+	ids, err := s.deployments.ids("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ids) != deploymentKeep {
+		t.Errorf("retained runs = %d, want %d", len(ids), deploymentKeep)
+	}
+}

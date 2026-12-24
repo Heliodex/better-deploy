@@ -370,3 +370,34 @@ func TestLoginRateLimitAndScopedLogin(t *testing.T) {
 		t.Errorf("scoped login cookies = %+v", cookies)
 	}
 }
+
+func TestAuthStoreKeepsCustomDirectoryMode(t *testing.T) {
+	custom := t.TempDir()
+	owned := filepath.Join(t.TempDir(), ".auth")
+
+	if err := os.Mkdir(owned, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for dir, want := range map[string]os.FileMode{
+		custom: 0o755,
+		owned: 0o700,
+	} {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := newAuthStore(filepath.Join(dir, "tokens.json")); err != nil {
+			t.Fatal(err)
+		}
+
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := info.Mode().Perm(); got != want {
+			t.Errorf("%s mode = %o, want %o", dir, got, want)
+		}
+	}
+}

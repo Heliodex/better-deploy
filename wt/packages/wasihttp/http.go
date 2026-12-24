@@ -79,11 +79,6 @@ func Handle(fn func(http.ResponseWriter, *http.Request)) {
 	handlerFn = fn
 }
 
-// RequestID returns the request identifier set by the host or an empty string.
-func RequestID(r *http.Request) string {
-	return r.Header.Get(HeaderRequestID)
-}
-
 func init() {
 	handler.Exports.Handle = wasiHandle
 }

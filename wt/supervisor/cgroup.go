@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 type (
@@ -26,6 +27,7 @@ type (
 
 const (
 	cgroupCPUPeriod = 100000
+	cgroupRemoveTimeout = time.Second
 	// requiredControllers are the limits the untrusted mode relies on. Missing ones fail the launch.
 	requiredControllers = "cpu memory pids io"
 )
@@ -69,6 +71,13 @@ func (m *cgroupManager) remove(name string) error {
 
 	err := os.Remove(path)
 
+	// Killed processes leave the cgroup asynchronously, and the kernel refuses to remove it until they have.
+	for deadline := time.Now().Add(cgroupRemoveTimeout); errors.Is(err, syscall.EBUSY) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+
+		err = os.Remove(path)
+	}
+
 	switch {
 	case err == nil, os.IsNotExist(err):
 		return nil
@@ -80,8 +89,8 @@ func (m *cgroupManager) remove(name string) error {
 	return fmt.Errorf("remove cgroup %s: %w", path, err)
 }
 
-// close removes every app cgroup under the root, leaving the root itself in place.
-func (m *cgroupManager) close() {
+// each calls visit with the name of every cgroup directly under the root.
+func (m *cgroupManager) each(visit func(name string)) {
 	entries, err := os.ReadDir(m.root)
 	if err != nil {
 		return
@@ -89,9 +98,23 @@ func (m *cgroupManager) close() {
 
 	for _, entry := range entries {
 		if entry.IsDir() {
-			_ = m.remove(entry.Name())
+			visit(entry.Name())
 		}
 	}
+}
+
+// removeEmpty drops cgroups left behind by a crash. The kernel refuses to remove one that still holds processes, so a running app, or one owned by another supervisor under the same root, is never touched.
+func (m *cgroupManager) removeEmpty() {
+	m.each(func(name string) {
+		_ = os.Remove(m.path(name))
+	})
+}
+
+// close removes every launch cgroup, leaving the root itself in place.
+func (m *cgroupManager) close() {
+	m.each(func(name string) {
+		_ = m.remove(name)
+	})
 }
 
 // cpuMax renders cpu.max for a millicore quota over a 100 ms period (1000 millicores means one core).
@@ -217,7 +240,7 @@ func memoryMax(memoryMB int) string {
 	return strconv.FormatInt(int64(memoryMB)<<20, 10)
 }
 
-// create makes the app's cgroup and writes its limits, reusing a directory left by a previous run.
+// create makes one launch's cgroup and writes its limits. Each launch has its own, so stopping an old version cannot kill the new one.
 func (m *cgroupManager) create(name string, cfg appConfig) (string, error) {
 	if err := m.enableControllers(); err != nil {
 		return "", err

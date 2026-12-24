@@ -53,22 +53,20 @@ func (k artifactKey) digest() string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
+// tempPath returns an unused name in dir for a tool or hardlink that must create the file itself.
+func tempPath(dir, pattern string) (string, error) {
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+
+	return file.Name(), errors.Join(file.Close(), os.Remove(file.Name()))
+}
+
 // installArtifact puts src at dst through a temporary hardlink or copy, so a running process never sees a partial cwasm.
 func installArtifact(src, dst string) error {
-	temp, err := os.CreateTemp(filepath.Dir(dst), ".main-*.cwasm")
+	name, err := tempPath(filepath.Dir(dst), ".main-*.cwasm")
 	if err != nil {
-		return err
-	}
-
-	name := temp.Name()
-
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(name)
-
-		return err
-	}
-
-	if err := os.Remove(name); err != nil {
 		return err
 	}
 
@@ -193,20 +191,8 @@ func (s *supervisor) compileCachedArtifact(dir, wasm string, key artifactKey) (s
 		return "", err
 	}
 
-	out, err := os.CreateTemp(cacheDir, ".compile-*.cwasm")
+	temp, err := tempPath(cacheDir, ".compile-*.cwasm")
 	if err != nil {
-		return "", err
-	}
-
-	temp := out.Name()
-
-	if err := out.Close(); err != nil {
-		_ = os.Remove(temp)
-
-		return "", err
-	}
-
-	if err := os.Remove(temp); err != nil {
 		return "", err
 	}
 
@@ -259,20 +245,8 @@ func (s *supervisor) importCachedArtifact(src string, key artifactKey) (string, 
 		return "", err
 	}
 
-	temp, err := os.CreateTemp(dir, ".import-*.cwasm")
+	name, err := tempPath(dir, ".import-*.cwasm")
 	if err != nil {
-		return "", err
-	}
-
-	name := temp.Name()
-
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(name)
-
-		return "", err
-	}
-
-	if err := os.Remove(name); err != nil {
 		return "", err
 	}
 
@@ -310,10 +284,6 @@ func (s *supervisor) keepExistingArtifact(dir, cwasm string, recorded artifactIn
 		log.Printf("app artifact %s: request_timeout needs epoch interruption, but rebuilding failed: %v", filepath.Base(dir), compileErr)
 	} else {
 		log.Printf("app artifact %s: keeping existing main.cwasm: %v", filepath.Base(dir), compileErr)
-	}
-
-	if recordErr == nil && artifactMatches(recorded, current) {
-		return recorded.Epoch, nil
 	}
 
 	// The cwasm was kept, so launch with the epoch flag it was compiled with even when the cache key differs only by a runtime version suffix.

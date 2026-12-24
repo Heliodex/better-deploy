@@ -15,6 +15,7 @@ type authIdentity struct {
 }
 
 const (
+	authDirName = ".auth"
 	authFileVersion = 1
 	maxAuthTokenName = 64
 	maxAuthTokens = 256

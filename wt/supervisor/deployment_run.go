@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -91,11 +92,7 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 	var message string
 
 	if cause != nil {
-		message = s.redactAppText(app, cause.Error())
-
-		if len(message) > deploymentErrorBytes {
-			message = message[:deploymentErrorBytes] + "…"
-		}
+		message = failureText(s.redactAppText(app, cause.Error()))
 	}
 
 	now := time.Now().UTC()
@@ -110,6 +107,8 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 		}
 	})
 	if err != nil {
+		log.Printf("deploy history %s: finish %s: %v", app, id, err)
+
 		return deploymentInfo{
 			ID: id,
 			Status: status,
@@ -262,6 +261,34 @@ func (s *supervisor) registerDeploymentRun(run *deploymentRun) {
 	s.deployRuns[deploymentKey(run.app, run.id)] = run
 }
 
+// cancelDeploymentRuns cancels every run of one app that has not started installing.
+func (s *supervisor) cancelDeploymentRuns(app string) {
+	s.deployRunsMu.Lock()
+
+	defer s.deployRunsMu.Unlock()
+
+	for _, run := range s.deployRuns {
+		if run.app == app {
+			run.cancel()
+		}
+	}
+}
+
+// failDeployment ends a run that did not install and drops history over the limits. The caller holds the app lock.
+func (s *supervisor) failDeployment(name, id, status string, cause error) {
+	s.metrics.observeDeploy(name, status)
+
+	// Followers stop reading once the status is terminal, so the log line goes first.
+	s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, cause)
+	s.finishDeploymentRun(name, id, status, cause)
+
+	if err := s.deployments.prune(name); err != nil {
+		log.Printf("deploy history %s: prune: %v", name, err)
+	}
+
+	s.resetHistoryUsage(name)
+}
+
 // runDeployment installs a staged bundle, records it and updates the run's status and log.
 func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged *stagedDeploy) {
 	defer staged.cleanup()
@@ -311,27 +338,24 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 			status = deploymentStatusCanceled
 		}
 
-		s.metrics.observeDeploy(name, status)
-		s.finishDeploymentRun(name, id, status, err)
-		s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, err)
+		s.failDeployment(name, id, status, err)
 
 		return
 	}
 
 	info.Mode = mode
 
-	recorded, err := s.deployments.recordAt(name, id, info, next.dir)
-	if err != nil {
-		s.metrics.observeDeploy(name, "failed")
-		s.finishDeploymentRun(name, id, deploymentStatusFail, err)
-		s.deploymentLogf(name, id, "deployment %s could not be recorded: %v", id, err)
+	// Recording makes the status terminal, after which followers stop reading the log.
+	s.deploymentLogf(name, id, "deployment %s succeeded in %s mode", id, mode)
+
+	if _, err := s.deployments.recordAt(name, id, info, next.dir); err != nil {
+		s.failDeployment(name, id, deploymentStatusFail, fmt.Errorf("record deployment: %w", err))
 
 		return
 	}
 
 	s.metrics.observeDeploy(name, "success")
 	s.resetHistoryUsage(name)
-	s.deploymentLogf(name, id, "deployment %s succeeded in %s mode", id, recorded.Mode)
 }
 
 func (s *supervisor) unregisterDeploymentRun(run *deploymentRun) {
@@ -353,6 +377,15 @@ func (s *supervisor) handleDeploymentCreate(w http.ResponseWriter, r *http.Reque
 	if len(idempotencyKey) > 128 {
 		writeError(w, http.StatusBadRequest, "Idempotency-Key must be at most 128 bytes")
 		return
+	}
+
+	// Keyed requests for one app are serialised, so a retry sent while the original is still uploading replays its response.
+	if idempotencyKey != "" {
+		lock := s.replayLocks.get(name)
+
+		lock.Lock()
+
+		defer lock.Unlock()
 	}
 
 	if entry, ok := s.replayDeploy(name, idempotencyKey, time.Now()); ok {

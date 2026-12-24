@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -85,7 +86,7 @@ func deployDevApps(cfg *devConfig, dirs []string, deployAddr, target string, vit
 	return configs, viteDCfg, nil
 }
 
-// devWorkDir names the temporary state tree for one dev run. The port is part of the key so two supervisors for the same app do not share runner state.
+// devWorkDir names the temporary state tree for one dev run. The port is part of the key so two supervisors for the same app or workspace do not share runner state.
 func devWorkDir(cfg *devConfig, dirs []string) string {
 	if len(dirs) == 1 {
 		m, _ := readManifest(dirs[0])
@@ -93,7 +94,15 @@ func devWorkDir(cfg *devConfig, dirs []string) string {
 		return filepath.Join(os.TempDir(), "wt-dev", fmt.Sprintf("%s-%d", m.Name, cfg.port))
 	}
 
-	return filepath.Join(os.TempDir(), "wt-dev", "workspace-"+filepath.Base(filepath.Clean(cfg.workspace)))
+	// Workspaces often share a name such as "apps", so the path is part of the key too.
+	workspace, err := filepath.Abs(cfg.workspace)
+	if err != nil {
+		workspace = cfg.workspace
+	}
+
+	digest := sha256.Sum256([]byte(workspace))
+
+	return filepath.Join(os.TempDir(), "wt-dev", fmt.Sprintf("workspace-%s-%x-%d", filepath.Base(workspace), digest[:4], cfg.port))
 }
 
 func dirHasGoMod(dir string) bool {
@@ -385,15 +394,12 @@ func runDev(args []string) error {
 
 	addr, adminAddr := devAddresses(cfg)
 
-	cmd, err := startDevSupervisor(supervisor, cfg, appsDir, stateDir, addr, adminAddr, target)
+	stopSupervisor, err := startDevSupervisor(supervisor, cfg, appsDir, stateDir, addr, adminAddr, target)
 	if err != nil {
 		return err
 	}
 
-	defer func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		_ = cmd.Wait()
-	}()
+	defer stopSupervisor()
 
 	configs, viteDCfg, err := deployDevApps(cfg, dirs, adminAddr, target, vite)
 	if err != nil {

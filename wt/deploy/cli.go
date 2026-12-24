@@ -12,7 +12,7 @@ import (
 
 type clientOptions struct {
 	host, token, profile, appDomain string
-	jsonOut bool
+	jsonOut, timeoutSet bool
 	timeout time.Duration
 }
 
@@ -50,12 +50,8 @@ func runApps(args []string) error {
 		}
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps", nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps", nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -132,12 +128,8 @@ func runRollback(args []string) error {
 		path += "?backup=" + backup
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodPost, path, nil, "")
+	body, err := apiBody(cfg, http.MethodPost, path, nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 

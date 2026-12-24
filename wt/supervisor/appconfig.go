@@ -200,7 +200,7 @@ func normaliseAppRuntime(cfg *appConfig, mode string) error {
 
 // sameRuntimeConfig compares the settings that require a new process, ignoring build and display metadata.
 func sameRuntimeConfig(a, b appConfig) bool {
-	if a.Runtime != b.Runtime || a.Host != b.Host || a.Health != b.Health {
+	if a.Runtime != b.Runtime || a.Host != b.Host || a.Health != b.Health || a.Identity != b.Identity {
 		return false
 	}
 

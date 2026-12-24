@@ -119,3 +119,22 @@ func TestUIDAllocatorStableAcrossReload(t *testing.T) {
 		t.Errorf("uid file mode = %o, want 600", info.Mode().Perm())
 	}
 }
+
+func TestChownTreeCoversSymlinksWithoutFollowing(t *testing.T) {
+	dir := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Following either link would fail, because the targets do not exist or lie outside the tree.
+	for name, target := range map[string]string{"missing": "nowhere", "a/outside": "/etc/passwd"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := chownTree(dir, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+}

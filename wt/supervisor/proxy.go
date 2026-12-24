@@ -94,13 +94,8 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// adminHandler serves admin/API routes on the separate admin listener.
+// adminHandler serves admin/API routes on the separate admin listener and never proxies app hosts.
 func (s *supervisor) adminHandler() http.Handler {
-	return s.adminHostGuard(s.adminCSRFGuard(s.adminRoutes()))
-}
-
-// adminMux holds the supervisor's own routes and never proxies app hosts.
-func (s *supervisor) adminMux() http.Handler {
 	return s.adminHostGuard(s.adminCSRFGuard(s.adminRoutes()))
 }
 
@@ -412,16 +407,19 @@ func (s *supervisor) handleProxy(w http.ResponseWriter, r *http.Request) {
 	s.serveApp(w, r, a)
 }
 
+// handler serves app and admin traffic on one listener. The CSRF guard covers only admin traffic, because apps decide which cross-origin requests they accept.
 func (s *supervisor) handler() http.Handler {
-	return s.adminCSRFGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	admin := s.adminCSRFGuard(http.HandlerFunc(s.serveAdmin))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := s.effectiveHost(r)
 		if !s.reservedHost(host) && s.isAppHost(host) {
 			s.handleProxy(w, r)
 			return
 		}
 
-		s.serveAdminOrProxy(w, r)
-	}))
+		admin.ServeHTTP(w, r)
+	})
 }
 
 // publicHandler serves app hosts and the health check only. Admin routes live on the separate listener.

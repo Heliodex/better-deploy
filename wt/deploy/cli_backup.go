@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,13 +14,9 @@ import (
 
 // backupDownload streams a snapshot archive to out without the client timeout, since snapshots can be large.
 func backupDownload(cfg clientOptions, name, snapshot, out string) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, supervisorURL(cfg.host, "/apps/"+name+"/backups/"+snapshot+"/download"), nil)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, "/apps/"+name+"/backups/"+snapshot+"/download", nil)
 	if err != nil {
 		return err
-	}
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
 	}
 
 	resp, err := (&http.Client{
@@ -85,16 +80,12 @@ func backupImport(cfg clientOptions, name, archive string) error {
 		_ = writer.CloseWithError(multipartWriter.Close())
 	}()
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, supervisorURL(cfg.host, "/apps/"+name+"/backups/import"), reader)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodPost, "/apps/"+name+"/backups/import", reader)
 	if err != nil {
 		return err
 	}
 
 	req.Header.Set("Content-Type", multipartWriter.FormDataContentType())
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
-	}
 
 	resp, err := (&http.Client{
 		Timeout: 0,
@@ -116,20 +107,6 @@ func backupImport(cfg clientOptions, name, archive string) error {
 	return nil
 }
 
-// backupJSON performs one backup API call and returns the body.
-func backupJSON(cfg clientOptions, method, path string) ([]byte, error) {
-	status, _, body, err := apiDo(cfg, method, path, nil, "")
-	if err != nil {
-		return nil, err
-	}
-
-	if err := checkAPI(status, body); err != nil {
-		return nil, err
-	}
-
-	return body, nil
-}
-
 // backupOutPath reads the optional --out argument, defaulting to <snapshot>.tar.gz.
 func backupOutPath(rest []string) string {
 	out := rest[1] + ".tar.gz"
@@ -148,7 +125,7 @@ func backupOutPath(rest []string) string {
 
 // runBackupCreate takes a new snapshot.
 func runBackupCreate(cfg clientOptions, name string) error {
-	body, err := backupJSON(cfg, http.MethodPost, "/apps/"+name+"/backups")
+	body, err := apiBody(cfg, http.MethodPost, "/apps/"+name+"/backups", nil, "")
 	if err != nil {
 		return err
 	}
@@ -171,7 +148,7 @@ func runBackupDownload(cfg clientOptions, name, snapshot, out string) error {
 
 // runBackupList prints the retained snapshots and marks the current one.
 func runBackupList(cfg clientOptions, name string) error {
-	body, err := backupJSON(cfg, http.MethodGet, "/apps/"+name+"/backups")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/backups", nil, "")
 	if err != nil {
 		return err
 	}
@@ -210,7 +187,7 @@ func runBackupList(cfg clientOptions, name string) error {
 
 // runBackupRestore restores one snapshot.
 func runBackupRestore(cfg clientOptions, name, snapshot string) error {
-	body, err := backupJSON(cfg, http.MethodPost, "/apps/"+name+"/backups/"+snapshot+"/restore")
+	body, err := apiBody(cfg, http.MethodPost, "/apps/"+name+"/backups/"+snapshot+"/restore", nil, "")
 	if err != nil {
 		return err
 	}

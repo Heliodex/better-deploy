@@ -113,7 +113,6 @@ func (s *supervisor) handleIdentityLogin(w http.ResponseWriter, r *http.Request)
 	var request identityLoginRequest
 
 	if err := json.UnmarshalRead(r.Body, &request); err != nil {
-		limiter.fail(key, now)
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 
 		return
@@ -121,15 +120,14 @@ func (s *supervisor) handleIdentityLogin(w http.ResponseWriter, r *http.Request)
 
 	user, err := s.identity.authenticate(request.Email, request.Password)
 	if err != nil {
-		limiter.fail(key, now)
 		writeIdentityError(w, err)
 
 		return
 	}
 
-	token, session, err := s.identity.newSession(user.ID)
+	token, session, err := s.identity.newSession(user)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeIdentityError(w, err)
 		return
 	}
 
@@ -137,7 +135,7 @@ func (s *supervisor) handleIdentityLogin(w http.ResponseWriter, r *http.Request)
 	s.setIdentityCookie(w, r, token)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, identityMeResponse{
-		User: user,
+		User: user.info(),
 		CSRFToken: session.CSRF,
 	})
 }
@@ -205,9 +203,16 @@ func (s *supervisor) handleIdentityPassword(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	newToken, newSession, err := s.identity.newSession(user.ID)
+	// Checking the new password again keeps a concurrent admin reset or disable in force.
+	current, err := s.identity.authenticate(user.Email, request.NewPassword)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeIdentityError(w, err)
+		return
+	}
+
+	newToken, newSession, err := s.identity.newSession(current)
+	if err != nil {
+		writeIdentityError(w, err)
 		return
 	}
 

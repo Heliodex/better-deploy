@@ -95,28 +95,20 @@ const parseNames = (value: string): string[] => [
 	),
 ]
 
+/** A malformed entry is sent as written, so the supervisor rejects the save instead of the rule disappearing. */
 const parseEgress = (value: string): { cidr: string; port: number }[] => {
 	const rules: { cidr: string; port: number }[] = []
 	for (const entry of value.split(/[\s,]+/)) {
+		if (!entry) continue
 		const separator = entry.lastIndexOf(":")
-		if (separator <= 0) continue
-		const cidr = entry.slice(0, separator).trim()
 		const port = Number(entry.slice(separator + 1))
-		if (cidr && Number.isInteger(port) && port > 0) rules.push({ cidr, port })
+		if (separator > 0 && Number.isInteger(port) && port > 0) rules.push({ cidr: entry.slice(0, separator), port })
+		else rules.push({ cidr: entry, port: 0 })
 	}
 	return rules
 }
 
-const parsePaths = (value: string): string[] => [
-	...new Set(
-		value
-			.split(/[\s,]+/)
-			.map(entry => entry.trim())
-			.filter(entry => entry.length > 0),
-	),
-]
-
-const parseHosts = (value: string): string[] => [
+const parseList = (value: string): string[] => [
 	...new Set(
 		value
 			.split(/[\s,]+/)
@@ -135,7 +127,7 @@ function save(event: SubmitEvent): void {
 		health_failures: healthFailures,
 		health_interval: healthInterval.trim(),
 		host: host.trim(),
-		hosts: parseHosts(hosts),
+		hosts: parseList(hosts),
 		idle_timeout: idleTimeout.trim(),
 		job_concurrency: jobConcurrency,
 		max_concurrency: maxConcurrent,
@@ -143,8 +135,8 @@ function save(event: SubmitEvent): void {
 		network,
 		request_timeout: requestTimeout.trim(),
 		restart_on_unhealthy: restartOnUnhealthy,
-		server_pages: parsePaths(serverPages),
-		server_paths: parsePaths(serverPaths),
+		server_pages: parseList(serverPages),
+		server_paths: parseList(serverPaths),
 		startup_timeout: startupTimeout.trim(),
 	})
 }

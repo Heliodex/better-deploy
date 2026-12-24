@@ -47,15 +47,6 @@ func (o Outbox) lease() time.Duration {
 	return DefaultLease
 }
 
-// markDelivered records a successful attempt.
-func (o Outbox) markDelivered(ctx context.Context, client *storage.Client, table, id string, status int, now string) error {
-	_, err := client.Exec(ctx, fmt.Sprintf(`update %s
-		set status = 'delivered', delivered_at = ?, last_http_status = ?, last_error = '', lease_until = NULL
-		where id = ?`, table), now, status, id)
-
-	return err
-}
-
 // sender returns the configured sender or the default HTTP sender.
 //
 //nolint:ireturn // The caller may supply any Sender implementation.
@@ -77,10 +68,12 @@ func (o Outbox) sender() Sender {
 }
 
 // claimRecord moves a pending message to sending under a lease. It reports false when another worker claimed it first.
-func claimRecord(ctx context.Context, client *storage.Client, table, id, nowText, leaseText string) (bool, error) {
+func (o Outbox) claimRecord(ctx context.Context, client *storage.Client, table string, record Record) (bool, error) {
+	now := o.now()
+
 	claim, err := client.Exec(ctx, fmt.Sprintf(`update %s
 		set status = 'sending', attempts = attempts + 1, lease_until = ?
-		where id = ? and status = 'pending' and next_attempt_at <= ?`, table), leaseText, id, nowText)
+		where id = ? and status = 'pending' and attempts = ? and next_attempt_at <= ?`, table), now.Add(o.lease()).Format(timeFormat), record.ID, record.Attempts, now.Format(timeFormat))
 	if err != nil {
 		return false, err
 	}
@@ -200,35 +193,29 @@ func sendErrText(status int, err error) string {
 	return fmt.Sprintf("HTTP %d", status)
 }
 
-// truncate bounds the stored error text.
+// truncate bounds the stored error text. It drops invalid UTF-8, such as a character split by the cut, because storage rejects it.
 func truncate(value string) string {
-	if len(value) <= maxLastErrorChars {
-		return value
+	return strings.ToValidUTF8(value[:min(len(value), maxLastErrorChars)], "")
+}
+
+// markAttempt records the outcome of one attempt and counts it. When the lease ran out and another worker has claimed the message since, that worker's outcome stands and nothing is counted.
+func markAttempt(ctx context.Context, client *storage.Client, table, id string, attempt int, count *int, set string, args ...any) error {
+	result, err := client.Exec(ctx, fmt.Sprintf(`update %s
+		set %s, lease_until = NULL
+		where id = ? and attempts = ?`, table, set), append(args, id, attempt)...)
+	if err != nil {
+		return err
 	}
 
-	return value[:maxLastErrorChars]
-}
+	if result.RowsAffected > 0 {
+		*count++
+	}
 
-// markFailed records a permanent failure.
-func (o Outbox) markFailed(ctx context.Context, client *storage.Client, table, id string, status int, message, now string) error {
-	_, err := client.Exec(ctx, fmt.Sprintf(`update %s
-		set status = 'failed', next_attempt_at = ?, last_http_status = ?, last_error = ?, lease_until = NULL
-		where id = ?`, table), now, status, truncate(message), id)
-
-	return err
-}
-
-// markRetry records a retryable failure.
-func (o Outbox) markRetry(ctx context.Context, client *storage.Client, table, id string, status int, message, next string) error {
-	_, err := client.Exec(ctx, fmt.Sprintf(`update %s
-		set status = 'pending', next_attempt_at = ?, last_http_status = ?, last_error = ?, lease_until = NULL
-		where id = ?`, table), next, status, truncate(message), id)
-
-	return err
+	return nil
 }
 
 // deliverClaimed sends one message this worker has claimed, then records it as delivered, failed or queued for retry.
-func (o Outbox) deliverClaimed(ctx context.Context, client *storage.Client, table string, sender Sender, record Record, now time.Time, summary *Summary) error {
+func (o Outbox) deliverClaimed(ctx context.Context, client *storage.Client, table string, sender Sender, record Record, summary *Summary) error {
 	attempt := record.Attempts + 1
 	timestamp, signature := o.Signer.Sign(record.DeliveryID, record.Payload)
 	delivery := Delivery{
@@ -243,39 +230,23 @@ func (o Outbox) deliverClaimed(ctx context.Context, client *storage.Client, tabl
 		return ctx.Err()
 	}
 
+	// The send may have taken most of the lease, so the outcome and any retry delay count from here.
+	now := o.now()
 	nowText := now.Format(timeFormat)
 
 	if status >= http.StatusOK && status < http.StatusMultipleChoices {
-		if err := o.markDelivered(ctx, client, table, record.ID, status, nowText); err != nil {
-			return err
-		}
-
-		summary.Delivered++
-
-		return nil
+		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Delivered, `status = 'delivered', delivered_at = ?, last_http_status = ?, last_error = ''`, nowText, status)
 	}
 
-	errorText := sendErrText(status, sendErr)
+	errorText := truncate(sendErrText(status, sendErr))
 
 	if permanentFailure(status) || attempt >= o.attemptLimit(record) {
-		if err := o.markFailed(ctx, client, table, record.ID, status, errorText, nowText); err != nil {
-			return err
-		}
-
-		summary.Failed++
-
-		return nil
+		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Failed, `status = 'failed', next_attempt_at = ?, last_http_status = ?, last_error = ?`, nowText, status, errorText)
 	}
 
 	next := now.Add(o.retryDelay(attempt)).Format(timeFormat)
 
-	if err := o.markRetry(ctx, client, table, record.ID, status, errorText, next); err != nil {
-		return err
-	}
-
-	summary.Retried++
-
-	return nil
+	return markAttempt(ctx, client, table, record.ID, attempt, &summary.Retried, `status = 'pending', next_attempt_at = ?, last_http_status = ?, last_error = ?`, next, status, errorText)
 }
 
 // DeliverDue reaps expired leases, claims due messages and sends them. A non-2xx response is retried, except for
@@ -294,9 +265,7 @@ func (o Outbox) DeliverDue(ctx context.Context, client *storage.Client, limit in
 		limit = DefaultLimit
 	}
 
-	now := o.now()
-	nowText := now.Format(timeFormat)
-	leaseText := now.Add(o.lease()).Format(timeFormat)
+	nowText := o.nowText()
 
 	reaped, err := client.Exec(ctx, fmt.Sprintf(`update %s set status = 'pending', lease_until = NULL
 		where status = 'sending' and lease_until is not null and lease_until <= ?`, table), nowText)
@@ -320,7 +289,7 @@ func (o Outbox) DeliverDue(ctx context.Context, client *storage.Client, limit in
 			return summary, err
 		}
 
-		claimed, err := claimRecord(ctx, client, table, record.ID, nowText, leaseText)
+		claimed, err := o.claimRecord(ctx, client, table, record)
 		if err != nil {
 			return summary, err
 		}
@@ -329,7 +298,7 @@ func (o Outbox) DeliverDue(ctx context.Context, client *storage.Client, limit in
 			continue
 		}
 
-		if err := o.deliverClaimed(ctx, client, table, sender, record, now, &summary); err != nil {
+		if err := o.deliverClaimed(ctx, client, table, sender, record, &summary); err != nil {
 			return summary, err
 		}
 	}

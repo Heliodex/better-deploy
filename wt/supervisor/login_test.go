@@ -34,7 +34,7 @@ func TestLoginLimiterPrunesExpiredAddresses(t *testing.T) {
 	start := time.Now()
 
 	for i := range loginMaxTrackedAddresses {
-		limiter.fail(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
+		limiter.allow(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
 	}
 
 	if got := len(limiter.attempts); got != loginMaxTrackedAddresses {
@@ -43,7 +43,7 @@ func TestLoginLimiterPrunesExpiredAddresses(t *testing.T) {
 
 	later := start.Add(loginWindow + time.Second)
 
-	limiter.fail("192.0.2.1", later)
+	limiter.allow("192.0.2.1", later)
 
 	if got := len(limiter.attempts); got != 1 {
 		t.Errorf("tracked after expiry = %d, want 1", got)
@@ -55,11 +55,11 @@ func TestLoginLimiterCapsNewAddressesWhenFull(t *testing.T) {
 	start := time.Now()
 
 	for i := range loginMaxTrackedAddresses {
-		limiter.fail(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
+		limiter.allow(fmt.Sprintf("10.0.%d.%d", i/256, i%256), start)
 	}
 
 	for i := range loginMaxFailures {
-		limiter.fail(fmt.Sprintf("192.0.2.%d", i), start)
+		limiter.allow(fmt.Sprintf("192.0.2.%d", i), start)
 	}
 
 	if got := len(limiter.attempts); got != loginMaxTrackedAddresses {

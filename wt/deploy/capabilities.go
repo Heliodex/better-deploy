@@ -36,12 +36,8 @@ type (
 
 // fetchCapabilities asks the supervisor for its version and runtime.
 func fetchCapabilities(client clientOptions) (supervisorCapabilities, error) {
-	status, _, body, err := apiDo(client, http.MethodGet, "/capabilities", nil, "")
+	body, err := apiBody(client, http.MethodGet, "/capabilities", nil, "")
 	if err != nil {
-		return supervisorCapabilities{}, fmt.Errorf("query supervisor capabilities: %w", err)
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return supervisorCapabilities{}, fmt.Errorf("query supervisor capabilities: %w", err)
 	}
 
@@ -61,7 +57,12 @@ func printRuntimePlan(pre deployPreflight, hasCwasm bool) {
 	}
 
 	if !hasCwasm {
-		fmt.Fprintln(os.Stderr, "casm: none uploaded; supervisor will compile main.wasm")
+		if pre.Capabilities.Compiler {
+			fmt.Fprintln(os.Stderr, "casm: none uploaded; supervisor will compile main.wasm")
+		} else {
+			fmt.Fprintln(os.Stderr, "casm: none uploaded and supervisor has no compiler; deploy may fail")
+		}
+
 		return
 	}
 
@@ -123,7 +124,9 @@ func preflightDeploy(cfg *deployConfig) (deployPreflight, error) {
 			return deployPreflight{}, fmt.Errorf("native runtime needs a trusted supervisor; %s reports %s", cfg.host, caps.TenantMode)
 		}
 
-		fmt.Fprintf(os.Stderr, "native: supervisor builds for %s/%s\n", caps.NativeGoos, caps.NativeGoarch)
+		cfg.nativeGoos, cfg.nativeGoarch = caps.NativeGoos, caps.NativeGoarch
+
+		fmt.Fprintf(os.Stderr, "native: building for %s/%s\n", caps.NativeGoos, caps.NativeGoarch)
 
 		return deployPreflight{
 			Checked: true,

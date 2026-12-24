@@ -233,3 +233,15 @@ func TestPantrySearchesFiltersAndDeletes(t *testing.T) {
 		t.Errorf("deleted item is still rendered:\n%s", body)
 	}
 }
+
+func TestPantryTruncatesLongSearches(t *testing.T) {
+	application, _ := testPantry(t)
+	recorder := httptest.NewRecorder()
+
+	// The 60-byte limit falls in the middle of an é.
+	application.handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/items?q="+url.QueryEscape("a"+strings.Repeat("é", 40)), nil))
+
+	if body := recorder.Body.String(); recorder.Code != http.StatusOK || strings.Contains(body, "Could not load the pantry") {
+		t.Errorf("long search = %d: %s", recorder.Code, body)
+	}
+}

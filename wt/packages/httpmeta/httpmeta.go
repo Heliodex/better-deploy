@@ -1,11 +1,28 @@
-// Package httpmeta derives the standard net/http request view from the Spin and forwarded headers.
+// Package httpmeta derives the standard net/http request view from the Spin and forwarded headers, and classifies request hosts.
 package httpmeta
 
 import (
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 )
+
+// hostname strips a port from a Host or authority.
+func hostname(host string) string {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		return name
+	}
+
+	return host
+}
+
+// LoopbackHost reports whether a host is a local development name.
+func LoopbackHost(host string) bool {
+	name := strings.Trim(strings.ToLower(hostname(host)), "[]")
+
+	return name == "localhost" || strings.HasSuffix(name, ".localhost") || name == "127.0.0.1" || name == "::1"
+}
 
 // IncomingTarget returns the scheme, authority, path and client address a WASI HTTP request should expose to a net/http handler.
 func IncomingTarget(pathWithQuery string, headers http.Header) (scheme, host, path, remote string) {

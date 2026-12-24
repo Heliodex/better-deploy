@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"compress/gzip"
 	"errors"
 	"io"
@@ -91,23 +92,14 @@ func copyCompressed(gz *gzip.Writer, src io.Reader, stream bool) error {
 	}
 }
 
-func firstError(values ...error) error {
-	for _, err := range values {
-		if err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 // compressResponse gzips a buffered or streamed JSON, NDJSON or text response when the client accepts it. SSE, already encoded bodies, no-transform responses and tiny known bodies stay untouched.
 func compressResponse(res *http.Response, acceptEncoding string) error {
 	if res == nil || res.Body == nil || res.Request == nil || res.Request.Method == http.MethodHead {
 		return nil
 	}
 
-	if res.StatusCode < http.StatusOK || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusNotModified {
+	// Content-Range counts bytes of the identity body, so a partial response cannot be re-encoded.
+	if res.StatusCode < http.StatusOK || res.StatusCode == http.StatusNoContent || res.StatusCode == http.StatusPartialContent || res.StatusCode == http.StatusNotModified {
 		return nil
 	}
 
@@ -152,7 +144,7 @@ func compressResponse(res *http.Response, acceptEncoding string) error {
 		copyErr := copyCompressed(gz, original, stream)
 		closeErr := gz.Close()
 		_ = original.Close()
-		_ = writer.CloseWithError(firstError(copyErr, closeErr))
+		_ = writer.CloseWithError(cmp.Or(copyErr, closeErr))
 	}()
 
 	return nil

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +24,10 @@ type (
 		at time.Time
 	}
 
+	fileKey struct {
+		device, inode uint64
+	}
+
 	// diskUsageResponse is the authenticated GET /usage body. budgetBytes is zero when unlimited.
 	diskUsageResponse struct {
 		AppsBytes int64 `json:"appsBytes"`
@@ -32,6 +37,40 @@ type (
 		OverBudget bool `json:"overBudget"`
 	}
 )
+
+// get returns the cached size, calling measure when it is missing or older than diskUsageInterval. A failed measurement is cached too.
+func (c *diskUsageCache) get(measure func() (int64, error)) (int64, error) {
+	now := time.Now()
+
+	c.mu.Lock()
+	if !c.at.IsZero() && now.Sub(c.at) < diskUsageInterval {
+		bytes := c.bytes
+
+		c.mu.Unlock()
+
+		return bytes, nil
+	}
+	c.mu.Unlock()
+
+	bytes, err := measure()
+
+	c.mu.Lock()
+
+	c.bytes = bytes
+	c.at = now
+
+	c.mu.Unlock()
+
+	return bytes, err
+}
+
+func (c *diskUsageCache) reset() {
+	c.mu.Lock()
+
+	c.at = time.Time{}
+
+	c.mu.Unlock()
+}
 
 const (
 	diskBudgetInterval = time.Minute
@@ -55,8 +94,10 @@ func pathWithin(inner, outer string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// walkUsage adds the regular-file bytes and every non-root entry under root to the totals.
+// walkUsage adds the regular-file bytes and every non-root entry under root to the totals. Bytes shared through hardlinks count once.
 func walkUsage(root string, bytes, entries *int64) error {
+	seen := map[fileKey]struct{}{}
+
 	return filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsNotExist(walkErr) {
@@ -76,14 +117,34 @@ func walkUsage(root string, bytes, entries *int64) error {
 			return nil
 		}
 
+		// An app can delete a file between the directory read and this stat. Failing the walk would let steady churn evade the quota.
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			return nil
+		}
+
 		if err != nil {
 			return err
 		}
 
-		if info.Mode().IsRegular() {
-			*bytes += info.Size()
+		if !info.Mode().IsRegular() {
+			return nil
 		}
+
+		if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Nlink > 1 {
+			key := fileKey{
+				device: stat.Dev,
+				inode: stat.Ino,
+			}
+
+			if _, ok := seen[key]; ok {
+				return nil
+			}
+
+			seen[key] = struct{}{}
+		}
+
+		*bytes += info.Size()
 
 		return nil
 	})
@@ -112,6 +173,10 @@ func (s *supervisor) appDataUsage(name string) (bytes, entries int64, err error)
 		}
 
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
+
 		if err != nil {
 			return bytes, entries, err
 		}
@@ -138,29 +203,12 @@ func (s *supervisor) appDataBytes(name string) (int64, error) {
 
 // diskBytes returns cached app-data usage: /data, the app's SQLite database files and its blobs, excluding logs, backups and deployment history.
 func (s *supervisor) diskBytes(a *app) int64 {
-	now := time.Now()
-
-	a.disk.mu.Lock()
-	if !a.disk.at.IsZero() && now.Sub(a.disk.at) < diskUsageInterval {
-		bytes := a.disk.bytes
-
-		a.disk.mu.Unlock()
-
-		return bytes
-	}
-	a.disk.mu.Unlock()
-
-	bytes, err := s.appDataBytes(a.name)
+	bytes, err := a.disk.get(func() (int64, error) {
+		return s.appDataBytes(a.name)
+	})
 	if err != nil {
 		log.Printf("app %s: disk usage: %v", a.name, err)
 	}
-
-	a.disk.mu.Lock()
-
-	a.disk.bytes = bytes
-	a.disk.at = now
-
-	a.disk.mu.Unlock()
 
 	return bytes
 }
@@ -231,14 +279,6 @@ func (s *supervisor) monitorDiskQuota() {
 
 // treeBytes sums the regular files under root. A missing tree is empty rather than an error.
 func treeBytes(root string) (int64, error) {
-	if _, err := os.Stat(root); err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-
-		return 0, err
-	}
-
 	var total, entries int64
 
 	if err := walkUsage(root, &total, &entries); err != nil {

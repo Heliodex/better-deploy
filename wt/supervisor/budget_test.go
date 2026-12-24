@@ -130,7 +130,7 @@ func TestUsageEndpointReportsBudget(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 
-	s.adminMux().ServeHTTP(rec, req)
+	s.adminHandler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("usage status = %d: %s", rec.Code, rec.Body.String())

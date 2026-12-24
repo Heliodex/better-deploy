@@ -1,28 +1,13 @@
 package app
 
 import (
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/heliodex/better-deploy/wt/packages/v2/httpmeta"
 )
-
-// hostname strips a port from a Host or authority.
-func hostname(host string) string {
-	if name, _, err := net.SplitHostPort(host); err == nil {
-		return name
-	}
-
-	return host
-}
-
-// loopbackHost reports whether a host is a local development name.
-func loopbackHost(host string) bool {
-	name := strings.Trim(strings.ToLower(hostname(host)), "[]")
-
-	return name == "localhost" || strings.HasSuffix(name, ".localhost") || name == "127.0.0.1" || name == "::1"
-}
 
 // browserOrigin accepts an http(s) origin whose host is the request host, or a loopback origin for the local dev server.
 func browserOrigin(parsed *url.URL, requestHost string) bool {
@@ -34,7 +19,7 @@ func browserOrigin(parsed *url.URL, requestHost string) bool {
 		return true
 	}
 
-	return loopbackHost(parsed.Host) && loopbackHost(requestHost)
+	return httpmeta.LoopbackHost(parsed.Host) && httpmeta.LoopbackHost(requestHost)
 }
 
 // PublicURL returns the browser-facing origin of the app. It prefers WT_PUBLIC_URL, then a same-origin Origin or Referer header from the browser, and falls back to the scheme and host the supervisor passed in the request.

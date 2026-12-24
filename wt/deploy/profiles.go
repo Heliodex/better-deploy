@@ -53,27 +53,26 @@ func defaultConfigPath() string {
 	return filepath.Join(home, ".config", "wt", "config.json")
 }
 
-// flagValueArg finds the last value of a global flag before parsing, matching the flag package's repeated-flag behaviour.
+// flagValueArg finds the last value of a global flag before parsing, matching the flag package's single- and double-dash forms and its repeated-flag behaviour.
 func flagValueArg(args []string, name string) (value string) {
-	flagName := "--" + name
-
 	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		if arg == "--" {
+		if args[index] == "--" {
 			break
 		}
 
-		if arg == flagName {
-			if index+1 < len(args) {
-				value = args[index+1]
-				index++
-			}
-
+		key, inline, hasValue := strings.Cut(args[index], "=")
+		if key != "-"+name && key != "--"+name {
 			continue
 		}
 
-		if candidate, ok := strings.CutPrefix(arg, flagName+"="); ok {
-			value = candidate
+		if hasValue {
+			value = inline
+			continue
+		}
+
+		if index+1 < len(args) {
+			index++
+			value = args[index]
 		}
 	}
 

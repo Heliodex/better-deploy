@@ -66,7 +66,7 @@ func (s *supervisor) handleAppBlobGC(w http.ResponseWriter, r *http.Request, nam
 	keep := map[string]struct{}{}
 
 	for _, digest := range request.Keep {
-		digest = strings.TrimSpace(digest)
+		digest = strings.ToLower(strings.TrimSpace(digest))
 
 		if digest == "" {
 			continue
@@ -81,28 +81,11 @@ func (s *supervisor) handleAppBlobGC(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	cutoff := time.Now().Add(-duration)
-	deleted := []string{}
 
-	if request.DryRun {
-		blobs, err := s.blobs.list(name)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-
-		for _, info := range blobs {
-			if _, kept := keep[info.Digest]; kept || !info.CreatedAt.Before(cutoff) {
-				continue
-			}
-
-			deleted = append(deleted, info.Digest)
-		}
-	} else {
-		deleted, err = s.blobs.gc(name, cutoff, keep)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
+	deleted, err := s.blobs.gc(name, cutoff, keep, request.DryRun)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 
 	writeJSON(w, http.StatusOK, blobGCResponse{
