@@ -300,7 +300,7 @@ const rowChangeSchema = object({
 	new: optional(array(unknownSchema())),
 	old: optional(array(unknownSchema())),
 	op: picklist(["insert", "update", "delete"]),
-	rowId: optional(pipe(number(), integer(), minValue(0))),
+	rowId: optional(pipe(number(), integer())),
 	table: pipe(string(), minLength(1)),
 })
 

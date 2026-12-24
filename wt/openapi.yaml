@@ -2196,7 +2196,6 @@ components:
           type: string
         rowId:
           type: integer
-          minimum: 0
         table:
           type: string
           minLength: 1
@@ -2308,7 +2307,6 @@ components:
                 type: string
               rowId:
                 type: integer
-                minimum: 0
               table:
                 type: string
                 minLength: 1
@@ -2365,7 +2363,6 @@ components:
                       type: string
                     rowId:
                       type: integer
-                      minimum: 0
                     table:
                       type: string
                       minLength: 1
