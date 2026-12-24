@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -62,6 +63,7 @@ func (s *secretStore) file(app string) string {
 	return filepath.Join(s.dir, app+".json")
 }
 
+
 // keys lists an app's secret names in sorted order.
 func (s *secretStore) keys(app string) []string {
 	if s == nil || !validName(app) {
@@ -75,7 +77,7 @@ func (s *secretStore) keys(app string) []string {
 	return sortedKeys(s.current[app])
 }
 
-// redactionValues returns every value seen for the app this run, longest first so overlapping secrets redact cleanly.
+// redactionValues returns every value seen for the app this run, in no particular order.
 func (s *secretStore) redactionValues(app string) []string {
 	if s == nil || !validName(app) {
 		return nil
@@ -92,14 +94,6 @@ func (s *secretStore) redactionValues(app string) []string {
 			values = append(values, value)
 		}
 	}
-
-	sort.Slice(values, func(i, j int) bool {
-		if len(values[i]) != len(values[j]) {
-			return len(values[i]) > len(values[j])
-		}
-
-		return values[i] < values[j]
-	})
 
 	return values
 }
@@ -159,7 +153,7 @@ func (s *secretStore) writeLocked(app string, values map[string]string) error {
 	return nil
 }
 
-// appRedactionValues returns stored secret values plus the app's storage token for log redaction.
+// appRedactionValues returns stored secret values plus the app's storage token for log redaction, longest first so overlapping secrets redact cleanly.
 func (s *supervisor) appRedactionValues(app string) (values []string) {
 	if s.secrets != nil {
 		values = s.secrets.redactionValues(app)
@@ -171,15 +165,9 @@ func (s *supervisor) appRedactionValues(app string) (values []string) {
 		}
 	}
 
-	if len(values) > 1 {
-		sort.Slice(values, func(i, j int) bool {
-			if len(values[i]) != len(values[j]) {
-				return len(values[i]) > len(values[j])
-			}
-
-			return values[i] < values[j]
-		})
-	}
+	slices.SortFunc(values, func(a, b string) int {
+		return cmp.Or(len(b)-len(a), strings.Compare(a, b))
+	})
 
 	return
 }
