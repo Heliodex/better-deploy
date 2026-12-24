@@ -7,15 +7,21 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-// recordFailure keeps a failed deploy attempt in history as metadata only. It has no bundle, so it can never be rolled back to, but the panel can show why the deploy did not replace the running version.
-func (m *deploymentManager) recordFailure(app, digest, message string) (deploymentInfo, error) {
+// failureText bounds an error for history and replaces invalid UTF-8, which app output can contain and JSON rejects.
+func failureText(message string) string {
 	if len(message) > deploymentErrorBytes {
 		message = message[:deploymentErrorBytes] + "…"
 	}
 
+	return strings.ToValidUTF8(message, "\uFFFD")
+}
+
+// recordFailure keeps a failed deploy attempt in history as metadata only. It has no bundle, so it can never be rolled back to, but the panel can show why the deploy did not replace the running version.
+func (m *deploymentManager) recordFailure(app, digest, message string) (deploymentInfo, error) {
 	id, now, err := m.newID(app)
 	if err != nil {
 		return deploymentInfo{}, err
@@ -33,7 +39,7 @@ func (m *deploymentManager) recordFailure(app, digest, message string) (deployme
 		DeployedAt: now,
 		Digest: digest,
 		Status: deploymentStatusFail,
-		Error: message,
+		Error: failureText(message),
 	}
 
 	meta, err := json.Marshal(recorded)

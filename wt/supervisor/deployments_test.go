@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -704,5 +705,38 @@ func TestDeploymentHistorySharesStatic(t *testing.T) {
 
 	if !os.SameFile(firstInfo, blobInfo) {
 		t.Error("the bundle's static file is not hardline to its blob")
+	}
+}
+
+// TestDeploymentFailureTextIsValidUTF8 covers app output and a length cut through a character, neither of which JSON accepts.
+func TestDeploymentFailureTextIsValidUTF8(t *testing.T) {
+	for name, message := range map[string]string{
+		"invalid byte": "exited: \xff",
+		"split character": strings.Repeat("a", deploymentErrorBytes-1) + "é",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := testSupervisor()
+			s.deployments = newDeploymentManager(t.TempDir())
+
+			run, err := s.deployments.createRun("demo", "digest")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			s.finishDeploymentRun("demo", run.ID, deploymentStatusFail, errors.New(message))
+
+			stored, err := s.deployments.info("demo", run.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if stored.Status != deploymentStatusFail || stored.Error == "" {
+				t.Errorf("stored run = %q with error %q, want a failure", stored.Status, stored.Error)
+			}
+
+			if _, err := s.deployments.recordFailure("demo", "digest", message); err != nil {
+				t.Errorf("recordFailure = %v", err)
+			}
+		})
 	}
 }

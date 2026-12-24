@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -91,11 +92,7 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 	var message string
 
 	if cause != nil {
-		message = s.redactAppText(app, cause.Error())
-
-		if len(message) > deploymentErrorBytes {
-			message = message[:deploymentErrorBytes] + "…"
-		}
+		message = failureText(s.redactAppText(app, cause.Error()))
 	}
 
 	now := time.Now().UTC()
@@ -110,6 +107,8 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 		}
 	})
 	if err != nil {
+		log.Printf("deploy history %s: finish %s: %v", app, id, err)
+
 		return deploymentInfo{
 			ID: id,
 			Status: status,
