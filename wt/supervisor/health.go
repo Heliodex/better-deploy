@@ -193,7 +193,8 @@ func trimMessage(body []byte) string {
 		text = text[:200]
 	}
 
-	return text
+	// The cut can split a rune, and an app may send any bytes.
+	return strings.ToValidUTF8(text, "")
 }
 
 // probeHealth calls an app's health path and requires a 2xx response.

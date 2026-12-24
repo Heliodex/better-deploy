@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -163,17 +164,23 @@ func (s *supervisor) snapshot() []appInfo {
 	return out
 }
 
+// snapshotJSON encodes the current snapshot message. One app's invalid UTF-8 must not hide every other app.
+func (s *supervisor) snapshotJSON() ([]byte, error) {
+	return json.Marshal(snapshotMessage{
+		Type: "snapshot",
+		Apps: s.snapshot(),
+	}, jsontext.AllowInvalidUTF8(true))
+}
+
 // broadcast sends the current snapshot to every SSE subscriber. Dropped messages are harmless: the next broadcast carries the newest state.
 func (s *supervisor) broadcast() {
 	if s.events == nil {
 		return
 	}
 
-	data, err := json.Marshal(snapshotMessage{
-		Type: "snapshot",
-		Apps: s.snapshot(),
-	})
+	data, err := s.snapshotJSON()
 	if err != nil {
+		log.Printf("encode snapshot: %v", err)
 		return
 	}
 
@@ -200,10 +207,7 @@ func (s *supervisor) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	data, err := json.Marshal(snapshotMessage{
-		Type: "snapshot",
-		Apps: s.snapshot(),
-	})
+	data, err := s.snapshotJSON()
 	if err != nil {
 		http.Error(w, "snapshot failed", http.StatusInternalServerError)
 		return

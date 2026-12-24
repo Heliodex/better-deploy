@@ -416,7 +416,7 @@ func (s *supervisor) info(a *app) appInfo {
 	}
 	a.mu.Unlock()
 
-	info.LastError = s.redactAppText(a.name, lastError)
+	info.LastError = strings.ToValidUTF8(s.redactAppText(a.name, lastError), "\uFFFD")
 	info.DiskBytes = s.diskBytes(a)
 	info.HistoryBytes = s.historyBytes(a)
 	info.OverQuota = info.DiskLimitBytes > 0 && info.DiskBytes > info.DiskLimitBytes
