@@ -29,6 +29,9 @@ type Transport struct{}
 // defaultClientTimeout matches the wasi:http client so callers see the same default on both backends.
 const defaultClientTimeout = 30 * time.Second
 
+// shutdownTimeout bounds how long a stopping server waits for in-flight requests.
+const shutdownTimeout = 10 * time.Second
+
 // NewClient returns a new HTTP client with the same default timeout as the wasi:http client.
 func NewClient() *http.Client {
 	return &http.Client{
@@ -112,6 +115,32 @@ func normalize(fn func(http.ResponseWriter, *http.Request)) http.Handler {
 	})
 }
 
+// serveUntilSignal serves until a signal arrives, then stops accepting connections and returns once in-flight requests finish or the shutdown timeout passes.
+func serveUntilSignal(server *http.Server, listener net.Listener, signals <-chan os.Signal) error {
+	drained := make(chan struct{})
+
+	go func() {
+		defer close(drained)
+
+		<-signals
+
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+
+		defer cancel()
+
+		_ = server.Shutdown(ctx)
+	}()
+
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+
+	// Serve returns as soon as Shutdown starts, and the process exits when Handle returns.
+	<-drained
+
+	return nil
+}
+
 // Handle sets the handler function and serves it until the process stops.
 // The app calls it from init(), so it blocks there in a native build.
 // It prints wasmtime's serve line so the supervisor discovers the port with the same code path as a component.
@@ -143,17 +172,7 @@ func Handle(fn func(http.ResponseWriter, *http.Request)) {
 
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)
 
-	go func() {
-		<-signals
-
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-
-		defer cancel()
-
-		_ = server.Shutdown(ctx)
-	}()
-
-	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := serveUntilSignal(server, listener, signals); err != nil {
 		log.Fatalf("wasihttp: serve: %v", err)
 	}
 }

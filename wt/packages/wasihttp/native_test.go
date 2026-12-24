@@ -3,8 +3,12 @@
 package wasihttp
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -67,5 +71,62 @@ func TestRequestID(t *testing.T) {
 
 	if got := RequestID(req); got != "req-1" {
 		t.Errorf("RequestID = %q", got)
+	}
+}
+
+func TestServeUntilSignalFinishesInFlightRequests(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(started)
+			<-release
+
+			_, _ = io.WriteString(w, "done")
+		}),
+	}
+	signals := make(chan os.Signal, 1)
+	served := make(chan error, 1)
+
+	go func() {
+		served <- serveUntilSignal(server, listener, signals)
+	}()
+
+	body := make(chan string, 1)
+
+	go func() {
+		defer close(body)
+
+		resp, err := http.Get("http://" + listener.Addr().String())
+		if err != nil {
+			t.Errorf("request: %v", err)
+			return
+		}
+
+		defer resp.Body.Close()
+
+		data, _ := io.ReadAll(resp.Body)
+		body <- string(data)
+	}()
+
+	<-started
+
+	signals <- syscall.SIGTERM
+
+	select {
+	case err := <-served:
+		t.Errorf("the server returned with a request in flight: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(release)
+
+	if got := <-body; got != "done" {
+		t.Errorf("body = %q", got)
 	}
 }
