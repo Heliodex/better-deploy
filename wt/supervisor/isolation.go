@@ -222,6 +222,20 @@ func (p *isolationPlan) close(s *supervisor) {
 	}
 }
 
+// fallBack drops the plan's isolation for a trusted native app whose host cannot provide it.
+func (p *isolationPlan) fallBack(s *supervisor, missing string, err error) {
+	p.close(s)
+
+	p.uid, p.gid = 0, 0
+
+	p.app.mu.Lock()
+
+	p.app.uid = 0
+
+	p.app.mu.Unlock()
+	log.Printf("app %s: %s unavailable (%v); running un-namespaced inside the supervisor boundary", p.app.name, missing, err)
+}
+
 // prepareIsolation allocates the app uid, /data ownership, quota, cgroup and namespaces before the process starts.
 // Trusted apps keep the single-user behaviour; cgroup failures are only warnings there.
 func (s *supervisor) prepareIsolation(a *app, cfg appConfig) (*isolationPlan, error) {
@@ -244,8 +258,6 @@ func (s *supervisor) prepareIsolation(a *app, cfg appConfig) (*isolationPlan, er
 	nativeIsolated := cfg.Runtime == runtimeNative && s.cfg.nativeNamespaces && !forceDirect
 	fullIsolation := s.cfg.untrusted() || nativeIsolated
 
-	var fallback bool
-
 	if fullIsolation {
 		if os.Geteuid() != 0 {
 			if s.cfg.untrusted() {
@@ -259,36 +271,18 @@ func (s *supervisor) prepareIsolation(a *app, cfg appConfig) (*isolationPlan, er
 				return nil, err
 			}
 
-			plan.close(s)
-
-			plan.uid, plan.gid = 0, 0
-
-			a.mu.Lock()
-
-			a.uid = 0
-
-			a.mu.Unlock()
-			log.Printf("app %s: native root isolation unavailable (%v); running un-namespaced inside the supervisor boundary", a.name, err)
+			plan.fallBack(s, "native root isolation", err)
 		}
 	}
 
-	if !fallback && (s.cfg.appNamespaces || nativeIsolated) {
+	if s.cfg.appNamespaces || nativeIsolated {
 		if ns, err := s.prepareNamespaces(a, plan); err != nil {
 			if cfg.Runtime != runtimeNative || s.cfg.untrusted() {
 				plan.close(s)
 				return nil, err
 			}
 
-			plan.close(s)
-
-			plan.uid, plan.gid = 0, 0
-
-			a.mu.Lock()
-
-			a.uid = 0
-
-			a.mu.Unlock()
-			log.Printf("app %s: native namespaces unavailable (%v); running un-namespaced inside the supervisor boundary", a.name, err)
+			plan.fallBack(s, "native namespaces", err)
 		} else {
 			plan.ns = ns
 			plan.nsRoot = ns.plan.Root
