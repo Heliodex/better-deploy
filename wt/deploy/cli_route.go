@@ -212,15 +212,16 @@ func routeCheck(cfg clientOptions, args []string) error {
 	healthPath := flags.String("path", defaultRoutePath, "path to request")
 	timeout := flags.Duration("timeout", 8*time.Second, "probe timeout")
 
-	if err := flags.Parse(args); err != nil {
+	names, err := parseInterspersed(flags, args)
+	if err != nil {
 		return err
 	}
 
-	if flags.NArg() != 1 {
+	if len(names) != 1 {
 		return errors.New("usage: wt route check <app>")
 	}
 
-	info, err := routeApp(cfg, flags.Arg(0))
+	info, err := routeApp(cfg, names[0])
 	if err != nil {
 		return err
 	}
@@ -252,11 +253,12 @@ func runDoctor(args []string) error {
 	healthPath := flags.String("path", defaultRoutePath, "path to request")
 	timeout := flags.Duration("timeout", 8*time.Second, "probe timeout")
 
-	if err := flags.Parse(rest); err != nil {
+	names, err := parseInterspersed(flags, rest)
+	if err != nil {
 		return err
 	}
 
-	if flags.NArg() > 1 {
+	if len(names) > 1 {
 		return errors.New("usage: wt doctor [app]")
 	}
 
@@ -281,11 +283,11 @@ func runDoctor(args []string) error {
 
 	fmt.Printf("compiler: %v\n", caps.Compiler)
 
-	if flags.NArg() == 0 {
+	if len(names) == 0 {
 		return nil
 	}
 
-	info, err := routeApp(cfg, flags.Arg(0))
+	info, err := routeApp(cfg, names[0])
 	if err != nil {
 		return err
 	}

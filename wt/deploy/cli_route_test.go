@@ -68,6 +68,31 @@ func TestRunRouteCheck(t *testing.T) {
 	}
 }
 
+func TestRunRouteCheckFlagsAfterApp(t *testing.T) {
+	var probed string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apps/demo":
+			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
+		case "/capabilities":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			probed = r.URL.Path
+		}
+	}))
+
+	defer server.Close()
+
+	if err := runRoute([]string{"check", "demo", "--path", "/route", testHostFlag, server.URL}); err != nil || probed != "/route" {
+		t.Errorf("route check probed %q: %v", probed, err)
+	}
+
+	if err := runDoctor([]string{"demo", "--path", "/doctor", testHostFlag, server.URL}); err != nil || probed != "/doctor" {
+		t.Errorf("doctor probed %q: %v", probed, err)
+	}
+}
+
 func TestRunRouteCheckMissing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

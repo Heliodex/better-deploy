@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,36 +11,26 @@ import (
 
 type storageQueryResponse struct {
 	Columns []string `json:"columns"`
-	Rows [][]any `json:"rows"`
+	Rows [][]jsontext.Value `json:"rows"`
 	RowsAffected int64 `json:"rows_affected"`
 	LastInsertID int64 `json:"last_insert_id"`
 	Truncated bool `json:"truncated"`
 }
 
-func formatDBValue(value any) string {
-	if value == nil {
+// formatDBValue renders one JSON cell. Only strings are decoded, so a large integer keeps every digit.
+func formatDBValue(value jsontext.Value) string {
+	switch value.Kind() {
+	case jsontext.KindNull:
 		return "NULL"
+	case jsontext.KindString:
+		var text string
+
+		if err := json.Unmarshal(value, &text); err == nil {
+			return text
+		}
 	}
 
-	switch typed := value.(type) {
-	case bool:
-		if typed {
-			return "true"
-		}
-
-		return "false"
-	case float64:
-		return fmt.Sprintf("%v", typed)
-	case string:
-		return typed
-	default:
-		data, err := json.Marshal(typed)
-		if err != nil {
-			return fmt.Sprint(typed)
-		}
-
-		return string(data)
-	}
+	return string(value)
 }
 
 // runDBExec runs one write SQL statement on an app's remote database.
@@ -48,13 +39,14 @@ func runDBExec(cfg clientOptions, name string, args []string) error {
 	sqlText := flags.String("sql", "", "SQL statement to run")
 	paramsJSON := flags.String("params", "", "JSON array of bound parameters")
 
-	if err := flags.Parse(args); err != nil {
+	words, err := parseInterspersed(flags, args)
+	if err != nil {
 		return err
 	}
 
 	statement := strings.TrimSpace(*sqlText)
-	if statement == "" && flags.NArg() > 0 {
-		statement = strings.Join(flags.Args(), " ")
+	if statement == "" {
+		statement = strings.Join(words, " ")
 	}
 
 	if statement == "" {
@@ -64,7 +56,7 @@ func runDBExec(cfg clientOptions, name string, args []string) error {
 	payload := map[string]any{"sql": statement}
 
 	if strings.TrimSpace(*paramsJSON) != "" {
-		var params []any
+		var params []jsontext.Value
 
 		if err := json.Unmarshal([]byte(*paramsJSON), &params); err != nil {
 			return fmt.Errorf("parse --params: %w", err)
@@ -111,13 +103,14 @@ func runDBQuery(cfg clientOptions, name string, args []string) error {
 	paramsJSON := flags.String("params", "", "JSON array of bound parameters")
 	maxRows := flags.Int("max-rows", 0, "maximum rows to return (server default applies when 0)")
 
-	if err := flags.Parse(args); err != nil {
+	words, err := parseInterspersed(flags, args)
+	if err != nil {
 		return err
 	}
 
 	statement := strings.TrimSpace(*sqlText)
-	if statement == "" && flags.NArg() > 0 {
-		statement = strings.Join(flags.Args(), " ")
+	if statement == "" {
+		statement = strings.Join(words, " ")
 	}
 
 	if statement == "" {
@@ -127,7 +120,7 @@ func runDBQuery(cfg clientOptions, name string, args []string) error {
 	payload := map[string]any{"sql": statement}
 
 	if strings.TrimSpace(*paramsJSON) != "" {
-		var params []any
+		var params []jsontext.Value
 
 		if err := json.Unmarshal([]byte(*paramsJSON), &params); err != nil {
 			return fmt.Errorf("parse --params: %w", err)
