@@ -261,6 +261,19 @@ func (s *supervisor) registerDeploymentRun(run *deploymentRun) {
 	s.deployRuns[deploymentKey(run.app, run.id)] = run
 }
 
+// cancelDeploymentRuns cancels every run of one app that has not started installing.
+func (s *supervisor) cancelDeploymentRuns(app string) {
+	s.deployRunsMu.Lock()
+
+	defer s.deployRunsMu.Unlock()
+
+	for _, run := range s.deployRuns {
+		if run.app == app {
+			run.cancel()
+		}
+	}
+}
+
 // runDeployment installs a staged bundle, records it and updates the run's status and log.
 func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged *stagedDeploy) {
 	defer staged.cleanup()

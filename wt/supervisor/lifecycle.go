@@ -205,6 +205,8 @@ func (s *supervisor) handleDelete(w http.ResponseWriter, r *http.Request, name s
 		purge = parsed
 	}
 
+	// Deploys waiting for the app lock would otherwise install the app again right after the delete.
+	s.cancelDeploymentRuns(name)
 	s.unregister(a)
 
 	if s.bus != nil {
