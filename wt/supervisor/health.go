@@ -202,8 +202,8 @@ func trimMessage(body []byte) string {
 }
 
 // probeHealth calls an app's health path and requires a 2xx response.
-func probeHealth(port int, path string) error {
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+func probeHealth(ctx context.Context, port int, path string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
 	if err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func (s *supervisor) checkHealth(a *app) {
 		return
 	}
 
-	err := probeHealth(port, health)
+	err := probeHealth(context.Background(), port, health)
 	if a.recordHealth(err, time.Now()) {
 		if err != nil {
 			log.Printf("app %s: health check failed: %v", a.name, err)

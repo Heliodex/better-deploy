@@ -448,6 +448,17 @@ func TestRecordHealthTransitions(t *testing.T) {
 	}
 }
 
+func listenerPort(t *testing.T, listener net.Listener) int {
+	t.Helper()
+
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listener address is %T, want TCP", listener.Addr())
+	}
+
+	return addr.Port
+}
+
 func TestProbeHealthDoesNotFollowRedirects(t *testing.T) {
 	var followed atomic.Bool
 
@@ -459,7 +470,7 @@ func TestProbeHealthDoesNotFollowRedirects(t *testing.T) {
 	app := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
 	defer app.Close()
 
-	if err := probeHealth(app.Listener.Addr().(*net.TCPAddr).Port, "/"); err == nil {
+	if err := probeHealth(t.Context(), listenerPort(t, app.Listener), "/"); err == nil {
 		t.Error("a redirect counted as healthy")
 	}
 

@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -713,7 +711,7 @@ func (s *supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.
 
 	target := fmt.Sprintf("http://127.0.0.1:%d%s", port, health)
 
-	var lastFailure string
+	var lastErr error
 
 	for wait := 50 * time.Millisecond; ; {
 		select {
@@ -722,38 +720,23 @@ func (s *supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.
 		default:
 		}
 
-		timeout := min(healthCheckTimeout, max(time.Until(deadline), time.Millisecond))
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			cancel()
-			return err
-		}
-
-		response, err := healthClient.Do(request)
+		ctx, cancel := context.WithTimeout(context.Background(), max(time.Until(deadline), time.Millisecond))
+		err := probeHealth(ctx, port, health)
+		cutShort := ctx.Err() != nil
 
 		cancel()
 
 		if err == nil {
-			body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
-			_ = response.Body.Close()
+			return nil
+		}
 
-			if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
-				return nil
-			}
-
-			lastFailure = fmt.Sprintf("status %s: %s", response.Status, strings.TrimSpace(string(body)))
-		} else {
-			lastFailure = err.Error()
+		// The deadline can cut the final probe short, which says less than the one before it.
+		if lastErr == nil || !cutShort {
+			lastErr = err
 		}
 
 		if time.Now().After(deadline) {
-			if lastFailure != "" {
-				return fmt.Errorf("no healthy response on %s within %s (last: %s)", target, limit, lastFailure)
-			}
-
-			return fmt.Errorf("no response on %s within %s", target, limit)
+			return fmt.Errorf("no healthy response on %s within %s (last: %w)", target, limit, lastErr)
 		}
 
 		time.Sleep(wait)
