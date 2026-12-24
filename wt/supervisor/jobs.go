@@ -142,8 +142,6 @@ func (s *jobStore) close() {
 	s.cancelFunc()
 }
 
-// writeJobActionError maps a job action failure to its HTTP status.
-
 // close shuts down every app's worker. The stores stay registered, so requests that are still draining can enqueue jobs for the next start.
 func (m *jobManager) close() {
 	if m == nil {
@@ -224,11 +222,7 @@ func normaliseJobConcurrency(value int) int {
 		return jobDefaultConcurrency
 	}
 
-	if value > jobMaxConcurrency {
-		return jobMaxConcurrency
-	}
-
-	return value
+	return min(value, jobMaxConcurrency)
 }
 
 // setConcurrency clamps and applies a new worker limit.
@@ -289,9 +283,7 @@ func pruneTerminalJobs(jobs []appJob) []appJob {
 		out = append(out, job)
 	}
 
-	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
-		out[left], out[right] = out[right], out[left]
-	}
+	slices.Reverse(out)
 
 	return out
 }

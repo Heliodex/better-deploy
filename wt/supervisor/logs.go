@@ -515,8 +515,3 @@ func (l *appLog) tailAndSubscribe(n int, filter logFilter) ([]logEntry, chan log
 func (l *appLog) tail(n int) ([]logEntry, error) {
 	return l.tailFiltered(n, logFilter{})
 }
-
-// parseLogLine splits a stamped line into its time and message.
-func parseLogLine(line string) logEntry {
-	return parseSourcedLogLine(line, "app")
-}

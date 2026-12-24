@@ -45,6 +45,7 @@ func handleJobsCollection(w http.ResponseWriter, r *http.Request, store *jobStor
 	}
 }
 
+// writeJobActionError maps a job action failure to its HTTP status.
 func writeJobActionError(w http.ResponseWriter, err error) {
 	status := http.StatusConflict
 

@@ -13,16 +13,7 @@ func journalSizeLimit(quotaBytes int64) int64 {
 		return defaultJournalSizeLimit
 	}
 
-	limit := quotaBytes / 8
-	if limit < minJournalSizeLimit {
-		return minJournalSizeLimit
-	}
-
-	if limit > defaultJournalSizeLimit {
-		return defaultJournalSizeLimit
-	}
-
-	return limit
+	return min(max(quotaBytes/8, minJournalSizeLimit), defaultJournalSizeLimit)
 }
 
 // parseStorageMigrationTimeout validates the host-wide deadline for a migration. It defaults to five minutes and stays within one second and one hour.
@@ -92,16 +83,7 @@ func walAutoCheckpoint(quotaBytes int64) int {
 		return storageWALAutoCheckpoint
 	}
 
-	pages := quotaBytes / storagePageSize / 4
-	if pages < 16 {
-		return 16
-	}
-
-	if pages > storageWALAutoCheckpoint {
-		return storageWALAutoCheckpoint
-	}
-
-	return int(pages)
+	return int(min(max(quotaBytes/storagePageSize/4, 16), storageWALAutoCheckpoint))
 }
 
 // storageDSN applies the hardened pragmas to every physical connection through the driver DSN.

@@ -185,17 +185,12 @@ func newEventBus() *eventBus {
 	}
 }
 
-// topics normalises an optional topic filter.
-func topics(topic string) string {
-	return strings.TrimSpace(topic)
-}
-
 // subscribe atomically snapshots the replay window and registers the live channel.
 // A nil since means live only; a non-nil since replays events newer than it.
 func (b *eventBus) subscribe(app, topic string, since *int64) (sub *busSubscriber, replay []busEvent, oldest int64, gap bool) {
 	log := b.log(app)
 	sub = &busSubscriber{
-		topic: topics(topic),
+		topic: strings.TrimSpace(topic),
 		ch: make(chan busEvent, eventSubBuffer),
 	}
 

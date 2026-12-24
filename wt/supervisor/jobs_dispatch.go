@@ -88,7 +88,7 @@ func (s *jobStore) complete(claimed appJob, status int, failure error) {
 }
 
 // finished frees a worker slot and wakes the dispatcher.
-func (s *jobStore) finished(_ string) {
+func (s *jobStore) finished() {
 	s.mu.Lock()
 	if s.running > 0 {
 		s.running--
@@ -182,14 +182,13 @@ func (s *jobStore) runJob(job appJob) (int, error) {
 
 // execute runs one job and records its outcome.
 func (s *jobStore) execute(job appJob) {
-	defer s.finished(job.ID)
+	defer s.finished()
 
 	status, failure := s.runJob(job)
 
 	s.complete(job, status, failure)
 }
 
-// dispatch claims due jobs up to the concurrency limit and starts one goroutine per job.
 // dispatch claims due jobs up to the concurrency limit and starts one goroutine per job.
 func (s *jobStore) dispatch() bool {
 	now := time.Now().UTC()

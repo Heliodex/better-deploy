@@ -260,25 +260,25 @@ func TestHubBroadcast(t *testing.T) {
 }
 
 func TestParseLogLineReadsLegacyLinesAsInfo(t *testing.T) {
-	if legacy := parseLogLine("2026-10-28T21:00:00Z Serving HTTP on http://127.0.0.1:8080/"); legacy.Level != "info" || legacy.Source != "app" || legacy.Message != "Serving HTTP on http://127.0.0.1:8080/" {
+	if legacy := parseSourcedLogLine("2026-10-28T21:00:00Z Serving HTTP on http://127.0.0.1:8080/", "app"); legacy.Level != "info" || legacy.Source != "app" || legacy.Message != "Serving HTTP on http://127.0.0.1:8080/" {
 		t.Errorf("legacy line parsed as %+v", legacy)
 	}
 
-	if stamped := parseLogLine("2026-10-28T21:00:00Z ERROR broke"); stamped.Level != "error" || stamped.Source != "app" || stamped.Message != "broke" {
+	if stamped := parseSourcedLogLine("2026-10-28T21:00:00Z ERROR broke", "app"); stamped.Level != "error" || stamped.Source != "app" || stamped.Message != "broke" {
 		t.Errorf("leveled line parsed as %+v", stamped)
 	}
 }
 
 func TestParseLogLineToleratesLegacyLines(t *testing.T) {
-	if legacy := parseLogLine("Serving HTTP on http://127.0.0.1:8080/"); legacy.Time != "" || legacy.Message != "Serving HTTP on http://127.0.0.1:8080/" {
+	if legacy := parseSourcedLogLine("Serving HTTP on http://127.0.0.1:8080/", "app"); legacy.Time != "" || legacy.Message != "Serving HTTP on http://127.0.0.1:8080/" {
 		t.Errorf("legacy line parsed as %+v", legacy)
 	}
 
-	if appStamp := parseLogLine("2026/10/28 14:20:11 app says hi"); appStamp.Time != "" || appStamp.Message != "2026/10/28 14:20:11 app says hi" {
+	if appStamp := parseSourcedLogLine("2026/10/28 14:20:11 app says hi", "app"); appStamp.Time != "" || appStamp.Message != "2026/10/28 14:20:11 app says hi" {
 		t.Errorf("app-stamped line parsed as %+v", appStamp)
 	}
 
-	if stamped := parseLogLine("2026-10-28T18:20:11.5Z hello world"); stamped.Time != "2026-10-28T18:20:11.5Z" || stamped.Message != "hello world" {
+	if stamped := parseSourcedLogLine("2026-10-28T18:20:11.5Z hello world", "app"); stamped.Time != "2026-10-28T18:20:11.5Z" || stamped.Message != "hello world" {
 		t.Errorf("stamped line parsed as %+v", stamped)
 	}
 }
