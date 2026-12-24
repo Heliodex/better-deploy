@@ -16,17 +16,22 @@ const (
 	wakeLockTimeout = 2 * time.Second
 )
 
+// idleEligibleLocked reports whether the idle monitor may stop the app. The caller holds a.mu.
+func (a *app) idleEligibleLocked() bool {
+	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
+		return false
+	}
+
+	return len(a.cfg.Schedule) == 0 && a.cmd != nil && !a.exited && a.inflight == 0
+}
+
 // idleDue reports whether a running app has been idle long enough. The caller must not hold a.mu.
 func (a *app) idleDue(now time.Time) bool {
 	a.mu.Lock()
 
 	defer a.mu.Unlock()
 
-	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
-		return false
-	}
-
-	if len(a.cfg.Schedule) > 0 || a.cmd == nil || a.exited || a.inflight > 0 {
+	if !a.idleEligibleLocked() {
 		return false
 	}
 
@@ -53,11 +58,7 @@ func (a *app) markIdleStopped() bool {
 
 	defer a.mu.Unlock()
 
-	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
-		return false
-	}
-
-	if len(a.cfg.Schedule) > 0 || a.cmd == nil || a.exited || a.inflight > 0 {
+	if !a.idleEligibleLocked() {
 		return false
 	}
 
