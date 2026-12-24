@@ -220,8 +220,7 @@ func applyConfigPatch(cfg appConfig, patch appConfigPatch) appConfig {
 	return cfg
 }
 
-// persistAppConfig writes app.json with the tenant-appropriate permission. The optional mode keeps
-// existing trusted callers working while untrusted PATCHes write the file 0600 from the start.
+
 // persistAppConfig writes app.json with the tenant-appropriate permission.
 func persistAppConfig(dir string, cfg appConfig, mode string) error {
 	data, err := json.Marshal(cfg)
