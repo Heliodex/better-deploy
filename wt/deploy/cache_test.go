@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -62,6 +63,55 @@ func TestBundleCanOmitComponent(t *testing.T) {
 
 	if len(names) != 2 {
 		t.Errorf("bundle entries = %v, want app.json and static/index.html", names)
+	}
+}
+
+// bundledManifest returns the app.json packed for m.
+func bundledManifest(t *testing.T, dir string, m manifest) string {
+	t.Helper()
+
+	data, err := bundle(dir, m, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader := tar.NewReader(gz)
+
+	if _, err := reader.Next(); err != nil {
+		t.Fatal(err)
+	}
+
+	packed, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(packed)
+}
+
+func TestBundleCarriesEnvOverrides(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","env":{"FOO":"old","KEEP":"yes"}}`)
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	applyDeployEnv(&m, map[string]string{"BAR": "added", "FOO": "new"})
+
+	packed := bundledManifest(t, dir, m)
+
+	for _, want := range []string{`"FOO": "new"`, `"BAR": "added"`, `"KEEP": "yes"`} {
+		if !strings.Contains(packed, want) {
+			t.Errorf("bundled app.json lacks %s: %s", want, packed)
+		}
 	}
 }
 

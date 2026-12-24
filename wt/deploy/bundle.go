@@ -12,8 +12,7 @@ import (
 	"path/filepath"
 )
 
-// bundle packs app.json, the component files and static output into a gzipped tarball for upload.
-// manifestJSON preserves app.json fields the deploy tool does not model, while applying name and host overrides.
+// manifestJSON preserves app.json fields the deploy tool does not model, while applying name, host, runtime and env overrides.
 func manifestJSON(dir string, m manifest) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "app.json"))
 	if err != nil {
@@ -36,6 +35,10 @@ func manifestJSON(dir string, m manifest) ([]byte, error) {
 
 	if m.Runtime != "" {
 		values["runtime"] = m.Runtime
+	}
+
+	if m.Env != nil {
+		values["env"] = m.Env
 	}
 
 	return json.Marshal(values, jsontext.WithIndent("  "))
@@ -130,6 +133,7 @@ func writeTarPath(tw *tar.Writer, name, path string) error {
 	return err
 }
 
+// bundle packs app.json, the component files and static output into a gzipped tarball for upload.
 func bundle(dir string, m manifest, includeComponent bool) ([]byte, error) {
 	var buf bytes.Buffer
 
