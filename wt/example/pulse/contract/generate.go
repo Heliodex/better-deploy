@@ -1,5 +1,4 @@
-// Package contract holds the request and response types generated from the Valibot schemas. Regenerate them with go generate ./contract/ from the app directory.
+// Package contract holds the request and response types generated from the Valibot schemas. wt-deploy regenerates them before a component build; go generate ./contract/ does the same from the app directory.
 package contract
 
-//go:generate sh -c "cd ../web && bun run contract"
-//go:generate sh -c "go tool go-jsonschema --package contract --struct-name-from-title --capitalization ID --capitalization URL --capitalization MS --capitalization OK -o contract.gen.go schemas/*.json"
+//go:generate go run -C ../../../deploy . contract --dir ../example/pulse
