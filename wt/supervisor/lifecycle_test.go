@@ -102,6 +102,17 @@ func TestAppStopAndStart(t *testing.T) {
 func TestDeleteAppKeepsStateByDefault(t *testing.T) {
 	s := newLifecycleSupervisor(t)
 	a := spawnTestApp(t, s, "demo")
+	s.storage = &storageServer{
+		kv: newKVStore(),
+	}
+
+	if err := s.storage.kv.set("demo", kvRequest{
+		Key: "key",
+		Value: "value",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	appDir := a.dir
 	stateFile := filepath.Join(s.cfg.stateDir, "demo", "data.txt")
 
@@ -129,6 +140,10 @@ func TestDeleteAppKeepsStateByDefault(t *testing.T) {
 
 	if _, err := os.Stat(appDir); !os.IsNotExist(err) {
 		t.Errorf("app directory still exists: %v", err)
+	}
+
+	if s.storage.kv.get("demo", "key").Found {
+		t.Error("KV data survived the delete")
 	}
 
 	if _, err := os.Stat(stateFile); err != nil {

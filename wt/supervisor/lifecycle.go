@@ -213,6 +213,11 @@ func (s *supervisor) handleDelete(w http.ResponseWriter, r *http.Request, name s
 
 	s.drainAndStop(a, "delete")
 
+	// KV data is ephemeral, so it goes with the app even when durable state is kept.
+	if s.storage != nil {
+		s.storage.kv.drop(name)
+	}
+
 	if a.logs != nil {
 		a.logs.close()
 	}
