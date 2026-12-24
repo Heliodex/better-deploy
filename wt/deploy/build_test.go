@@ -360,6 +360,38 @@ func TestPrepareBuildsRebuildsStaticAfterRegistryChange(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildsWithoutWasmtime(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.cwasm"), "stale")
+
+	cfg := &deployConfig{
+		dir: dir,
+		wasmtime: filepath.Join(dir, "missing-wasmtime"),
+		target: testTarget,
+	}
+
+	if _, err := prepareBuilds(cfg, manifest{
+		Name: testAppName,
+		BuildComponent: "printf wasm > main.wasm",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if fileExists(filepath.Join(dir, "main.cwasm")) {
+		t.Error("stale main.cwasm was kept without a compiler")
+	}
+
+	info, err := readArtifactFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.WasmSHA256 != digestOf("wasm") || info.Epoch || info.Wasmtime != "" {
+		t.Errorf("artifact = %+v, want only the wasm digest and size", info)
+	}
+}
+
 func TestPrepareBuildsReusesMatchingArtifact(t *testing.T) {
 	dir := t.TempDir()
 

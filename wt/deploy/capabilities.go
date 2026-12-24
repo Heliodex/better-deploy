@@ -61,7 +61,12 @@ func printRuntimePlan(pre deployPreflight, hasCwasm bool) {
 	}
 
 	if !hasCwasm {
-		fmt.Fprintln(os.Stderr, "casm: none uploaded; supervisor will compile main.wasm")
+		if pre.Capabilities.Compiler {
+			fmt.Fprintln(os.Stderr, "casm: none uploaded; supervisor will compile main.wasm")
+		} else {
+			fmt.Fprintln(os.Stderr, "casm: none uploaded and supervisor has no compiler; deploy may fail")
+		}
+
 		return
 	}
 
