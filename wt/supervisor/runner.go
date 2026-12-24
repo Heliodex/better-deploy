@@ -421,14 +421,15 @@ func (r *runnerServer) shutdown() {
 	_ = os.Remove(r.socket)
 }
 
-func (r *runnerServer) signal(id string, signal syscall.Signal) {
+// stop asks one app to exit.
+func (r *runnerServer) stop(id string) {
 	r.mu.Lock()
 
 	app := r.apps[id]
 
 	r.mu.Unlock()
 
-	if app == nil || signal == 0 {
+	if app == nil {
 		return
 	}
 
@@ -438,7 +439,7 @@ func (r *runnerServer) signal(id string, signal syscall.Signal) {
 
 	app.mu.Unlock()
 
-	_ = syscall.Kill(pid, signal)
+	_ = syscall.Kill(pid, syscall.SIGTERM)
 }
 
 // snapshotApps returns a name-sorted copy of every app the runner owns.
@@ -467,10 +468,6 @@ func (r *runnerServer) snapshotApps() []runnerAppInfo {
 	})
 
 	return out
-}
-
-func (r *runnerServer) stop(id string) {
-	r.signal(id, syscall.SIGTERM)
 }
 
 // waitApp reaps one app process, closes its pipes and announces the exit.
@@ -587,7 +584,7 @@ func (r *runnerServer) start(request runnerStartRequest) {
 }
 
 // handleRequest dispatches one runner protocol request.
-func (r *runnerServer) handleRequest(_ net.Conn, request runnerRequest) {
+func (r *runnerServer) handleRequest(request runnerRequest) {
 	id := request.ID
 
 	switch request.Op {
@@ -596,8 +593,6 @@ func (r *runnerServer) handleRequest(_ net.Conn, request runnerRequest) {
 	case runnerOpShutdown:
 		r.shutdown()
 		os.Exit(0)
-	case runnerOpSignal:
-		r.signal(id, syscall.Signal(request.Signal))
 	case runnerOpSnapshot:
 		r.send(runnerEvent{
 			Op: runnerOpSnapshot,
@@ -664,7 +659,7 @@ func (r *runnerServer) handleConnection(conn net.Conn) {
 			continue
 		}
 
-		r.handleRequest(conn, request)
+		r.handleRequest(request)
 	}
 
 	if err := scanner.Err(); err != nil {

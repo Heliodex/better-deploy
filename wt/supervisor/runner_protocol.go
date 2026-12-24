@@ -66,7 +66,6 @@ type (
 		ID string `json:"id,omitempty"`
 		App string `json:"app,omitempty"`
 		Start *runnerStartRequest `json:"start,omitempty"`
-		Signal int `json:"signal,omitempty"`
 	}
 )
 
@@ -77,7 +76,6 @@ const (
 	runnerOpOutput = "output"
 	runnerOpPort = "port"
 	runnerOpShutdown = "shutdown"
-	runnerOpSignal = "signal"
 	runnerOpSnapshot = "snapshot"
 
 	// Request operations sent from the supervisor to the runner.
