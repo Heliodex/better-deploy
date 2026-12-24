@@ -243,23 +243,9 @@ func isComponentSource(_ string, entry os.DirEntry) bool {
 	return slices.Contains(goToolchainSources, filepath.Ext(name))
 }
 
-// isModuleSource keeps the build files of a replaced local module, excluding tests and generated Go.
-func isModuleSource(_ string, entry os.DirEntry) bool {
-	name := entry.Name()
-	if strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, ".gen.go") {
-		return false
-	}
-
-	switch name {
-	case "go.mod", "go.sum", "go.work", "go.work.sum":
-		return true
-	}
-
-	if filepath.Ext(name) == ".sh" {
-		return true
-	}
-
-	return slices.Contains(goToolchainSources, filepath.Ext(name))
+// isModuleSource also keeps the shell scripts of a replaced local module, such as the binding generator.
+func isModuleSource(path string, entry os.DirEntry) bool {
+	return filepath.Ext(entry.Name()) == ".sh" || isComponentSource(path, entry)
 }
 
 // localReplaceDirs returns absolute local paths from the module's go.mod replace directives, so the shared SDK cannot fall outside a cache key.
