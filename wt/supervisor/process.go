@@ -490,24 +490,27 @@ func (s *supervisor) storedAppConfig(info runnerAppInfo, name string, cfg appCon
 	return normalised
 }
 
+// loadedAppConfig reads an app's config, preferring the one its running process was started with.
+func (s *supervisor) loadedAppConfig(name string, info runnerAppInfo) (appConfig, error) {
+	cfg, err := readAppConfig(filepath.Join(s.cfg.appsDir, name), name, s.cfg.domain, s.cfg.tenantMode)
+	if err != nil {
+		return appConfig{}, err
+	}
+
+	return s.storedAppConfig(info, name, cfg), nil
+}
+
 // loadAppEntry adopts the running app with this name, or creates it from its directory. Invalid apps are logged and skipped.
 // An adopted app is removed from snapshot, so whatever remains in snapshot afterwards has no app directory.
 func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo) {
+	// The runner records the directory a process was launched from. After a deploy that is the upload directory, which has since been renamed to the live one.
 	dir := filepath.Join(s.cfg.appsDir, name)
 	info, running := snapshot[name]
 
-	if running && info.Dir != "" {
-		dir = info.Dir
-	}
-
-	cfg, err := readAppConfig(dir, name, s.cfg.domain, s.cfg.tenantMode)
+	cfg, err := s.loadedAppConfig(name, info)
 	if err != nil {
 		log.Printf("app %s: %v (skipped)", name, err)
 		return
-	}
-
-	if running {
-		cfg = s.storedAppConfig(info, name, cfg)
 	}
 
 	cfg = s.withoutReservedWildcards(cfg)
@@ -543,8 +546,102 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 	s.register(a)
 }
 
+// adoptableProcesses picks the live process of each app from the runner snapshot and stops the rest.
+// A handover during a deploy leaves two processes for one app, or one that never finished starting.
+func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
+	live := map[string]runnerAppInfo{}
+
+	discard := func(info runnerAppInfo, reason string) {
+		log.Printf("app %s: %s; stopping pid %d", info.Name, reason, info.PID)
+
+		_ = s.runner.Stop(info.ID)
+	}
+
+	for _, info := range s.runnerSnapshot {
+		if info.Port == 0 {
+			discard(info, "still starting at the handover")
+			continue
+		}
+
+		// An upload directory that still exists was never installed.
+		if info.Dir != filepath.Join(s.cfg.appsDir, info.Name) && existsPath(info.Dir) {
+			discard(info, "not installed before the handover")
+			continue
+		}
+
+		other, ok := live[info.Name]
+		if !ok {
+			live[info.Name] = info
+			continue
+		}
+
+		if other.Started.After(info.Started) {
+			info, other = other, info
+		}
+
+		live[info.Name] = info
+
+		discard(other, "replaced by a newer version")
+	}
+
+	return live
+}
+
+// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups no process uses.
+func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
+	if s.cgroups != nil {
+		keep := map[string]bool{}
+
+		for _, info := range s.runnerSnapshot {
+			keep[info.ID] = true
+			// Supervisors before per-launch cgroups named them after the app.
+			keep[info.Name] = true
+		}
+
+		s.cgroups.prune(keep)
+	}
+
+	if s.egress == nil || len(s.runnerSnapshot) == 0 {
+		return nil
+	}
+
+	var launches []egressLaunch
+
+	for _, info := range s.runnerSnapshot {
+		if info.UID <= 0 {
+			continue
+		}
+
+		launch := egressLaunch{
+			app: info.Name,
+			id: info.ID,
+			uid: info.UID,
+			port: info.Port,
+		}
+
+		// A process that is about to be stopped may reach nothing in the meantime.
+		cfg, err := s.loadedAppConfig(info.Name, info)
+		launch.rejectAll = err != nil || live[info.Name].ID != info.ID || !existsPath(filepath.Join(s.cfg.appsDir, info.Name))
+
+		if err == nil && cfg.Network != "storage" {
+			continue
+		}
+
+		launch.extra = cfg.Egress
+		launches = append(launches, launch)
+	}
+
+	return s.egress.adopt(launches)
+}
+
 // loadApps reads the apps directory, adopts runner processes and creates the rest, asleep when they have an idle timeout.
 func (s *supervisor) loadApps() error {
+	snapshot := s.adoptableProcesses()
+
+	if err := s.adoptIsolation(snapshot); err != nil {
+		return fmt.Errorf("restore egress rules: %w", err)
+	}
+
 	entries, err := os.ReadDir(s.cfg.appsDir)
 	if os.IsNotExist(err) {
 		return os.MkdirAll(s.cfg.appsDir, 0o755)
@@ -552,12 +649,6 @@ func (s *supervisor) loadApps() error {
 
 	if err != nil {
 		return err
-	}
-
-	snapshot := map[string]runnerAppInfo{}
-
-	for _, info := range s.runnerSnapshot {
-		snapshot[info.Name] = info
 	}
 
 	for _, entry := range entries {
@@ -570,7 +661,7 @@ func (s *supervisor) loadApps() error {
 	}
 
 	for name, info := range snapshot {
-		log.Printf("app %s: running without an app directory; stopping it", name)
+		log.Printf("app %s: running without a valid app directory; stopping it", name)
 
 		_ = s.runner.Stop(info.ID)
 	}

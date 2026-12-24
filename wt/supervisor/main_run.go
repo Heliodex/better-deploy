@@ -45,6 +45,7 @@ func configureUntrusted(s *supervisor, cfg config) {
 	}
 
 	s.egress.setInternal(fetchIP, fetchPort)
+	s.egress.dropRetired()
 
 	s.quota = newDataQuota(cfg.dataQuotaMode, cfg.dataQuotaFS, cfg.stateDir, cfg.setquota, cfg.findmnt, nil)
 }

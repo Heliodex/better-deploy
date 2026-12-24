@@ -35,6 +35,14 @@ type (
 		v4, v6 egressInstalled
 	}
 
+	// egressLaunch is one process a handover adopted. A launch with rejectAll may reach nothing.
+	egressLaunch struct {
+		app, id string
+		uid, port int
+		extra []egressRule
+		rejectAll bool
+	}
+
 	egressRun func(args ...string) error
 
 	// egressManager owns the IPv4 and IPv6 chains and the rules for each app. The runners are injectable so tests never touch a live firewall.
@@ -53,6 +61,8 @@ type (
 const (
 	egressChain = "WT-EGRESS"
 	egressChain6 = "WT-EGRESS6"
+	// egressRetired is appended to the previous supervisor's chains while a handover replaces them.
+	egressRetired = "-OLD"
 )
 
 // commandRunner executes one iptables invocation and includes its output in the error.
@@ -402,4 +412,73 @@ func (m *egressManager) add(app, launch string, uid, appPort int, extra ...egres
 	}
 
 	return m.install(app, launch, uid, m.launchRules(uid, appPort, extra4, extra6))
+}
+
+// dropRetired removes chains left by a handover, which only exist while one is replacing them or after it failed.
+func (m *egressManager) dropRetired() {
+	for _, chain := range []struct {
+		name string
+		run egressRun
+	}{
+		{egressChain + egressRetired, m.run4},
+		{egressChain6 + egressRetired, m.run6},
+	} {
+		_ = chain.run("-w", "-D", "OUTPUT", "-j", chain.name)
+		_ = chain.run("-w", "-F", chain.name)
+		_ = chain.run("-w", "-X", chain.name)
+	}
+}
+
+// adopt replaces the previous supervisor's chains with rules for the launches that survived a handover.
+// The old chains keep filtering under a retired name until the new ones are complete and hooked, so no launch is ever unrestricted. After an error the old chains stay in place and the caller must stop the apps.
+func (m *egressManager) adopt(launches []egressLaunch) error {
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
+
+	type family struct {
+		name string
+		run egressRun
+		ready *bool
+	}
+
+	families := []family{{egressChain, m.run4, &m.chainReady}}
+
+	if m.ipv6 {
+		families = append(families, family{egressChain6, m.run6, &m.chain6})
+	}
+
+	for _, chain := range families {
+		// The previous supervisor has no chain if it never installed a rule. If the rename failed for another reason, creating the chain fails too.
+		_ = chain.run("-w", "-E", chain.name, chain.name+egressRetired)
+
+		if err := chain.run("-w", "-N", chain.name); err != nil {
+			return fmt.Errorf("create egress chain %s: %w", chain.name, err)
+		}
+	}
+
+	for _, launch := range launches {
+		var rules egressLaunchRules
+
+		if !launch.rejectAll {
+			v4, v6 := splitEgress(launch.extra)
+			rules = m.launchRules(launch.uid, launch.port, v4, v6)
+		}
+
+		if err := m.install(launch.app, launch.id, launch.uid, rules); err != nil {
+			return err
+		}
+	}
+
+	for _, chain := range families {
+		if err := chain.run("-w", "-I", "OUTPUT", "-j", chain.name); err != nil {
+			return fmt.Errorf("hook egress chain %s into OUTPUT: %w", chain.name, err)
+		}
+
+		*chain.ready = true
+	}
+
+	m.dropRetired()
+
+	return nil
 }
