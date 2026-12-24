@@ -2,11 +2,14 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -96,5 +99,31 @@ func TestArchiveDataWritesRegularFilesAndDirectories(t *testing.T) {
 
 	if _, ok := entries["link"]; ok {
 		t.Fatalf("archive entries = %v, want the symlink skipped", entries)
+	}
+}
+
+func TestArchiveDataSkipsVanishingFiles(t *testing.T) {
+	dir := t.TempDir()
+	out := t.TempDir()
+
+	defer churnFiles(t, dir)()
+
+	for i := range 20 {
+		if err := archiveData(dir, filepath.Join(out, strconv.Itoa(i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestCopyDataFilePadsShrunkenFile keeps the archive valid when a file is truncated after its header was written.
+func TestCopyDataFilePadsShrunkenFile(t *testing.T) {
+	var out bytes.Buffer
+
+	if err := copyPadded(&out, strings.NewReader("ab"), 4); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := out.String(); got != "ab\x00\x00" {
+		t.Errorf("copied %q, want the content padded with zeros", got)
 	}
 }
