@@ -107,8 +107,9 @@ function rowKey(event: KeyboardEvent, entry: LogEntry): void {
 			<option value="error">Error and above</option>
 			<option value="fatal">Fatal only</option>
 		</select>
-		<select aria-label="Lines to show" class="field" onchange={changeLines}>
+		<select aria-label="Lines to show" class="field" onchange={changeLines} value={tail}>
 			<option value={100}>100 lines</option>
+			<option value={200}>200 lines</option>
 			<option value={500}>500 lines</option>
 			<option value={2000}>2000 lines</option>
 		</select>
