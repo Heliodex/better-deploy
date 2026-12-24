@@ -113,7 +113,6 @@ func (s *supervisor) handleIdentityLogin(w http.ResponseWriter, r *http.Request)
 	var request identityLoginRequest
 
 	if err := json.UnmarshalRead(r.Body, &request); err != nil {
-		limiter.fail(key, now)
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 
 		return
@@ -121,7 +120,6 @@ func (s *supervisor) handleIdentityLogin(w http.ResponseWriter, r *http.Request)
 
 	user, err := s.identity.authenticate(request.Email, request.Password)
 	if err != nil {
-		limiter.fail(key, now)
 		writeIdentityError(w, err)
 
 		return

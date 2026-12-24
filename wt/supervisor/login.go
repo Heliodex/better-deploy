@@ -52,37 +52,6 @@ func nextLoginAttempt(attempt loginAttempt, now time.Time) loginAttempt {
 	return attempt
 }
 
-// allow reports whether another attempt is permitted and how long to wait when it is not.
-func (l *loginLimiter) allow(key string, now time.Time) (bool, time.Duration) {
-	l.mu.Lock()
-
-	defer l.mu.Unlock()
-
-	if len(l.attempts) >= loginMaxTrackedAddresses {
-		l.pruneLocked(now)
-	}
-
-	attempt, tracked := l.attempts[key]
-	usingOverflow := !tracked && !l.overflow.firstFailure.IsZero()
-
-	if usingOverflow {
-		attempt = l.overflow
-	}
-
-	if attempt.blockedUntil.After(now) {
-		return false, attempt.blockedUntil.Sub(now)
-	}
-
-	if !attempt.firstFailure.IsZero() && now.Sub(attempt.firstFailure) > loginWindow {
-		if usingOverflow {
-			l.overflow = loginAttempt{}
-		} else {
-			delete(l.attempts, key)
-		}
-	}
-
-	return true, 0
-}
 
 // pruneLocked drops windows that have expired without a live lockout, so one-off addresses do not accumulate. The caller holds the lock.
 func (l *loginLimiter) pruneLocked(now time.Time) {
@@ -99,24 +68,36 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 	}
 }
 
-// fail records one failed attempt and starts a lockout at the threshold.
-func (l *loginLimiter) fail(key string, now time.Time) {
+// allow reports whether another attempt is permitted and how long to wait when it is not. A permitted attempt counts as failed until reset, so parallel attempts cannot all pass before the first one fails.
+func (l *loginLimiter) allow(key string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 
 	defer l.mu.Unlock()
 
-	_, tracked := l.attempts[key]
-
-	if !tracked && len(l.attempts) >= loginMaxTrackedAddresses {
+	if len(l.attempts) >= loginMaxTrackedAddresses || !l.overflow.firstFailure.IsZero() {
 		l.pruneLocked(now)
 	}
 
-	if _, tracked = l.attempts[key]; !tracked && (len(l.attempts) >= loginMaxTrackedAddresses || !l.overflow.firstFailure.IsZero()) {
-		l.overflow = nextLoginAttempt(l.overflow, now)
-		return
+	attempt, tracked := l.attempts[key]
+	usingOverflow := !tracked && (len(l.attempts) >= loginMaxTrackedAddresses || !l.overflow.firstFailure.IsZero())
+
+	if usingOverflow {
+		attempt = l.overflow
 	}
 
-	l.attempts[key] = nextLoginAttempt(l.attempts[key], now)
+	if attempt.blockedUntil.After(now) {
+		return false, attempt.blockedUntil.Sub(now)
+	}
+
+	attempt = nextLoginAttempt(attempt, now)
+
+	if usingOverflow {
+		l.overflow = attempt
+	} else {
+		l.attempts[key] = attempt
+	}
+
+	return true, 0
 }
 
 // reset clears an address's failure window after a successful login.
@@ -160,7 +141,6 @@ func (s *supervisor) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 
 	if err := json.UnmarshalRead(r.Body, &req); err != nil {
-		limiter.fail(key, now)
 		s.appendAudit(authIdentity{
 			Name: "anonymous",
 		}, r, "login.failed", "", http.StatusBadRequest, err.Error())
@@ -178,7 +158,6 @@ func (s *supervisor) handleLogin(w http.ResponseWriter, r *http.Request) {
 		identity, ok = s.identityForToken(token)
 
 		if !ok {
-			limiter.fail(key, now)
 			s.appendAudit(authIdentity{
 				Name: "anonymous",
 			}, r, "login.failed", "", http.StatusUnauthorized, "invalid token")
