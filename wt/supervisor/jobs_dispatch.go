@@ -159,11 +159,7 @@ func (s *jobStore) runJob(job appJob) (int, error) {
 
 	request.Header.Set(requestIDHeader, "job-"+job.ID)
 
-	client := &http.Client{
-		Timeout: jobTimeout,
-	}
-
-	response, err := client.Do(request)
+	response, err := newLoopbackClient(jobTimeout).Do(request)
 	if err != nil {
 		return 0, err
 	}

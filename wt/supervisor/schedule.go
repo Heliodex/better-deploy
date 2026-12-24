@@ -23,6 +23,16 @@ type scheduleRun struct {
 	NextRun time.Time `json:"nextRun,omitzero"`
 }
 
+// newLoopbackClient calls an app's own loopback port. It never follows redirects, because the app chooses the target and the supervisor is not bound by the app's egress rules.
+func newLoopbackClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // recordScheduleRun stores an entry's latest call, carrying the failure streak forward.
 func (a *app) recordScheduleRun(run scheduleRun, failed bool) {
 	a.mu.Lock()
@@ -73,7 +83,7 @@ func callSchedule(ctx context.Context, client *http.Client, method, target, labe
 	_ = response.Body.Close()
 	run.Status = response.StatusCode
 
-	if response.StatusCode >= http.StatusBadRequest {
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		run.Error = response.Status
 
 		return run, true, true
@@ -154,9 +164,7 @@ func (s *supervisor) runSchedule(ctx context.Context, a *app, entry scheduleConf
 		method = defaultScheduleMethod
 	}
 
-	client := &http.Client{
-		Timeout: timeout,
-	}
+	client := newLoopbackClient(timeout)
 	target := fmt.Sprintf("http://127.0.0.1:%d%s", a.port, entry.Path)
 	ticker := time.NewTicker(every)
 
