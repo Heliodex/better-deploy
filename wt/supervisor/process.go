@@ -66,8 +66,8 @@ func (s *supervisor) cancelRestart(a *app) {
 	}
 }
 
-// checkDependencyCycles returns the first app whose dependency chain loops back on itself.
-func (s *supervisor) checkDependencyCycles() error {
+// logDependencyCycles warns about apps whose dependency chain loops back on itself. They answer 503 until one of them is changed, which needs a running supervisor.
+func (s *supervisor) logDependencyCycles() {
 	for _, a := range s.allApps() {
 		a.mu.Lock()
 
@@ -77,11 +77,9 @@ func (s *supervisor) checkDependencyCycles() error {
 		a.mu.Unlock()
 
 		if err := s.dependencyCycleError(name, deps); err != nil {
-			return fmt.Errorf("app %s: %w", name, err)
+			log.Printf("app %s: %v; it will not serve requests until this is fixed", name, err)
 		}
 	}
-
-	return nil
 }
 
 // kill sends SIGTERM and escalates to SIGKILL after the stop timeout.
@@ -303,7 +301,6 @@ func (s *supervisor) consumeRunnerStream(a *app, cmd *exec.Cmd, done chan struct
 	}
 }
 
-// adoptApp rebuilds the in-memory app around a process the runner already owns.
 // adoptApp rebuilds supervisor state around a process that survived handover in the runner.
 func (s *supervisor) adoptApp(name, dir string, cfg appConfig, info runnerAppInfo) (*app, error) {
 	if s.storage != nil {
@@ -656,7 +653,9 @@ func (s *supervisor) loadApps() error {
 		_ = s.runner.Stop(info.ID)
 	}
 
-	return s.checkDependencyCycles()
+	s.logDependencyCycles()
+
+	return nil
 }
 
 // waitForPort waits for the app process to report its serve port and stores it on the app.

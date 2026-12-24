@@ -127,6 +127,11 @@ func (s *supervisor) handleRollback(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	if err := s.dependencyCycleError(name, cfg.DependsOn); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+
 	// ?backup=<snapshot> swaps code, database and /data as one operation, with compensation on failure.
 	if backup := r.URL.Query().Get("backup"); backup != "" {
 		if s.backups == nil {

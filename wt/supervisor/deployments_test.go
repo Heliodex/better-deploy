@@ -143,6 +143,43 @@ func TestRollbackInstallsPreviousBundle(t *testing.T) {
 	}
 }
 
+// TestRollbackRejectsDependencyCycle covers an old bundle that depends on an app which has depended on this one since.
+func TestRollbackRejectsDependencyCycle(t *testing.T) {
+	s := newLifecycleSupervisor(t)
+	a := spawnTestApp(t, s, "demo")
+	s.deployments = newDeploymentManager(filepath.Join(s.cfg.stateDir, ".deployments"))
+
+	if err := os.WriteFile(filepath.Join(a.dir, "app.json"), []byte(`{"name":"demo","depends_on":["api"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := s.deployments.record("demo", a.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s.apps["api"] = &app{
+		name: "api",
+		cfg: appConfig{
+			DependsOn: []string{"demo"},
+		},
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/apps/demo/rollback/"+info.ID, nil)
+
+	req.Header.Set("Authorization", "Bearer secret")
+	s.handleRollback(rec, req, "demo", info.ID)
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "depends_on cycle") {
+		t.Errorf("rollback = %d %s, want a dependency cycle conflict", rec.Code, rec.Body.String())
+	}
+
+	if s.lookup("demo") != a {
+		t.Error("the rejected rollback replaced the app")
+	}
+}
+
 func writeDeploymentSource(t *testing.T, host string) string {
 	t.Helper()
 
