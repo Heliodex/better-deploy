@@ -167,13 +167,11 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 	if a.logs != nil {
 		var err error
 
-		backlog, err = a.logs.tailFiltered(tail, filter)
+		backlog, messages, err = a.logs.tailAndSubscribe(tail, filter)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-
-		messages = a.logs.subscribe()
 
 		defer a.logs.unsubscribe(messages)
 	}

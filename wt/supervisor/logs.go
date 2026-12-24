@@ -135,18 +135,6 @@ func (l *appLog) setSecrets(values []string) {
 	l.mu.Unlock()
 }
 
-// subscribe registers a buffered channel for live log lines.
-func (l *appLog) subscribe() chan logEntry {
-	l.mu.Lock()
-
-	defer l.mu.Unlock()
-
-	messages := make(chan logEntry, 128)
-	l.subs[messages] = struct{}{}
-
-	return messages
-}
-
 func (l *appLog) supervisorBackupPath() string {
 	return filepath.Join(l.dir, "supervisor.log.1")
 }
@@ -486,12 +474,8 @@ func (l *appLog) allFiltered(filter logFilter) ([]logEntry, error) {
 	return out, nil
 }
 
-// tailFiltered returns the last n matching lines from both the app and the supervisor, oldest first.
-func (l *appLog) tailFiltered(n int, filter logFilter) ([]logEntry, error) {
-	l.mu.Lock()
-
-	defer l.mu.Unlock()
-
+// tailLocked returns the last n matching lines from both the app and the supervisor, oldest first. Callers hold l.mu.
+func (l *appLog) tailLocked(n int, filter logFilter) ([]logEntry, error) {
 	all, err := l.readLocked()
 	if err != nil {
 		return nil, err
@@ -510,6 +494,32 @@ func (l *appLog) tailFiltered(n int, filter logFilter) ([]logEntry, error) {
 	}
 
 	return out, nil
+}
+
+// tailFiltered returns the last n matching lines from both the app and the supervisor, oldest first.
+func (l *appLog) tailFiltered(n int, filter logFilter) ([]logEntry, error) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	return l.tailLocked(n, filter)
+}
+
+// tailAndSubscribe reads the backlog and registers for live lines under one lock, so no line falls between the two.
+func (l *appLog) tailAndSubscribe(n int, filter logFilter) ([]logEntry, chan logEntry, error) {
+	l.mu.Lock()
+
+	defer l.mu.Unlock()
+
+	backlog, err := l.tailLocked(n, filter)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	messages := make(chan logEntry, 128)
+	l.subs[messages] = struct{}{}
+
+	return backlog, messages, nil
 }
 
 // tail returns the last n log lines from both the app and the supervisor, oldest first.

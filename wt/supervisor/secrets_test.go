@@ -18,7 +18,10 @@ func TestAppLogRedactsSecretsInAppAndSupervisorLines(t *testing.T) {
 
 	logs.setSecrets([]string{"short", "longer-secret"})
 
-	messages := logs.subscribe()
+	_, messages, err := logs.tailAndSubscribe(1, logFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := logs.Write([]byte("app says longer-secret and short\n")); err != nil {
 		t.Fatal(err)
