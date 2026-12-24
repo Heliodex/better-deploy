@@ -118,47 +118,12 @@ func configETag(cfg appConfig) string {
 	return `"` + hex.EncodeToString(sum[:]) + `"`
 }
 
-// configResponse converts the internal config to the public response, using empty slices instead of nil.
+// configResponse converts the internal config to the public response. json/v2 encodes nil slices as empty arrays.
 func configResponse(cfg appConfig) appConfigResponse {
-	schedule := cfg.Schedule
-	if schedule == nil {
-		schedule = []scheduleConfig{}
-	}
-
-	hosts := cfg.Hosts
-	if hosts == nil {
-		hosts = []string{}
-	}
-
-	callers := cfg.AllowCallers
-	if callers == nil {
-		callers = []string{}
-	}
-
-	serverPaths := cfg.ServerPaths
-	if serverPaths == nil {
-		serverPaths = []string{}
-	}
-
-	serverPages := cfg.ServerPages
-	if serverPages == nil {
-		serverPages = []string{}
-	}
-
-	egress := cfg.Egress
-	if egress == nil {
-		egress = []egressRule{}
-	}
-
-	dependsOn := cfg.DependsOn
-	if dependsOn == nil {
-		dependsOn = []string{}
-	}
-
 	return appConfigResponse{
 		Name: cfg.Name,
 		Host: cfg.Host,
-		Hosts: hosts,
+		Hosts: cfg.Hosts,
 		Health: cfg.Health,
 		EnvKeys: sortedKeys(cfg.Env),
 		SecretKeys: []string{},
@@ -177,13 +142,13 @@ func configResponse(cfg appConfig) appConfigResponse {
 		Network: cfg.Network,
 		Identity: cfg.Identity,
 		Maintenance: cfg.Maintenance,
-		DependsOn: dependsOn,
+		DependsOn: cfg.DependsOn,
 		JobConcurrency: cfg.JobConcurrency,
-		AllowCallers: callers,
-		ServerPaths: serverPaths,
-		ServerPages: serverPages,
-		Egress: egress,
-		Schedule: schedule,
+		AllowCallers: cfg.AllowCallers,
+		ServerPaths: cfg.ServerPaths,
+		ServerPages: cfg.ServerPages,
+		Egress: cfg.Egress,
+		Schedule: cfg.Schedule,
 	}
 }
 
