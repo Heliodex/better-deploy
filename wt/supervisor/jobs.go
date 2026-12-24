@@ -34,6 +34,8 @@ type (
 		LeaseUntil time.Time `json:"leaseUntil"`
 		LastError string `json:"lastError,omitempty"`
 		StatusCode int `json:"statusCode,omitempty"`
+		// run identifies the dispatch that owns the job, so a canceled call cannot complete a later retry.
+		run uint64
 	}
 
 	jobEnqueueRequest struct {
@@ -66,6 +68,7 @@ type (
 		mu sync.Mutex
 		jobs []appJob
 		concurrency, running int
+		lastRun uint64
 		closed bool
 		wake chan struct{}
 		ctx context.Context

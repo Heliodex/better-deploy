@@ -31,7 +31,7 @@ func (s *jobStore) busy() bool {
 }
 
 // complete marks a job succeeded, schedules a retry or marks it dead after the final attempt.
-func (s *jobStore) complete(id string, status int, failure error) {
+func (s *jobStore) complete(claimed appJob, status int, failure error) {
 	now := time.Now().UTC()
 
 	s.mu.Lock()
@@ -44,12 +44,12 @@ func (s *jobStore) complete(id string, status int, failure error) {
 	}
 
 	for index := range s.jobs {
-		if s.jobs[index].ID != id {
+		if s.jobs[index].ID != claimed.ID {
 			continue
 		}
 
 		job := &s.jobs[index]
-		if job.Status != jobStatusRunning {
+		if job.Status != jobStatusRunning || job.run != claimed.run {
 			return
 		}
 
@@ -186,7 +186,7 @@ func (s *jobStore) execute(job appJob) {
 
 	status, failure := s.runJob(job)
 
-	s.complete(job.ID, status, failure)
+	s.complete(job, status, failure)
 }
 
 // dispatch claims due jobs up to the concurrency limit and starts one goroutine per job.
@@ -211,6 +211,8 @@ func (s *jobStore) dispatch() bool {
 			continue
 		}
 
+		s.lastRun++
+		s.jobs[index].run = s.lastRun
 		s.jobs[index].Status = jobStatusRunning
 		s.jobs[index].Attempts++
 		s.jobs[index].StartedAt = now
