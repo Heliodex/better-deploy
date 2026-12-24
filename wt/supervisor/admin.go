@@ -428,7 +428,7 @@ func (s *supervisor) restoreBackupLocked(ctx context.Context, w http.ResponseWri
 		return true
 	}
 
-	// Replacing /data needs a running guest stopped; restart it after both halves are in place.
+	// Replacing /data needs a running guest stopped; restart it afterwards, whether or not the restore worked.
 	a := s.lookup(name)
 
 	var running bool
@@ -445,26 +445,32 @@ func (s *supervisor) restoreBackupLocked(ctx context.Context, w http.ResponseWri
 		}
 	}
 
-	if err := s.backups.restore(ctx, name, file); err != nil {
-		writeBackupError(w, err)
-		return false
+	// The app is stopped, so a client that disconnects must not abandon the restore halfway.
+	restoreErr := s.backups.restore(context.WithoutCancel(ctx), name, file)
+	if restoreErr == nil {
+		restoreErr = s.backups.installData(name, temp)
 	}
 
-	if err := s.backups.installData(name, temp); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
+	var startErr error
 
 	if running {
-		if err := s.startStopped(a); err != nil {
-			log.Printf("restore %s: restart: %v", name, err)
-			writeError(w, http.StatusBadGateway, "data restored but app did not restart: "+err.Error())
-
-			return false
+		if startErr = s.startStopped(a); startErr != nil {
+			log.Printf("restore %s: restart: %v", name, startErr)
 		}
 	}
 
-	return true
+	switch {
+	case restoreErr != nil && startErr != nil:
+		writeBackupError(w, fmt.Errorf("%w; app did not restart: %w", restoreErr, startErr))
+	case restoreErr != nil:
+		writeBackupError(w, restoreErr)
+	case startErr != nil:
+		writeError(w, http.StatusBadGateway, "data restored but app did not restart: "+startErr.Error())
+	default:
+		return true
+	}
+
+	return false
 }
 
 func (s *supervisor) handleBackupRestore(w http.ResponseWriter, r *http.Request, name, file string) {
