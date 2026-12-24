@@ -420,7 +420,7 @@ func (s *supervisor) handler() http.Handler {
 			return
 		}
 
-		s.serveAdminOrProxy(w, r)
+		s.serveAdmin(w, r)
 	}))
 }
 

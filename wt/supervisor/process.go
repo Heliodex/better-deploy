@@ -519,6 +519,8 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 		cfg = s.storedAppConfig(info, name, cfg)
 	}
 
+	cfg = s.withoutReservedWildcards(cfg)
+
 	if err := s.hostConflictError(cfg, name); err != nil {
 		log.Printf("app %s: %v; skipped", name, err)
 		return

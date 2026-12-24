@@ -58,8 +58,8 @@ func (s *supervisor) publicRoutes() *routeTable {
 	})
 }
 
-// serveAdminOrProxy serves an admin route and falls back to the app proxy for anything else.
-func (s *supervisor) serveAdminOrProxy(w http.ResponseWriter, r *http.Request) {
+// serveAdmin serves an admin route. It never proxies to an app, because the host here is either reserved or unclaimed.
+func (s *supervisor) serveAdmin(w http.ResponseWriter, r *http.Request) {
 	routes := s.adminRoutes()
 	route, _, allowed := routes.match(r.Method, r.URL.Path)
 
@@ -81,5 +81,5 @@ func (s *supervisor) serveAdminOrProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.handleProxy(w, r)
+	http.Error(w, "no app for this host", http.StatusNotFound)
 }

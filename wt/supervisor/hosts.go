@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"slices"
 	"strings"
@@ -117,6 +118,47 @@ func (s *supervisor) reservedHost(host string) bool {
 	return false
 }
 
+// wildcardCoversReserved reports whether a wildcard pattern also selects a host that belongs to the supervisor.
+func (s *supervisor) wildcardCoversReserved(pattern string) bool {
+	suffix, ok := strings.CutPrefix(pattern, "*.")
+	if !ok {
+		return false
+	}
+
+	// A suffix such as 0.0.1 would cover IPv4 literals like 127.0.0.1.
+	if net.ParseIP("127."+suffix) != nil {
+		return true
+	}
+
+	for _, host := range []string{s.cfg.domain, listenHost(s.cfg.listen), listenHost(s.cfg.adminListen)} {
+		host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+
+		if hostMatchesPattern(host, pattern) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// withoutReservedWildcards drops aliases that would cover a supervisor host, so an app stored before they were rejected still loads.
+func (s *supervisor) withoutReservedWildcards(cfg appConfig) appConfig {
+	hosts := make([]string, 0, len(cfg.Hosts))
+
+	for _, host := range cfg.Hosts {
+		if s.wildcardCoversReserved(host) {
+			log.Printf("app %s: host %q covers a supervisor host; not routed", cfg.Name, host)
+			continue
+		}
+
+		hosts = append(hosts, host)
+	}
+
+	cfg.Hosts = hosts
+
+	return cfg
+}
+
 // hostConflictError reports the first reserved or overlapping host in cfg. except lets an app keep its own hosts while it is updated.
 func (s *supervisor) hostConflictError(cfg appConfig, except string) error {
 	s.mu.RLock()
@@ -124,7 +166,7 @@ func (s *supervisor) hostConflictError(cfg appConfig, except string) error {
 	defer s.mu.RUnlock()
 
 	for _, host := range appHosts(cfg) {
-		if s.reservedHost(host) {
+		if s.reservedHost(host) || s.wildcardCoversReserved(host) {
 			return fmt.Errorf("host %q is reserved for the supervisor", host)
 		}
 
