@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
@@ -8,22 +9,78 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
+type (
+	// storageBody is a request body that was read before the request took a query slot.
+	storageBody struct {
+		*bytes.Reader
+
+		data []byte
+	}
+
+	// storageResponseWriter frees the query slot when the response starts, and bounds how long the client may take to read it.
+	storageResponseWriter struct {
+		http.ResponseWriter
+
+		release func()
+	}
+)
+
+func (storageBody) Close() error {
+	return nil
+}
+
+func (w *storageResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *storageResponseWriter) WriteHeader(status int) {
+	w.release()
+
+	_ = http.NewResponseController(w.ResponseWriter).SetWriteDeadline(time.Now().Add(storageResponseTimeout))
+
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// readStorageBody reads a bounded request body within storageBodyTimeout and writes the matching error when it cannot.
+func readStorageBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if body, ok := r.Body.(storageBody); ok {
+		return body.data, true
+	}
+
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(storageBodyTimeout))
+
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStorageBody))
+	if err == nil {
+		_ = controller.SetReadDeadline(time.Time{})
+
+		return data, true
+	}
+
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
+		return nil, false
+	}
+
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		writeError(w, http.StatusRequestTimeout, "request body took too long")
+		return nil, false
+	}
+
+	writeStorageError(w, fmt.Errorf("%w: read body: %w", errStorageInvalid, err))
+
+	return nil, false
+}
+
 func readStorageJSON(w http.ResponseWriter, r *http.Request, out any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxStorageBody)
-
-	data, err := io.ReadAll(r.Body)
-	if err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeError(w, http.StatusRequestEntityTooLarge, "request body is too large")
-			return false
-		}
-
-		writeStorageError(w, fmt.Errorf("%w: read body: %w", errStorageInvalid, err))
-
+	data, ok := readStorageBody(w, r)
+	if !ok {
 		return false
 	}
 
@@ -101,26 +158,79 @@ func readStorageRows(rows *sql.Rows, maxRows int, budget *int) (storageResult, e
 	return result, nil
 }
 
-// acquireQuery takes one of the global storage slots, returning false when the service is saturated.
-func (s *storageServer) acquireQuery(w http.ResponseWriter, r *http.Request) bool {
-	if s.querySem == nil {
-		return true
-	}
-
+// acquireSlot takes a slot from the semaphore, returning false when it stays full for storageQueueTimeout.
+func acquireSlot(w http.ResponseWriter, r *http.Request, slots chan struct{}) bool {
 	timer := time.NewTimer(storageQueueTimeout)
 
 	defer timer.Stop()
 
 	select {
-	case s.querySem <- struct{}{}:
+	case slots <- struct{}{}:
 		return true
 	case <-r.Context().Done():
-		writeError(w, http.StatusServiceUnavailable, "storage busy")
-		return false
 	case <-timer.C:
-		writeError(w, http.StatusServiceUnavailable, "storage busy")
-		return false
 	}
+
+	writeError(w, http.StatusServiceUnavailable, "storage busy")
+
+	return false
+}
+
+// slotsFor returns the app's own request semaphore, creating it on first use.
+func (s *storageServer) slotsFor(app string) chan struct{} {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	slots := s.appSlots[app]
+	if slots == nil {
+		slots = make(chan struct{}, maxStorageAppRequests)
+		s.appSlots[app] = slots
+	}
+
+	return slots
+}
+
+// serveQuery admits one SQL request. The app's own slot covers slow uploads and downloads, while the global slot is held only between them, so one app's stalled connections cannot block the others.
+func (s *storageServer) serveQuery(w http.ResponseWriter, r *http.Request, app string) {
+	if s.tempOver.Load() {
+		writeStorageError(w, errStorageTempBudget)
+		return
+	}
+
+	slots := s.slotsFor(app)
+	if !acquireSlot(w, r, slots) {
+		return
+	}
+
+	defer func() {
+		<-slots
+	}()
+
+	data, ok := readStorageBody(w, r)
+	if !ok {
+		return
+	}
+
+	r.Body = storageBody{
+		Reader: bytes.NewReader(data),
+		data: data,
+	}
+
+	if !acquireSlot(w, r, s.querySem) {
+		return
+	}
+
+	release := sync.OnceFunc(func() {
+		<-s.querySem
+	})
+
+	defer release()
+
+	s.storageRoutes().serve(&storageResponseWriter{
+		ResponseWriter: w,
+		release: release,
+	}, r, app)
 }
 
 // exec runs one write request in a transaction, so several statements in one string apply together, and records the touched rows in the change log.
@@ -168,26 +278,17 @@ func (s *storageServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A slow response may have left its write deadline on this connection.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	// Publish traffic is part of the event bus and does not consume a query slot.
 	// Jobs, blob deletion and KV are host operations rather than SQLite work, so they skip the storage query semaphore too.
-	if r.URL.Path != "/v1/publish" && !strings.HasPrefix(r.URL.Path, "/v1/jobs") && !strings.HasPrefix(r.URL.Path, "/v1/blobs") && !strings.HasPrefix(r.URL.Path, "/v1/kv/") {
-		if s.tempOver.Load() {
-			writeStorageError(w, errStorageTempBudget)
-			return
-		}
-
-		if !s.acquireQuery(w, r) {
-			return
-		}
-
-		if s.querySem != nil {
-			defer func() {
-				<-s.querySem
-			}()
-		}
+	if r.URL.Path == "/v1/publish" || strings.HasPrefix(r.URL.Path, "/v1/jobs") || strings.HasPrefix(r.URL.Path, "/v1/blobs") || strings.HasPrefix(r.URL.Path, "/v1/kv/") {
+		s.storageRoutes().serve(w, r, app)
+		return
 	}
 
-	s.storageRoutes().serve(w, r, app)
+	s.serveQuery(w, r, app)
 }
 
 // batch runs a list of write statements in one transaction.

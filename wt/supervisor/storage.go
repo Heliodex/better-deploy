@@ -62,6 +62,8 @@ type (
 		sessionStop, sessionDone chan struct{}
 		migrationTimeout time.Duration
 		querySem chan struct{}
+		// appSlots bounds each app's SQL requests in progress. Guarded by mu.
+		appSlots map[string]chan struct{}
 		metrics *metrics
 		bus *eventBus
 		jobs *jobManager
@@ -110,7 +112,11 @@ const (
 	maxStorageMigrationTimeout = time.Hour
 	// maxStorageConcurrentQueries bounds all apps' storage work together, so many tenants cannot exhaust the supervisor.
 	maxStorageConcurrentQueries = 16
+	// maxStorageAppRequests keeps one app from filling every global slot. It covers a request's body and response as well as its query.
+	maxStorageAppRequests = 12
 	storageQueueTimeout = 5 * time.Second
+	storageBodyTimeout = 10 * time.Second
+	storageResponseTimeout = 30 * time.Second
 	// storagePageSize is SQLite's default page size for a new database. Per-app max_page_count is derived from it.
 	storagePageSize = 4096
 	// storageWALAutoCheckpoint checkpoints the WAL after this many pages, keeping the WAL near 4 MiB between checkpoints.
@@ -181,6 +187,7 @@ func newStorageServerOn(dir string, listener net.Listener) (*storageServer, erro
 		sessionStop: make(chan struct{}),
 		sessionDone: make(chan struct{}),
 		querySem: make(chan struct{}, maxStorageConcurrentQueries),
+		appSlots: map[string]chan struct{}{},
 		kv: newKVStore(),
 		migrationTimeout: defaultStorageMigrationTimeout,
 	}
@@ -304,6 +311,7 @@ func (s *storageServer) drop(app string) {
 	delete(s.dbs, app)
 	delete(s.readDBs, app)
 	delete(s.quotas, app)
+	delete(s.appSlots, app)
 	s.kv.drop(app)
 
 	for token, name := range s.tokens {
