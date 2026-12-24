@@ -500,14 +500,11 @@ func (s *supervisor) storedAppConfig(info runnerAppInfo, name string, cfg appCon
 }
 
 // loadAppEntry adopts the running app with this name, or creates it from its directory. Invalid apps are logged and skipped.
+// The runner's own Dir is not used, because a deploy starts the process from its upload directory and renames that afterwards.
 // An adopted app is removed from snapshot, so whatever remains in snapshot afterwards has no app directory.
 func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo) {
 	dir := filepath.Join(s.cfg.appsDir, name)
 	info, running := snapshot[name]
-
-	if running && info.Dir != "" {
-		dir = info.Dir
-	}
 
 	cfg, err := readAppConfig(dir, name, s.cfg.domain, s.cfg.tenantMode)
 	if err != nil {

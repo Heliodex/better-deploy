@@ -333,3 +333,89 @@ func TestRunnerStartsStreamsAndStopsAnApp(t *testing.T) {
 		t.Error("stopped app is still in the initial runner snapshot")
 	}
 }
+
+// newRunnerDeploySupervisor returns a supervisor that compiles with a stub and launches apps through a test runner.
+func newRunnerDeploySupervisor(t *testing.T) (s *supervisor, socket string) {
+	t.Helper()
+
+	s = newLifecycleSupervisor(t)
+	s.cfg.domain = "localhost"
+	s.cfg.wasmtimeTarget = "x86_64-test"
+	s.cfg.cacheDir = t.TempDir()
+	s.cfg.cacheMaxBytes = defaultCacheMaxBytes
+	s.cfg.wasmtimeCompiler = writeCompiler(t, "wasmtime-cli 51.0.0", "cwasm", false)
+	s.deployments = newDeploymentManager(filepath.Join(s.cfg.stateDir, ".deployments"))
+
+	client, _, socket := startTestRunner(t)
+	s.runner = client
+
+	return s, socket
+}
+
+// handOver adopts the runner's apps into a new supervisor, as an exec after SIGHUP does.
+func handOver(t *testing.T, s *supervisor, socket string) *app {
+	t.Helper()
+
+	s.stopping.Store(true)
+
+	client, snapshot, _, err := dialRunner(socket, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next := testSupervisor()
+	next.cfg = s.cfg
+	next.runner = client
+	next.runnerSnapshot = snapshot
+
+	if err := next.loadApps(); err != nil {
+		t.Fatal(err)
+	}
+
+	a := next.lookup("demo")
+	if a == nil {
+		t.Fatal("the app was not adopted")
+	}
+
+	t.Cleanup(func() {
+		next.stopping.Store(true)
+		next.stop(a)
+		client.Close()
+	})
+
+	return a
+}
+
+// deployDemo installs one bundle and returns the mode it was installed in.
+func deployDemo(t *testing.T, s *supervisor, config string) string {
+	t.Helper()
+
+	archive := writeTarGz(t, map[string]string{
+		"app.json": config,
+		"main.wasm": "wasm",
+	})
+
+	info := waitDeployment(t, s, "demo", deploymentID(t, postDeployment(t, s, "demo", archive)))
+	if info.Status != deploymentStatusOK {
+		t.Fatalf("deployment = %q: %s", info.Status, info.Error)
+	}
+
+	return info.Mode
+}
+
+// TestHandoverAfterDeployUsesInstalledDir covers a process started from the upload directory, which the install then renames.
+func TestHandoverAfterDeployUsesInstalledDir(t *testing.T) {
+	s, socket := newRunnerDeploySupervisor(t)
+
+	deployDemo(t, s, `{"name":"demo","host":"demo.localhost","health":"/"}`)
+
+	a := handOver(t, s, socket)
+
+	if want := filepath.Join(s.cfg.appsDir, "demo"); a.dir != want {
+		t.Errorf("adopted dir = %s, want %s", a.dir, want)
+	}
+
+	if a.digest == "" {
+		t.Error("the adopted app has no digest")
+	}
+}
