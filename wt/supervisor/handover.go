@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,13 +26,31 @@ const (
 	storageFDEnv = "WT_SUPERVISOR_STORAGE_FD"
 )
 
-// clearCloseOnExec keeps a file open across the handover exec.
-func clearCloseOnExec(file *os.File) error {
-	if _, err := unix.FcntlInt(file.Fd(), unix.F_SETFD, 0); err != nil {
-		return fmt.Errorf("clear close-on-exec on %s: %w", file.Name(), err)
+// inheritFD keeps a file open across the handover exec and returns its descriptor.
+// File.Fd would switch the descriptor to blocking mode, which a duplicated listener shares with the live one, so closing that would hang if the exec fails.
+func inheritFD(file *os.File) (int, error) {
+	raw, err := file.SyscallConn()
+	if err != nil {
+		return 0, fmt.Errorf("inherit %s: %w", file.Name(), err)
 	}
 
-	return nil
+	var (
+		inherited int
+		fcntlErr error
+	)
+
+	if err := raw.Control(func(fd uintptr) {
+		inherited = int(fd)
+		_, fcntlErr = unix.FcntlInt(fd, unix.F_SETFD, 0)
+	}); err != nil {
+		return 0, fmt.Errorf("inherit %s: %w", file.Name(), err)
+	}
+
+	if fcntlErr != nil {
+		return 0, fmt.Errorf("clear close-on-exec on %s: %w", file.Name(), fcntlErr)
+	}
+
+	return inherited, nil
 }
 
 // inheritedListener rebuilds a listener from an FD passed by a handover.
@@ -123,14 +140,15 @@ func (s *supervisor) handover() error {
 		return fmt.Errorf("storage listener: %w", err)
 	}
 
+	defer storageFile.Close()
+
 	fetchFile, err := listenerFile(s.fetch.listener)
 	if err != nil {
-		_ = storageFile.Close()
-
 		return fmt.Errorf("app fetch listener: %w", err)
 	}
 
-	files := []*os.File{storageFile, fetchFile}
+	defer fetchFile.Close()
+
 	env := make([]string, 0, len(os.Environ())+4)
 
 	for _, pair := range os.Environ() {
@@ -142,26 +160,25 @@ func (s *supervisor) handover() error {
 		env = append(env, pair)
 	}
 
-	add := func(key string, file *os.File) error {
-		if err := clearCloseOnExec(file); err != nil {
+	for _, inherited := range []struct {
+		key string
+		file *os.File
+	}{
+		{storageFDEnv, storageFile},
+		{fetchFDEnv, fetchFile},
+		{runnerFDEnv, s.runnerLiveness},
+	} {
+		fd, err := inheritFD(inherited.file)
+		if err != nil {
 			return err
 		}
 
-		env = append(env, key+"="+strconv.Itoa(int(file.Fd())))
+		if inherited.file == s.runnerLiveness {
+			// This only runs when the exec fails. A child that held the pipe would hide a later crash from the runner.
+			defer syscall.CloseOnExec(fd)
+		}
 
-		return nil
-	}
-
-	if err := add(storageFDEnv, storageFile); err != nil {
-		return err
-	}
-
-	if err := add(fetchFDEnv, fetchFile); err != nil {
-		return err
-	}
-
-	if err := add(runnerFDEnv, s.runnerLiveness); err != nil {
-		return err
+		env = append(env, inherited.key+"="+strconv.Itoa(fd))
 	}
 
 	env = append(env, handoverEnv+"=1")
@@ -195,8 +212,6 @@ func (s *supervisor) handover() error {
 		s.stopping.Store(false)
 		return fmt.Errorf("exec %s: %w", executable, err)
 	}
-
-	runtime.KeepAlive(files)
 
 	return nil
 }
@@ -252,6 +267,8 @@ func stopStaleRunner(socket string) {
 func (s *supervisor) adoptHandoverRunner(socket string) bool {
 	if raw := os.Getenv(runnerFDEnv); raw != "" {
 		if fd, err := strconv.Atoi(raw); err == nil && fd >= 0 {
+			syscall.CloseOnExec(fd)
+
 			s.runnerLiveness = os.NewFile(uintptr(fd), "runner-liveness")
 		}
 	}

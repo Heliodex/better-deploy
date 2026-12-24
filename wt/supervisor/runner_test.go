@@ -58,11 +58,12 @@ func TestInheritedListenerKeepsAddress(t *testing.T) {
 
 	defer file.Close()
 
-	if err := clearCloseOnExec(file); err != nil {
+	fd, err := inheritFD(file)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv(storageFDEnv, strconv.Itoa(int(file.Fd())))
+	t.Setenv(storageFDEnv, strconv.Itoa(fd))
 
 	inherited, ok, err := inheritedListener(storageFDEnv)
 	if err != nil || !ok {
