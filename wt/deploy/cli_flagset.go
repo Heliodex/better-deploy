@@ -29,6 +29,11 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 			return positional, nil
 		}
 
+		// Everything after a -- terminator is positional, even when it starts with a dash.
+		if parsed := len(args) - flags.NArg(); parsed > 0 && args[parsed-1] == "--" {
+			return append(positional, flags.Args()...), nil
+		}
+
 		positional = append(positional, flags.Arg(0))
 		args = flags.Args()[1:]
 	}
