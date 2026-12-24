@@ -14,6 +14,9 @@ import (
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
 )
 
+// senderFunc adapts a function to Sender.
+type senderFunc func(ctx context.Context, delivery Delivery) (int, error)
+
 // recordingSender records each delivery and returns the configured statuses in order.
 type recordingSender struct {
 	statuses []int
@@ -143,6 +146,117 @@ func testOutbox(t *testing.T) (*Outbox, *storage.Client, *time.Time) {
 	}
 
 	return &box, client, &now
+}
+
+func (f senderFunc) Send(ctx context.Context, delivery Delivery) (int, error) {
+	return f(ctx, delivery)
+}
+
+func TestDeliverDueKeepsLateClaimsLeased(t *testing.T) {
+	box, client, now := testOutbox(t)
+
+	for range 12 {
+		if _, err := box.Enqueue(t.Context(), client, testMessage("")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	other := *box
+	other.Sender = &recordingSender{}
+
+	sent := map[string]int{}
+	box.Sender = senderFunc(func(ctx context.Context, delivery Delivery) (int, error) {
+		sent[delivery.ID]++
+		*now = now.Add(14 * time.Second)
+
+		// By now the run has lasted longer than one lease, and this message is still in flight.
+		if len(sent) != 10 {
+			return http.StatusOK, nil
+		}
+
+		summary, err := other.DeliverDue(ctx, client, 20)
+		if err != nil {
+			return 0, err
+		}
+
+		if summary.Reaped != 0 || summary.Delivered != 2 {
+			t.Errorf("overlapping run = %+v, want only the two unclaimed messages", summary)
+		}
+
+		return http.StatusOK, nil
+	})
+
+	summary, err := box.DeliverDue(t.Context(), client, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if summary.Delivered != 10 {
+		t.Errorf("summary = %+v, want 10 delivered", summary)
+	}
+}
+
+func TestDeliverDueLeavesReclaimedMessageAlone(t *testing.T) {
+	box, client, now := testOutbox(t)
+
+	record, err := box.Enqueue(t.Context(), client, testMessage(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := *box
+	other.Sender = &recordingSender{}
+	box.Sender = senderFunc(func(ctx context.Context, _ Delivery) (int, error) {
+		*now = now.Add(DefaultLease)
+
+		if _, err := other.DeliverDue(ctx, client, 1); err != nil {
+			return 0, err
+		}
+
+		return http.StatusBadGateway, nil
+	})
+
+	summary, err := box.DeliverDue(t.Context(), client, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := box.Get(t.Context(), client, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if summary.Retried != 0 || stored.Status != StatusDelivered || stored.Attempts != 2 {
+		t.Errorf("summary = %+v stored = %+v, want the second attempt's delivery kept", summary, stored)
+	}
+}
+
+func TestDeliverDueSchedulesRetryAfterSend(t *testing.T) {
+	box, client, now := testOutbox(t)
+
+	record, err := box.Enqueue(t.Context(), client, testMessage(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	box.Sender = senderFunc(func(context.Context, Delivery) (int, error) {
+		*now = now.Add(15 * time.Second)
+
+		return http.StatusBadGateway, nil
+	})
+
+	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := box.Get(t.Context(), client, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := now.Add(DefaultRetry[0]); !stored.NextAttemptAt.Equal(want) {
+		t.Errorf("next attempt = %s, want %s", stored.NextAttemptAt, want)
+	}
 }
 
 func TestDeliverDueMarksPermanentFailure(t *testing.T) {
