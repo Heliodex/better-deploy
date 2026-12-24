@@ -20,8 +20,9 @@ func TestPublishRequiresStorageEnv(t *testing.T) {
 func writeTestJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 
-	data, _ := json.Marshal(value)
-	_, _ = w.Write(data)
+	if err := json.MarshalWrite(w, value); err != nil {
+		panic(err)
+	}
 }
 
 func TestPublish(t *testing.T) {

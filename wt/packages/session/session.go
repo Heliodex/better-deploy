@@ -36,16 +36,6 @@ func Hash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Token returns the raw session cookie value.
-func (m Manager) Token(r *http.Request) (string, bool) {
-	cookie, err := r.Cookie(m.Name)
-	if err != nil || cookie.Value == "" {
-		return "", false
-	}
-
-	return cookie.Value, true
-}
-
 // New returns a session manager with sane cookie defaults.
 func New(name string, ttl time.Duration) Manager {
 	if strings.TrimSpace(name) == "" {
@@ -61,6 +51,16 @@ func New(name string, ttl time.Duration) Manager {
 		TTL: ttl,
 		Path: "/",
 	}
+}
+
+// Token returns the raw session cookie value.
+func (m Manager) Token(r *http.Request) (string, bool) {
+	cookie, err := r.Cookie(m.Name)
+	if err != nil || cookie.Value == "" {
+		return "", false
+	}
+
+	return cookie.Value, true
 }
 
 // NewToken returns a URL-safe token with 32 bytes of entropy.

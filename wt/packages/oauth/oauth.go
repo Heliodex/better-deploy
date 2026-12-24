@@ -94,6 +94,44 @@ const (
 	metadataTTL = 10 * time.Minute
 )
 
+// New validates a config and returns a client.
+func New(cfg Config) (*Client, error) {
+	cfg.Issuer = strings.TrimRight(strings.TrimSpace(cfg.Issuer), "/")
+	cfg.ClientID = strings.TrimSpace(cfg.ClientID)
+	cfg.ClientSecret = strings.TrimSpace(cfg.ClientSecret)
+
+	if cfg.Issuer == "" {
+		return nil, errors.New("oauth: issuer is required")
+	}
+
+	if cfg.ClientID == "" {
+		return nil, errors.New("oauth: client ID is required")
+	}
+
+	if len(cfg.Scopes) == 0 {
+		cfg.Scopes = strings.Fields("openid profile email")
+	}
+
+	cfg.Scopes = append([]string(nil), cfg.Scopes...)
+
+	slices.Sort(cfg.Scopes)
+
+	cfg.Scopes = slices.Compact(cfg.Scopes)
+
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = http.DefaultClient
+	}
+
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = defaultRequestTimeout
+	}
+
+	return &Client{
+		cfg: cfg,
+		httpClient: cfg.HTTPClient,
+	}, nil
+}
+
 // Config returns a copy of the client configuration.
 func (c *Client) Config() Config {
 	cfg := c.cfg
@@ -181,44 +219,6 @@ func (i *Identity) Merge(other Identity) error {
 	}
 
 	return nil
-}
-
-// New validates a config and returns a client.
-func New(cfg Config) (*Client, error) {
-	cfg.Issuer = strings.TrimRight(strings.TrimSpace(cfg.Issuer), "/")
-	cfg.ClientID = strings.TrimSpace(cfg.ClientID)
-	cfg.ClientSecret = strings.TrimSpace(cfg.ClientSecret)
-
-	if cfg.Issuer == "" {
-		return nil, errors.New("oauth: issuer is required")
-	}
-
-	if cfg.ClientID == "" {
-		return nil, errors.New("oauth: client ID is required")
-	}
-
-	if len(cfg.Scopes) == 0 {
-		cfg.Scopes = strings.Fields("openid profile email")
-	}
-
-	cfg.Scopes = append([]string(nil), cfg.Scopes...)
-
-	slices.Sort(cfg.Scopes)
-
-	cfg.Scopes = slices.Compact(cfg.Scopes)
-
-	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = http.DefaultClient
-	}
-
-	if cfg.Timeout <= 0 {
-		cfg.Timeout = defaultRequestTimeout
-	}
-
-	return &Client{
-		cfg: cfg,
-		httpClient: cfg.HTTPClient,
-	}, nil
 }
 
 // NewNonce returns a random state or nonce value.
