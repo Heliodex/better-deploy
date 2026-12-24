@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -121,30 +123,64 @@ func prepareDevState(workDir string) (appsDir, stateDir string, err error) {
 	return appsDir, stateDir, nil
 }
 
-// waitHealthy polls url until it answers or the timeout expires.
-func waitHealthy(url string, timeout time.Duration) error {
-	for deadline := time.Now().Add(timeout); ; {
-		request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-		if err != nil {
-			return err
-		}
+// checkPortFree fails when another process, often an earlier wt dev, already serves the address and would answer the health check.
+func checkPortFree(address string) error {
+	var listenConfig net.ListenConfig
 
-		resp, err := http.DefaultClient.Do(request)
-		if err == nil {
-			resp.Body.Close()
-			return nil
-		}
+	listener, err := listenConfig.Listen(context.Background(), "tcp", address)
+	if err != nil {
+		return fmt.Errorf("dev supervisor port: %w; stop the other process or pass --port", err)
+	}
 
+	return listener.Close()
+}
+
+// probeHealthy reports whether url answers with a success status.
+func probeHealthy(client *http.Client, url string) bool {
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+
+	resp, err := client.Do(request)
+	if err != nil {
+		return false
+	}
+
+	defer resp.Body.Close()
+
+	return resp.StatusCode >= 200 && resp.StatusCode < 300
+}
+
+// waitHealthy polls url until it is healthy, the supervisor exits or the timeout expires.
+func waitHealthy(url string, timeout time.Duration, exited <-chan error) error {
+	client := &http.Client{
+		Timeout: 2 * time.Second,
+	}
+
+	for deadline := time.Now().Add(timeout); !probeHealthy(client, url); {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("supervisor did not answer %s within %s", url, timeout)
 		}
 
-		time.Sleep(devRetryDelay)
+		select {
+		case err := <-exited:
+			return fmt.Errorf("supervisor exited during startup: %w", cmp.Or(err, errors.New("exit status 0")))
+		case <-time.After(devRetryDelay):
+		}
 	}
+
+	return nil
 }
 
-// startDevSupervisor starts the supervisor binary and waits for its health endpoint.
-func startDevSupervisor(supervisor string, cfg *devConfig, appsDir, stateDir, addr, adminAddr, target string) (*exec.Cmd, error) {
+// startDevSupervisor starts the supervisor binary, waits for its health endpoint and returns a function that stops it.
+func startDevSupervisor(supervisor string, cfg *devConfig, appsDir, stateDir, addr, adminAddr, target string) (func(), error) {
+	for _, address := range []string{addr, adminAddr} {
+		if err := checkPortFree(address); err != nil {
+			return nil, err
+		}
+	}
+
 	cmd := exec.CommandContext(context.Background(), supervisor)
 	cmd.Env = devEnv(appsDir, stateDir, addr, adminAddr, cfg.wasmtime, target)
 	cmd.Stdout = os.Stderr
@@ -154,12 +190,28 @@ func startDevSupervisor(supervisor string, cfg *devConfig, appsDir, stateDir, ad
 		return nil, fmt.Errorf("start supervisor: %w", err)
 	}
 
-	if err := waitHealthy("http://"+addr+"/healthz", devProbeTimeout); err != nil {
+	exited := make(chan error, 1)
+
+	go func() {
+		defer close(exited)
+
+		exited <- cmd.Wait()
+	}()
+
+	stop := func() {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
-		_ = cmd.Wait()
+
+		// Drain the exit status, if startup has not already read it, and then wait for the close.
+		for range exited {
+			continue
+		}
+	}
+
+	if err := waitHealthy("http://"+addr+"/healthz", devProbeTimeout, exited); err != nil {
+		stop()
 
 		return nil, err
 	}
 
-	return cmd, nil
+	return stop, nil
 }

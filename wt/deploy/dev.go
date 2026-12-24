@@ -394,15 +394,12 @@ func runDev(args []string) error {
 
 	addr, adminAddr := devAddresses(cfg)
 
-	cmd, err := startDevSupervisor(supervisor, cfg, appsDir, stateDir, addr, adminAddr, target)
+	stopSupervisor, err := startDevSupervisor(supervisor, cfg, appsDir, stateDir, addr, adminAddr, target)
 	if err != nil {
 		return err
 	}
 
-	defer func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		_ = cmd.Wait()
-	}()
+	defer stopSupervisor()
 
 	configs, viteDCfg, err := deployDevApps(cfg, dirs, adminAddr, target, vite)
 	if err != nil {
