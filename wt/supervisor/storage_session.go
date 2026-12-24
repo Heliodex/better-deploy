@@ -64,6 +64,11 @@ func newSessionID() (string, error) {
 
 // openSession opens one pinned write connection and starts its transaction.
 func (s *storageServer) openSession(ctx context.Context, w http.ResponseWriter, app string) (*storageSession, bool) {
+	// A quota change closes the pool that dbFor returns, so keep it out until the connection is open.
+	s.opMu.RLock()
+
+	defer s.opMu.RUnlock()
+
 	db, err := s.dbFor(app)
 	if err != nil {
 		writeStorageError(w, fmt.Errorf("%w: %w", errStorageUnavailable, err))
@@ -148,27 +153,58 @@ func (s *storageServer) openSession(ctx context.Context, w http.ResponseWriter, 
 	}, true
 }
 
-// pauseSessions blocks new sessions while a database file is replaced, then closeSessionsForPaused rolls back the open ones.
-func (s *storageServer) pauseSessions() {
+// closeSessions rolls back and removes the app's open sessions, or every app's when app is empty.
+func (s *storageServer) closeSessions(app string) {
 	s.sessionMu.Lock()
 
-	s.sessionsPaused++
+	var closing []*storageSession
 
-	s.sessionMu.Unlock()
-}
+	for id, session := range s.sessions {
+		if app != "" && session.app != app {
+			continue
+		}
 
-// resumeSessions releases the pause taken by pauseSessions.
-func (s *storageServer) resumeSessions() {
-	s.sessionMu.Lock()
+		delete(s.sessions, id)
 
-	s.sessionsPaused--
-
-	if s.sessionsPaused <= 0 {
-		s.sessionsPaused = 0
-
-		s.sessionCond.Broadcast()
+		closing = append(closing, session)
 	}
 	s.sessionMu.Unlock()
+
+	for _, session := range closing {
+		_ = s.finishSession(context.Background(), session, false)
+	}
+}
+
+// pauseSessions blocks the app's new sessions, rolls back its open ones and waits for any that were just being opened, so nothing keeps a connection to its database file. The returned function lets sessions open again.
+func (s *storageServer) pauseSessions(app string) func() {
+	s.sessionMu.Lock()
+
+	s.sessionsPaused[app]++
+
+	s.sessionMu.Unlock()
+
+	// Closing the open sessions first frees the write lock that a session being opened may be waiting for.
+	s.closeSessions(app)
+	s.sessionMu.Lock()
+
+	for s.sessionsOpening[app] > 0 {
+		s.sessionCond.Wait()
+	}
+	s.sessionMu.Unlock()
+	s.closeSessions(app)
+
+	return func() {
+		s.sessionMu.Lock()
+
+		s.sessionsPaused[app]--
+
+		if s.sessionsPaused[app] == 0 {
+			delete(s.sessionsPaused, app)
+		}
+
+		s.sessionCond.Broadcast()
+		s.sessionMu.Unlock()
+	}
 }
 
 // changes builds change-log entries for the writes recorded during the session.
@@ -266,6 +302,11 @@ func (s *storageServer) finishSession(ctx context.Context, session *storageSessi
 
 // closeSession removes and finishes a session, treating an expired lease as not found.
 func (s *storageServer) closeSession(ctx context.Context, id, app string, commit bool) error {
+	// Taken before the session leaves the map, so a database replacement either rolls the session back or waits for its commit.
+	s.opMu.RLock()
+
+	defer s.opMu.RUnlock()
+
 	s.sessionMu.Lock()
 
 	session := s.sessions[id]
@@ -288,35 +329,9 @@ func (s *storageServer) closeSession(ctx context.Context, id, app string, commit
 	return s.finishSession(ctx, session, commit)
 }
 
-// closeSessionsForPaused rolls back and removes sessions, optionally limited to one app; new sessions must already be paused.
-func (s *storageServer) closeSessionsForPaused(app string) {
-	s.sessionMu.Lock()
-
-	var closing []*storageSession
-
-	for id, session := range s.sessions {
-		if app != "" && session.app != app {
-			continue
-		}
-
-		delete(s.sessions, id)
-
-		closing = append(closing, session)
-	}
-	s.sessionMu.Unlock()
-
-	for _, session := range closing {
-		_ = s.finishSession(context.Background(), session, false)
-	}
-}
-
-// closeSessionsFor pauses the session map, closes matching sessions and resumes.
+// closeSessionsFor rolls back the app's sessions, including any being opened.
 func (s *storageServer) closeSessionsFor(app string) {
-	s.pauseSessions()
-
-	defer s.resumeSessions()
-
-	s.closeSessionsForPaused(app)
+	s.pauseSessions(app)()
 }
 
 // expireSessions rolls back sessions whose lease has elapsed.
@@ -341,44 +356,70 @@ func (s *storageServer) expireSessions(now time.Time) {
 	}
 }
 
-// registerSession enforces the per-app lease limit and adds the session to the live map.
-func (s *storageServer) registerSession(w http.ResponseWriter, session *storageSession) bool {
+// reserveSession waits for a pause to end and claims one of the app's session places. It runs before the session opens a connection, so a waiting session holds neither a transaction nor a database file.
+func (s *storageServer) reserveSession(ctx context.Context, w http.ResponseWriter, app string) bool {
+	defer context.AfterFunc(ctx, func() {
+		s.sessionMu.Lock()
+
+		s.sessionCond.Broadcast()
+		s.sessionMu.Unlock()
+	})()
+
 	s.sessionMu.Lock()
-	for s.sessionsPaused > 0 && !s.sessionClosed {
+
+	defer s.sessionMu.Unlock()
+
+	for s.sessionsPaused[app] > 0 && !s.sessionClosed && ctx.Err() == nil {
 		s.sessionCond.Wait()
 	}
 
 	if s.sessionClosed {
-		s.sessionMu.Unlock()
-
-		_ = s.finishSession(context.Background(), session, false)
-
 		writeError(w, http.StatusServiceUnavailable, "storage is shutting down")
-
 		return false
 	}
 
-	var appSessions int
+	if err := ctx.Err(); err != nil {
+		writeStorageError(w, err)
+		return false
+	}
+
+	appSessions := s.sessionsOpening[app]
 
 	for _, other := range s.sessions {
-		if other.app == session.app {
+		if other.app == app {
 			appSessions++
 		}
 	}
 
 	if !countBudget(maxStorageSessions).allows(int64(appSessions)) {
-		s.sessionMu.Unlock()
-
-		_ = s.finishSession(context.Background(), session, false)
-
 		writeError(w, http.StatusTooManyRequests, "too many storage sessions")
+		return false
+	}
 
+	s.sessionsOpening[app]++
+
+	return true
+}
+
+// registerSession turns a reservation into a live session, or just releases it when session is nil. It reports false when the service closed in the meantime.
+func (s *storageServer) registerSession(app string, session *storageSession) bool {
+	s.sessionMu.Lock()
+
+	defer s.sessionMu.Unlock()
+
+	s.sessionsOpening[app]--
+
+	if s.sessionsOpening[app] == 0 {
+		delete(s.sessionsOpening, app)
+	}
+
+	s.sessionCond.Broadcast()
+
+	if session == nil || s.sessionClosed {
 		return false
 	}
 
 	s.sessions[session.id] = session
-
-	s.sessionMu.Unlock()
 
 	return true
 }
@@ -389,19 +430,31 @@ func (s *storageServer) createSession(w http.ResponseWriter, r *http.Request, ap
 
 	defer cancel()
 
+	if !s.reserveSession(ctx, w, app) {
+		return
+	}
+
 	session, ok := s.openSession(ctx, w, app)
 	if !ok {
+		s.registerSession(app, nil)
 		return
 	}
 
-	if !s.registerSession(w, session) {
-		return
-	}
-
-	writeJSON(w, http.StatusOK, storageSessionResponse{
+	// Once registered, the expiry loop and other requests share the session.
+	response := storageSessionResponse{
 		ID: session.id,
 		ExpiresAt: session.expiresAt,
-	})
+	}
+
+	if !s.registerSession(app, session) {
+		_ = s.finishSession(context.Background(), session, false)
+
+		writeError(w, http.StatusServiceUnavailable, "storage is shutting down")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, response)
 }
 
 // sessionLoop expires idle sessions once a second until shutdown.

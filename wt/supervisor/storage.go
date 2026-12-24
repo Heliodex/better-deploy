@@ -57,7 +57,8 @@ type (
 		sessionMu sync.Mutex
 		sessionCond *sync.Cond
 		sessions map[string]*storageSession
-		sessionsPaused int
+		// sessionsPaused and sessionsOpening count, per app, the pauses in force and the sessions reserved but not yet registered.
+		sessionsPaused, sessionsOpening map[string]int
 		sessionClosed bool
 		sessionStop, sessionDone chan struct{}
 		migrationTimeout time.Duration
@@ -184,6 +185,8 @@ func newStorageServerOn(dir string, listener net.Listener) (*storageServer, erro
 		dbs: map[string]*sql.DB{},
 		readDBs: map[string]*sql.DB{},
 		sessions: map[string]*storageSession{},
+		sessionsPaused: map[string]int{},
+		sessionsOpening: map[string]int{},
 		sessionStop: make(chan struct{}),
 		sessionDone: make(chan struct{}),
 		querySem: make(chan struct{}, maxStorageConcurrentQueries),
@@ -287,7 +290,7 @@ func (s *storageServer) close() {
 
 	s.sessionCond.Broadcast()
 	s.sessionMu.Unlock()
-	s.closeSessionsFor("")
+	s.closeSessions("")
 	s.mu.Lock()
 
 	defer s.mu.Unlock()

@@ -252,20 +252,24 @@ func (s *storageServer) withConnUnlocked(ctx context.Context, app string, fn fun
 	return fn(conn)
 }
 
-// restoreFrom copies a snapshot over the live database. It holds opMu exclusively, so no query is in flight while the copy runs.
-func (s *storageServer) restoreFrom(ctx context.Context, app, src string) error {
-	s.pauseSessions()
+// replaceDatabase runs fn while no session or query of the app has its database open. Sessions are paused before taking opMu, never the other way round.
+func (s *storageServer) replaceDatabase(app string, fn func() error) error {
+	defer s.pauseSessions(app)()
 
-	defer s.resumeSessions()
-
-	s.closeSessionsForPaused(app)
 	s.opMu.Lock()
 
 	defer s.opMu.Unlock()
 
-	return s.withConnUnlocked(ctx, app, func(conn *sql.Conn) error {
-		return runSQLiteBackup(conn, func(driver sqliteBackup) (*sqlite.Backup, error) {
-			return driver.NewRestore(src)
+	return fn()
+}
+
+// restoreFrom copies a snapshot over the live database while nothing else uses it.
+func (s *storageServer) restoreFrom(ctx context.Context, app, src string) error {
+	return s.replaceDatabase(app, func() error {
+		return s.withConnUnlocked(ctx, app, func(conn *sql.Conn) error {
+			return runSQLiteBackup(conn, func(driver sqliteBackup) (*sqlite.Backup, error) {
+				return driver.NewRestore(src)
+			})
 		})
 	})
 }

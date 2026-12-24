@@ -208,19 +208,21 @@ func saveRollbackJournal(path string, journal rollbackJournal) error {
 
 // failRollback restores the previous halves and process, then reports the original error.
 func (s *supervisor) failRollback(w http.ResponseWriter, journalPath string, journal rollbackJournal, old *app, running bool, cause error) {
-	if s.storage != nil {
-		s.storage.pauseSessions()
-		s.storage.closeSessionsForPaused(journal.Name)
-		s.storage.opMu.Lock()
-		s.storage.drop(journal.Name)
-		removeSQLiteSidecars(journal.DB)
+	restore := func() error {
+		return restoreDB(journal.DB, journal.DBBackup)
 	}
 
-	restoreErr := restoreDB(journal.DB, journal.DBBackup)
+	var restoreErr error
 
-	if s.storage != nil {
-		s.storage.opMu.Unlock()
-		s.storage.resumeSessions()
+	if s.storage == nil {
+		restoreErr = restore()
+	} else {
+		restoreErr = s.storage.replaceDatabase(journal.Name, func() error {
+			s.storage.drop(journal.Name)
+			removeSQLiteSidecars(journal.DB)
+
+			return restore()
+		})
 	}
 
 	if restoreErr == nil {
@@ -309,29 +311,25 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 	s := p.s
 
 	// Block sessions and database viewers (and any other storage user) while the file is swapped.
-	s.storage.pauseSessions()
-	s.storage.closeSessionsForPaused(p.journal.Name)
-	s.storage.opMu.Lock()
-	s.storage.drop(p.journal.Name)
-	removeSQLiteSidecars(p.journal.DB)
+	swapErr := s.storage.replaceDatabase(p.journal.Name, func() error {
+		s.storage.drop(p.journal.Name)
+		removeSQLiteSidecars(p.journal.DB)
 
-	swapErr := func() error {
 		if err := os.MkdirAll(filepath.Dir(p.journal.DB), 0o755); err != nil {
 			return fmt.Errorf("create storage directory: %w", err)
 		}
 
-		if _, err := moveAside(p.journal.DB, p.journal.DBBackup); err != nil {
-			return err
+		_, err := moveAside(p.journal.DB, p.journal.DBBackup)
+		if err == nil {
+			err = os.Rename(p.stagedDB, p.journal.DB)
 		}
 
-		return os.Rename(p.stagedDB, p.journal.DB)
-	}()
-	if swapErr != nil {
-		_ = restoreDB(p.journal.DB, p.journal.DBBackup)
-	}
-	s.storage.opMu.Unlock()
-	s.storage.resumeSessions()
+		if err != nil {
+			_ = restoreDB(p.journal.DB, p.journal.DBBackup)
+		}
 
+		return err
+	})
 	if swapErr != nil {
 		_ = restoreAside(p.journal.DataDir, p.journal.DataBackup, p.dataMoved)
 		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)

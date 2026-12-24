@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -62,4 +65,49 @@ func TestUnchangedQuotaDoesNotWaitForQueries(t *testing.T) {
 	requireFinishes(t, "setting the same quota", func() {
 		s.setQuota("demo", 1<<20)
 	})
+}
+
+// TestRestoreWithSessionsOpening restores repeatedly while other requests keep opening sessions.
+func TestRestoreWithSessionsOpening(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+
+	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
+
+	if err := s.backupTo(t.Context(), "demo", snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					storagePost(t, s, "demo", "/v1/sessions", map[string]any{})
+				}
+			}
+		})
+	}
+
+	for range 20 {
+		if err := s.restoreFrom(t.Context(), "demo", snapshot); err != nil {
+			t.Errorf("restore: %v", err)
+			break
+		}
+	}
+
+	close(stop)
+	s.closeSessionsFor("demo")
+	wg.Wait()
 }
