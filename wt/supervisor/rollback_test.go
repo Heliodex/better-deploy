@@ -142,6 +142,7 @@ func atomicRollbackSupervisor(t *testing.T) (*supervisor, *storageServer, string
 func TestAtomicRollbackCompensatesWhenNewCodeFails(t *testing.T) {
 	s, storage, token := atomicRollbackSupervisor(t)
 	a := spawnTestApp(t, s, "demo")
+	a.cfg.DiskMB = 64
 
 	createItems(t, storage, token)
 
@@ -200,6 +201,16 @@ func TestAtomicRollbackCompensatesWhenNewCodeFails(t *testing.T) {
 
 	if string(body) != "new" {
 		t.Errorf("data after compensation = %q, want new", body)
+	}
+
+	storage.mu.Lock()
+
+	quota := storage.quotas["demo"]
+
+	storage.mu.Unlock()
+
+	if quota != 64<<20 {
+		t.Errorf("database quota after compensation = %d, want 64 MiB", quota)
 	}
 
 	token = storage.tokenFor("demo")

@@ -98,6 +98,11 @@ func (s *supervisor) startStopped(a *app) error {
 		return err
 	}
 
+	// A failed rollback drops the app's storage state, including its quota.
+	if s.storage != nil {
+		s.storage.setQuota(a.name, int64(cfg.DiskMB)<<20)
+	}
+
 	s.stopSchedule(a)
 	a.mu.Lock()
 
