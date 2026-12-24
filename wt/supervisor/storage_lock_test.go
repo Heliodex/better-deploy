@@ -111,3 +111,28 @@ func TestRestoreWithSessionsOpening(t *testing.T) {
 	s.closeSessionsFor("demo")
 	wg.Wait()
 }
+
+func TestDatabaseLocksArePerApp(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+	snapshot := filepath.Join(t.TempDir(), "snapshot.db")
+
+	if err := s.backupTo(t.Context(), "other", snapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	holdStorageConn(t, s, "busy")
+
+	requireFinishes(t, "another app's quota change and restore", func() {
+		s.setQuota("other", 1<<20)
+
+		if err := s.restoreFrom(t.Context(), "other", snapshot); err != nil {
+			t.Error(err)
+		}
+
+		if status, body := storagePost(t, s, "other", "/v1/query", map[string]any{"sql": `select 1`}); status != http.StatusOK {
+			t.Errorf("query: %d %s", status, body)
+		}
+	})
+}

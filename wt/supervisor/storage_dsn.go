@@ -63,11 +63,10 @@ func (s *storageServer) setQuota(app string, bytes int64) {
 		return
 	}
 
-	s.opMu.Lock()
+	lock := s.opLock(app)
+
+	lock.Lock()
 	s.mu.Lock()
-	if s.quotas == nil {
-		s.quotas = map[string]int64{}
-	}
 
 	s.quotas[app] = bytes
 	db := s.dbs[app]
@@ -76,7 +75,7 @@ func (s *storageServer) setQuota(app string, bytes int64) {
 	delete(s.dbs, app)
 	delete(s.readDBs, app)
 	s.mu.Unlock()
-	s.opMu.Unlock()
+	lock.Unlock()
 
 	if readDB != nil {
 		_ = readDB.Close()

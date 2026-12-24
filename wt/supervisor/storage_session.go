@@ -65,9 +65,11 @@ func newSessionID() (string, error) {
 // openSession opens one pinned write connection and starts its transaction.
 func (s *storageServer) openSession(ctx context.Context, w http.ResponseWriter, app string) (*storageSession, bool) {
 	// A quota change closes the pool that dbFor returns, so keep it out until the connection is open.
-	s.opMu.RLock()
+	lock := s.opLock(app)
 
-	defer s.opMu.RUnlock()
+	lock.RLock()
+
+	defer lock.RUnlock()
 
 	db, err := s.dbFor(app)
 	if err != nil {
@@ -303,9 +305,11 @@ func (s *storageServer) finishSession(ctx context.Context, session *storageSessi
 // closeSession removes and finishes a session, treating an expired lease as not found.
 func (s *storageServer) closeSession(ctx context.Context, id, app string, commit bool) error {
 	// Taken before the session leaves the map, so a database replacement either rolls the session back or waits for its commit.
-	s.opMu.RLock()
+	lock := s.opLock(app)
 
-	defer s.opMu.RUnlock()
+	lock.RLock()
+
+	defer lock.RUnlock()
 
 	s.sessionMu.Lock()
 

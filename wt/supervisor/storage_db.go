@@ -223,7 +223,7 @@ func (s *storageServer) readDBFor(app string) (*sql.DB, error) {
 	return db, nil
 }
 
-// withConnUnlocked is withConn without the restore lock; callers that already hold it use this.
+// withConnUnlocked is withConn without the app's lock; callers that already hold it use this.
 func (s *storageServer) withConnUnlocked(ctx context.Context, app string, fn func(*sql.Conn) error) (err error) {
 	start := time.Now()
 
@@ -252,13 +252,15 @@ func (s *storageServer) withConnUnlocked(ctx context.Context, app string, fn fun
 	return fn(conn)
 }
 
-// replaceDatabase runs fn while no session or query of the app has its database open. Sessions are paused before taking opMu, never the other way round.
+// replaceDatabase runs fn while no session or query of the app has its database open. Sessions are paused before taking opLock, never the other way round.
 func (s *storageServer) replaceDatabase(app string, fn func() error) error {
 	defer s.pauseSessions(app)()
 
-	s.opMu.Lock()
+	lock := s.opLock(app)
 
-	defer s.opMu.Unlock()
+	lock.Lock()
+
+	defer lock.Unlock()
 
 	return fn()
 }
@@ -276,11 +278,13 @@ func (s *storageServer) restoreFrom(ctx context.Context, app, src string) error 
 
 // readStorageJSON reads a bounded JSON request body and writes the matching error when it cannot.
 
-// withConn runs fn on the cached write pool under the shared restore lock.
+// withConn runs fn on the cached write pool under the app's shared lock.
 func (s *storageServer) withConn(ctx context.Context, app string, fn func(*sql.Conn) error) error {
-	s.opMu.RLock()
+	lock := s.opLock(app)
 
-	defer s.opMu.RUnlock()
+	lock.RLock()
+
+	defer lock.RUnlock()
 
 	return s.withConnUnlocked(ctx, app, fn)
 }
@@ -294,7 +298,7 @@ func (s *storageServer) backupTo(ctx context.Context, app, dst string) error {
 	})
 }
 
-// withReadConn runs a read on the query-only pool. It takes the same restore lock as the write pool, so replacing a database file waits for in-flight reads.
+// withReadConn runs a read on the query-only pool. It takes the same lock as the write pool, so replacing a database file waits for in-flight reads.
 func (s *storageServer) withReadConn(ctx context.Context, app string, fn func(*sql.Conn) error) (err error) {
 	start := time.Now()
 
@@ -304,9 +308,11 @@ func (s *storageServer) withReadConn(ctx context.Context, app string, fn func(*s
 		}
 	}()
 
-	s.opMu.RLock()
+	lock := s.opLock(app)
 
-	defer s.opMu.RUnlock()
+	lock.RLock()
+
+	defer lock.RUnlock()
 
 	db, err := s.readDBFor(app)
 	if err != nil {

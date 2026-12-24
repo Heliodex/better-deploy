@@ -40,8 +40,8 @@ type (
 		listener net.Listener
 		server *http.Server
 		mu, changeMu sync.Mutex
-		// opMu blocks new queries while a restore or quota change replaces a database pool; normal queries share it as readers.
-		opMu sync.RWMutex
+		// opLocks holds one lock per app, guarded by mu. A restore, rollback or quota change takes it exclusively while it replaces the app's database pool; queries share it as readers.
+		opLocks map[string]*sync.RWMutex
 		// quotas is the per-app database byte quota; zero means unlimited. Guarded by mu.
 		quotas map[string]int64
 		tokens map[string]string // token -> app name
@@ -180,6 +180,7 @@ func newStorageServerOn(dir string, listener net.Listener) (*storageServer, erro
 	s := &storageServer{
 		dir: dir,
 		baseURL: "http://" + listener.Addr().String(),
+		opLocks: map[string]*sync.RWMutex{},
 		quotas: map[string]int64{},
 		tokens: map[string]string{},
 		dbs: map[string]*sql.DB{},
@@ -277,6 +278,22 @@ func (s *storageServer) checkTemp() {
 	}
 
 	s.tempOver.Store(budget.observe(size))
+}
+
+// opLock returns the app's database lock. Entries outlive a dropped app, because a waiter may still hold the pointer.
+// Lock order: pause the app's sessions, then its opLock, then mu.
+func (s *storageServer) opLock(app string) *sync.RWMutex {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	lock := s.opLocks[app]
+	if lock == nil {
+		lock = &sync.RWMutex{}
+		s.opLocks[app] = lock
+	}
+
+	return lock
 }
 
 func (s *storageServer) close() {
