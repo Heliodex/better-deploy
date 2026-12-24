@@ -44,7 +44,8 @@ type (
 
 const (
 	defaultLogTail = 200
-	logTimeFormat = time.RFC3339Nano
+	// logTimeFormat is RFC 3339 with a fixed nine-digit fraction, because lines are merged by comparing their stamps as text.
+	logTimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
 	maxLogBytes = 1 << 20
 	maxLogTail = 5000
 )
@@ -394,7 +395,7 @@ func parseSourcedLogLine(line, source string) logEntry {
 		}
 	}
 
-	if _, err := time.Parse(logTimeFormat, stamp); err != nil {
+	if _, err := time.Parse(time.RFC3339Nano, stamp); err != nil {
 		return logEntry{
 			Level: "info",
 			Source: source,

@@ -116,3 +116,31 @@ func TestLogStreamHasNoHoleAfterBacklog(t *testing.T) {
 		}
 	}
 }
+
+func TestLogStampsSortAsText(t *testing.T) {
+	t.Parallel()
+
+	logs, err := newAppLog(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer logs.close()
+
+	for n := range 2000 {
+		if _, err := logs.Write([]byte(strconv.Itoa(n) + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	entries, err := logs.tail(maxLogTail)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for n, entry := range entries {
+		if entry.Message != strconv.Itoa(n) || len(entry.Time) != len(entries[0].Time) {
+			t.Fatalf("entry %d is %q stamped %s", n, entry.Message, entry.Time)
+		}
+	}
+}
