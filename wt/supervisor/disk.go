@@ -76,7 +76,12 @@ func walkUsage(root string, bytes, entries *int64) error {
 			return nil
 		}
 
+		// An app can delete a file between the directory read and this stat. Failing the walk would let steady churn evade the quota.
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			return nil
+		}
+
 		if err != nil {
 			return err
 		}
@@ -112,6 +117,10 @@ func (s *supervisor) appDataUsage(name string) (bytes, entries int64, err error)
 		}
 
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
+
 		if err != nil {
 			return bytes, entries, err
 		}
