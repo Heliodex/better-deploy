@@ -295,6 +295,44 @@ func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildsRebuildsStaticAfterRegistryChange(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+
+	// The fake bun copies the registry into the generated client, so the static output shows which registry it was built from.
+	if err := os.WriteFile(filepath.Join(bin, "bun"), []byte("#!/bin/sh\ncp ../contract/endpoints.ts \"$WT_CLIENT_OUT\"\n"), privateDirMode); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	client := filepath.Join(dir, "web", "src", "lib", "api.gen.ts")
+
+	writeTestFile(t, client, "")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: "touch main",
+		BuildStatic: "mkdir -p static; cp web/src/lib/api.gen.ts static/client.js",
+	}
+
+	for _, registry := range []string{"one", "one", "two"} {
+		writeTestFile(t, filepath.Join(dir, "contract", "endpoints.ts"), registry)
+
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := readTestFile(t, filepath.Join(dir, "static", "client.js")); got != registry {
+			t.Errorf("static client = %q, want %q", got, registry)
+		}
+	}
+}
+
 func TestPrepareBuildsReusesMatchingArtifact(t *testing.T) {
 	dir := t.TempDir()
 

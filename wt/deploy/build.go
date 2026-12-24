@@ -340,13 +340,7 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		return status, err
 	}
 
-	static, err := measurePhase(cfg.dir, m, staticCmd, staticInputHash)
-	if err != nil {
-		return status, err
-	}
-
 	componentStale := hasComponentBuild && (cfg.forceBuild || cache.Runtime != m.Runtime || cache.ComponentHash != component.hash || !artifactExists)
-	staticStale := static.cmd != "" && (cfg.forceBuild || cache.StaticHash != static.hash || !staticExists)
 
 	if err := generateStaleContract(cfg, m, componentStale); err != nil {
 		return status, err
@@ -362,6 +356,14 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 	if err := runComponentPhase(cfg, m, &cache, &status, component, componentStale); err != nil {
 		return status, err
 	}
+
+	// Contract generation and the component build can both write frontend files, so the static inputs are measured after them.
+	static, err := measurePhase(cfg.dir, m, staticCmd, staticInputHash)
+	if err != nil {
+		return status, err
+	}
+
+	staticStale := static.cmd != "" && (cfg.forceBuild || cache.StaticHash != static.hash || !staticExists)
 
 	if err := runStaticPhase(cfg, &cache, &status, static, staticStale); err != nil {
 		return status, err
