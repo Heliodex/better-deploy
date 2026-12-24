@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -561,4 +562,35 @@ func (m *deploymentManager) updateRun(app, id string, update func(*deploymentInf
 	}
 
 	return info, nil
+}
+
+// recoverRuns fails runs a previous supervisor left queued or running. Nothing resumes them, and followers would otherwise wait forever.
+func (m *deploymentManager) recoverRuns() {
+	entries, err := os.ReadDir(m.dir)
+	if err != nil {
+		return
+	}
+
+	for _, entry := range entries {
+		app := entry.Name()
+
+		list, err := m.list(app)
+		if err != nil {
+			continue
+		}
+
+		for _, info := range list {
+			if info.Status != deploymentStatusQueued && info.Status != deploymentStatusRunning {
+				continue
+			}
+
+			if _, err := m.updateRun(app, info.ID, func(info *deploymentInfo) {
+				info.Status = deploymentStatusFail
+				info.FinishedAt = time.Now().UTC()
+				info.Error = "interrupted by a supervisor restart"
+			}); err != nil {
+				log.Printf("deploy history %s: recover %s: %v", app, info.ID, err)
+			}
+		}
+	}
 }

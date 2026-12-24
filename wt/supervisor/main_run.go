@@ -250,6 +250,8 @@ func startSupervisor(cfg config) *supervisor {
 		log.Fatalf("rollback recovery: %v", err)
 	}
 
+	s.deployments.recoverRuns()
+
 	// Native apps always use the namespace helper, even in trusted mode, so the roots are reset unconditionally.
 	if err := resetNamespaceRoots(cfg.stateDir, cfg.untrusted()); err != nil {
 		log.Fatalf("%v", err)

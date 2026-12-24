@@ -740,3 +740,32 @@ func TestDeploymentFailureTextIsValidUTF8(t *testing.T) {
 		})
 	}
 }
+
+func TestRecoverRunsFailsInterruptedDeployments(t *testing.T) {
+	m := newDeploymentManager(t.TempDir())
+
+	run, err := m.createRun("demo", "digest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	finished, err := m.recordFailure("demo", "digest", "broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.recoverRuns()
+
+	info, err := m.info("demo", run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.Status != deploymentStatusFail || info.Error == "" || info.FinishedAt.IsZero() {
+		t.Errorf("interrupted run = %+v, want a finished failure", info)
+	}
+
+	if info, err := m.info("demo", finished.ID); err != nil || info.Error != "broken" {
+		t.Errorf("finished run = %+v, %v, want it unchanged", info, err)
+	}
+}
