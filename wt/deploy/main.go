@@ -14,7 +14,7 @@ import (
 
 type (
 	deployConfig struct {
-		dir, app, host, token, wasmtime, target, appHost, appDomain, profile, out, buildComponentCommand, runtime string
+		dir, app, host, token, wasmtime, target, appHost, appDomain, profile, out, buildComponentCommand, runtime, nativeGoos, nativeGoarch string
 		skipBuild, skipCompile, skipStatic, jsonOut, forceBuild, skipRouteCheck, overlayEnv, targetConfigured, verify bool
 		verifyPath string
 		verifyTimeout time.Duration

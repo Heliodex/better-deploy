@@ -224,6 +224,33 @@ func TestComponentInputHashTracksSDKAndNotFrontend(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildsCrossCompilesNative(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.go"), "package main")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: `printf '%s/%s' "$GOOS" "$GOARCH" > main`,
+	}
+
+	for _, want := range []string{"plan9/arm", "plan9/amd64"} {
+		cfg.nativeGoos, cfg.nativeGoarch, _ = strings.Cut(want, "/")
+
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := readTestFile(t, filepath.Join(dir, "main")); got != want {
+			t.Errorf("native build ran for %q, want %q", got, want)
+		}
+	}
+}
+
 func TestPrepareBuildsRebuildsEditsSavedDuringBuild(t *testing.T) {
 	dir := t.TempDir()
 

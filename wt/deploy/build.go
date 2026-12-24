@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -265,6 +266,15 @@ func runStaticPhase(cfg *deployConfig, cache *buildCache, status *buildStatus, i
 	return buildStatic(cfg, cache, status, in)
 }
 
+// nativeTargetCommand makes a native build target the supervisor's platform when it differs from this machine. The prefix is part of the hashed command, so switching platforms rebuilds.
+func nativeTargetCommand(cfg *deployConfig, command string) string {
+	if cfg.nativeGoos == "" || cfg.nativeGoarch == "" || cfg.nativeGoos == runtime.GOOS && cfg.nativeGoarch == runtime.GOARCH {
+		return command
+	}
+
+	return "export GOOS=" + shellQuote(cfg.nativeGoos) + " GOARCH=" + shellQuote(cfg.nativeGoarch) + "; " + command
+}
+
 // prepareBuilds runs each stale phase, updates the cache after each success and reports what was reused.
 func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 	var status buildStatus
@@ -286,6 +296,8 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		if componentCmd == "" {
 			componentCmd = "CGO_ENABLED=0 go build -tags wt_native -trimpath -o main ."
 		}
+
+		componentCmd = nativeTargetCommand(cfg, componentCmd)
 	} else if componentCmd == "" {
 		componentCmd = strings.TrimSpace(m.BuildComponent)
 	}

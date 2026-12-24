@@ -123,7 +123,9 @@ func preflightDeploy(cfg *deployConfig) (deployPreflight, error) {
 			return deployPreflight{}, fmt.Errorf("native runtime needs a trusted supervisor; %s reports %s", cfg.host, caps.TenantMode)
 		}
 
-		fmt.Fprintf(os.Stderr, "native: supervisor builds for %s/%s\n", caps.NativeGoos, caps.NativeGoarch)
+		cfg.nativeGoos, cfg.nativeGoarch = caps.NativeGoos, caps.NativeGoarch
+
+		fmt.Fprintf(os.Stderr, "native: building for %s/%s\n", caps.NativeGoos, caps.NativeGoarch)
 
 		return deployPreflight{
 			Checked: true,
