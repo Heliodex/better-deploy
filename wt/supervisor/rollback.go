@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"log"
@@ -42,7 +41,6 @@ type (
 		dataDir string
 		hasData bool
 		stagedDB string
-		appMoved, dataMoved bool
 	}
 )
 
@@ -102,9 +100,9 @@ func removeSQLiteSidecars(path string) {
 	_ = os.Remove(path + "-shm")
 }
 
-// restoreAside puts a backup back over the live path, removing whatever is there now.
-func restoreAside(live, backup string, moved bool) error {
-	if !moved {
+// restoreAside puts a backup back over the live path, removing whatever is there now. Without a backup the live path was never moved.
+func restoreAside(live, backup string) error {
+	if !existsPath(backup) {
 		return nil
 	}
 
@@ -175,11 +173,11 @@ func recoverRollbacks(stateDir string, backups *backupManager) error {
 				return fmt.Errorf("rollback recovery %s: restore database: %w", journal.Name, err)
 			}
 
-			if err := restoreAside(journal.DataDir, journal.DataBackup, existsPath(journal.DataBackup)); err != nil {
+			if err := restoreAside(journal.DataDir, journal.DataBackup); err != nil {
 				return fmt.Errorf("rollback recovery %s: restore data: %w", journal.Name, err)
 			}
 
-			if err := restoreAside(journal.AppDir, journal.AppBackup, existsPath(journal.AppBackup)); err != nil {
+			if err := restoreAside(journal.AppDir, journal.AppBackup); err != nil {
 				return fmt.Errorf("rollback recovery %s: restore app: %w", journal.Name, err)
 			}
 
@@ -242,11 +240,11 @@ func (p *rollbackPlan) fail(w http.ResponseWriter, cause error) {
 	}
 
 	if restoreErr == nil {
-		restoreErr = restoreAside(journal.DataDir, journal.DataBackup, existsPath(journal.DataBackup))
+		restoreErr = restoreAside(journal.DataDir, journal.DataBackup)
 	}
 
 	if restoreErr == nil {
-		restoreErr = restoreAside(journal.AppDir, journal.AppBackup, existsPath(journal.AppBackup))
+		restoreErr = restoreAside(journal.AppDir, journal.AppBackup)
 	}
 
 	if restoreErr != nil {
@@ -283,16 +281,12 @@ func (p *rollbackPlan) fail(w http.ResponseWriter, cause error) {
 
 // installCode moves the live app aside and puts the staged bundle in its place.
 func (p *rollbackPlan) installCode(w http.ResponseWriter) bool {
-	var err error
-
-	p.appMoved, err = moveAside(p.journal.AppDir, p.journal.AppBackup)
+	_, err := moveAside(p.journal.AppDir, p.journal.AppBackup)
 	if err == nil {
 		err = os.Rename(p.journal.StagedApp, p.journal.AppDir)
 	}
 
 	if err != nil {
-		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)
-
 		p.fail(w, fmt.Errorf("install code: %w", err))
 
 		return false
@@ -307,17 +301,12 @@ func (p *rollbackPlan) installData(w http.ResponseWriter) bool {
 		return true
 	}
 
-	var err error
-
-	p.dataMoved, err = moveAside(p.journal.DataDir, p.journal.DataBackup)
+	_, err := moveAside(p.journal.DataDir, p.journal.DataBackup)
 	if err == nil {
 		err = os.Rename(p.dataDir, p.journal.DataDir)
 	}
 
 	if err != nil {
-		_ = restoreAside(p.journal.DataDir, p.journal.DataBackup, p.dataMoved)
-		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)
-
 		p.fail(w, fmt.Errorf("install data: %w", err))
 
 		return false
@@ -361,16 +350,10 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 
 		return os.Rename(p.stagedDB, p.journal.DB)
 	}()
-	if swapErr != nil {
-		_ = p.journal.restoreDB()
-	}
 	s.storage.opMu.Unlock()
 	s.storage.resumeSessions()
 
 	if swapErr != nil {
-		_ = restoreAside(p.journal.DataDir, p.journal.DataBackup, p.dataMoved)
-		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)
-
 		p.fail(w, fmt.Errorf("install database: %w", swapErr))
 
 		return false
@@ -383,10 +366,6 @@ func (p *rollbackPlan) installDatabase(w http.ResponseWriter) bool {
 func (p *rollbackPlan) start(w http.ResponseWriter, name string, cfg appConfig) *app {
 	next, err := p.s.spawn(name, p.journal.AppDir, cfg)
 	if err != nil {
-		_ = p.journal.restoreDB()
-		_ = restoreAside(p.journal.DataDir, p.journal.DataBackup, p.dataMoved)
-		_ = restoreAside(p.journal.AppDir, p.journal.AppBackup, p.appMoved)
-
 		p.fail(w, fmt.Errorf("new version did not start: %w", err))
 
 		return nil
@@ -404,16 +383,7 @@ func writeRollbackJournal(stateDir string, journal rollbackJournal) (string, err
 
 	path := filepath.Join(dir, fmt.Sprintf("%s.%d.json", journal.Name, time.Now().UnixNano()))
 
-	data, err := json.Marshal(journal)
-	if err != nil {
-		return "", err
-	}
-
-	if err := writeFileAtomic(path, append(data, '\n')); err != nil {
-		return "", err
-	}
-
-	return path, nil
+	return path, saveRollbackJournal(path, journal)
 }
 
 // stageRollback validates the snapshot request, stages its halves and writes the recovery journal.
@@ -490,7 +460,7 @@ func (s *supervisor) stageRollback(w http.ResponseWriter, name, stagedApp, snaps
 }
 
 // rollbackAtomic installs staged code and a snapshot together. The app is stopped for the swap, then the new version starts; any failure restores the previous code, data, database and process.
-func (s *supervisor) rollbackAtomic(_ context.Context, w http.ResponseWriter, name, stagedApp string, cfg appConfig, snapshot string) *app {
+func (s *supervisor) rollbackAtomic(w http.ResponseWriter, name, stagedApp string, cfg appConfig, snapshot string) *app {
 	plan, ok := s.stageRollback(w, name, stagedApp, snapshot)
 	if !ok {
 		return nil
