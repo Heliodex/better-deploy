@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -453,48 +454,35 @@ func (l *appLog) readLocked() ([]logEntry, error) {
 	return out, nil
 }
 
+// filteredLocked returns every retained matching line from both the app and the supervisor, oldest first. Callers hold l.mu.
+func (l *appLog) filteredLocked(filter logFilter) ([]logEntry, error) {
+	entries, err := l.readLocked()
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(entries, func(entry logEntry) bool {
+		return !filter.matches(entry)
+	}), nil
+}
+
 // allFiltered returns every retained matching line, for export. The retained files are capped, so this is bounded too.
 func (l *appLog) allFiltered(filter logFilter) ([]logEntry, error) {
 	l.mu.Lock()
 
 	defer l.mu.Unlock()
 
-	all, err := l.readLocked()
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]logEntry, 0, len(all))
-
-	for _, entry := range all {
-		if filter.matches(entry) {
-			out = append(out, entry)
-		}
-	}
-
-	return out, nil
+	return l.filteredLocked(filter)
 }
 
-// tailLocked returns the last n matching lines from both the app and the supervisor, oldest first. Callers hold l.mu.
+// tailLocked returns the last n matching lines. Callers hold l.mu.
 func (l *appLog) tailLocked(n int, filter logFilter) ([]logEntry, error) {
-	all, err := l.readLocked()
+	entries, err := l.filteredLocked(filter)
 	if err != nil {
 		return nil, err
 	}
 
-	out := make([]logEntry, 0, min(n, len(all)))
-
-	for _, entry := range all {
-		if filter.matches(entry) {
-			out = append(out, entry)
-		}
-	}
-
-	if len(out) > n {
-		out = out[len(out)-n:]
-	}
-
-	return out, nil
+	return entries[max(len(entries)-n, 0):], nil
 }
 
 // tailFiltered returns the last n matching lines from both the app and the supervisor, oldest first.
