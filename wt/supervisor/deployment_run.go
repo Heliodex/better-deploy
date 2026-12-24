@@ -274,6 +274,21 @@ func (s *supervisor) cancelDeploymentRuns(app string) {
 	}
 }
 
+// failDeployment ends a run that did not install and drops history over the limits. The caller holds the app lock.
+func (s *supervisor) failDeployment(name, id, status string, cause error) {
+	s.metrics.observeDeploy(name, status)
+
+	// Followers stop reading once the status is terminal, so the log line goes first.
+	s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, cause)
+	s.finishDeploymentRun(name, id, status, cause)
+
+	if err := s.deployments.prune(name); err != nil {
+		log.Printf("deploy history %s: prune: %v", name, err)
+	}
+
+	s.resetHistoryUsage(name)
+}
+
 // runDeployment installs a staged bundle, records it and updates the run's status and log.
 func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged *stagedDeploy) {
 	defer staged.cleanup()
@@ -323,9 +338,7 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 			status = deploymentStatusCanceled
 		}
 
-		s.metrics.observeDeploy(name, status)
-		s.finishDeploymentRun(name, id, status, err)
-		s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, err)
+		s.failDeployment(name, id, status, err)
 
 		return
 	}
@@ -334,9 +347,7 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 
 	recorded, err := s.deployments.recordAt(name, id, info, next.dir)
 	if err != nil {
-		s.metrics.observeDeploy(name, "failed")
-		s.finishDeploymentRun(name, id, deploymentStatusFail, err)
-		s.deploymentLogf(name, id, "deployment %s could not be recorded: %v", id, err)
+		s.failDeployment(name, id, deploymentStatusFail, fmt.Errorf("record deployment: %w", err))
 
 		return
 	}
