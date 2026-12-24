@@ -412,16 +412,19 @@ func (s *supervisor) handleProxy(w http.ResponseWriter, r *http.Request) {
 	s.serveApp(w, r, a)
 }
 
+// handler serves app and admin traffic on one listener. The CSRF guard covers only admin traffic, because apps decide which cross-origin requests they accept.
 func (s *supervisor) handler() http.Handler {
-	return s.adminCSRFGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	admin := s.adminCSRFGuard(http.HandlerFunc(s.serveAdmin))
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := s.effectiveHost(r)
 		if !s.reservedHost(host) && s.isAppHost(host) {
 			s.handleProxy(w, r)
 			return
 		}
 
-		s.serveAdmin(w, r)
-	}))
+		admin.ServeHTTP(w, r)
+	})
 }
 
 // publicHandler serves app hosts and the health check only. Admin routes live on the separate listener.
