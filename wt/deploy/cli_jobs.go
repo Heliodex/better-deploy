@@ -147,12 +147,8 @@ func jobsAction(cfg clientOptions, name, action string, args []string) error {
 
 	id := flags.Arg(0)
 
-	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/jobs/"+url.PathEscape(id)+"/"+action, nil, "")
+	body, err := apiBody(cfg, http.MethodPost, "/apps/"+name+"/jobs/"+url.PathEscape(id)+"/"+action, nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -325,12 +321,8 @@ func jobsShow(cfg clientOptions, name string, args []string) error {
 
 	id := flags.Arg(0)
 
-	statusCode, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name+"/jobs/"+url.PathEscape(id), nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/jobs/"+url.PathEscape(id), nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(statusCode, body); err != nil {
 		return err
 	}
 
@@ -415,12 +407,8 @@ func jobsList(cfg clientOptions, name string, args []string) error {
 		path += "?status=" + url.QueryEscape(*status)
 	}
 
-	statusCode, _, body, err := apiDo(cfg, http.MethodGet, path, nil, "")
+	body, err := apiBody(cfg, http.MethodGet, path, nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(statusCode, body); err != nil {
 		return err
 	}
 

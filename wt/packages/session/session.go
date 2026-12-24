@@ -7,11 +7,12 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/heliodex/better-deploy/wt/packages/v2/httpmeta"
 )
 
 // Manager owns the cookie name, lifetime and path for one app session.
@@ -161,22 +162,6 @@ func Set(w http.ResponseWriter, r *http.Request, name, value string, ttl time.Du
 	SetPath(w, r, name, value, ttl, "/")
 }
 
-// hostname strips a port from a Host or authority.
-func hostname(host string) string {
-	if name, _, err := net.SplitHostPort(host); err == nil {
-		return name
-	}
-
-	return host
-}
-
-// loopbackHost reports whether a host is a local development name.
-func loopbackHost(host string) bool {
-	name := strings.Trim(strings.ToLower(hostname(host)), "[]")
-
-	return name == "localhost" || strings.HasSuffix(name, ".localhost") || name == "127.0.0.1" || name == "::1"
-}
-
 // SameOrigin rejects a cross-site state-changing request. A missing Origin is allowed for old clients and non-browser callers; SameSite=Lax still protects the cookie. Loopback origins are accepted for the Vite dev server, which rewrites Host to <app>.localhost.
 func SameOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
@@ -193,5 +178,5 @@ func SameOrigin(r *http.Request) bool {
 		return true
 	}
 
-	return loopbackHost(parsed.Host) && loopbackHost(r.Host)
+	return httpmeta.LoopbackHost(parsed.Host) && httpmeta.LoopbackHost(r.Host)
 }

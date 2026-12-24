@@ -235,16 +235,13 @@ func runAuthUse(args []string, out io.Writer) error {
 
 // validateAuth checks that the supervisor accepts the token before it is saved.
 func validateAuth(host, token string, timeout time.Duration) error {
-	status, _, body, err := apiDo(clientOptions{
+	_, err := apiBody(clientOptions{
 		host: host,
 		token: token,
 		timeout: timeout,
 	}, http.MethodGet, "/capabilities", nil, "")
-	if err != nil {
-		return err
-	}
 
-	return checkAPI(status, body)
+	return err
 }
 
 // runAuthLogin stores a host and token after checking that the supervisor accepts them.

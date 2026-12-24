@@ -224,6 +224,67 @@ func TestComponentInputHashTracksSDKAndNotFrontend(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildsCrossCompilesNative(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.go"), "package main")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: `printf '%s/%s' "$GOOS" "$GOARCH" > main`,
+	}
+
+	for _, want := range []string{"plan9/arm", "plan9/amd64"} {
+		cfg.nativeGoos, cfg.nativeGoarch, _ = strings.Cut(want, "/")
+
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := readTestFile(t, filepath.Join(dir, "main")); got != want {
+			t.Errorf("native build ran for %q, want %q", got, want)
+		}
+	}
+}
+
+func TestPrepareBuildsRebuildsEditsSavedDuringBuild(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.go"), "one")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: "cp main.go main; if [ ! -f edited ]; then touch edited; printf two > main.go; fi",
+	}
+
+	for range 2 {
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := readTestFile(t, filepath.Join(dir, "main")); got != "two" {
+		t.Errorf("main = %q, want the edit saved during the first build", got)
+	}
+
+	status, err := prepareBuilds(cfg, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !status.ComponentReused {
+		t.Errorf("prepareBuilds() = %+v, want the settled build reused", status)
+	}
+}
+
 func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
 	dir := t.TempDir()
 
@@ -258,6 +319,76 @@ func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
 
 	if info.WasmSHA256 != digestOf("wasm") || info.Target != testTarget || !info.Epoch {
 		t.Errorf("artifact = %+v, want the wasm digest, target and epoch support", info)
+	}
+}
+
+func TestPrepareBuildsRebuildsStaticAfterRegistryChange(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+
+	// The fake bun copies the registry into the generated client, so the static output shows which registry it was built from.
+	if err := os.WriteFile(filepath.Join(bin, "bun"), []byte("#!/bin/sh\ncp ../contract/endpoints.ts \"$WT_CLIENT_OUT\"\n"), privateDirMode); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	client := filepath.Join(dir, "web", "src", "lib", "api.gen.ts")
+
+	writeTestFile(t, client, "")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: "touch main",
+		BuildStatic: "mkdir -p static; cp web/src/lib/api.gen.ts static/client.js",
+	}
+
+	for _, registry := range []string{"one", "one", "two"} {
+		writeTestFile(t, filepath.Join(dir, "contract", "endpoints.ts"), registry)
+
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := readTestFile(t, filepath.Join(dir, "static", "client.js")); got != registry {
+			t.Errorf("static client = %q, want %q", got, registry)
+		}
+	}
+}
+
+func TestPrepareBuildsWithoutWasmtime(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.cwasm"), "stale")
+
+	cfg := &deployConfig{
+		dir: dir,
+		wasmtime: filepath.Join(dir, "missing-wasmtime"),
+		target: testTarget,
+	}
+
+	if _, err := prepareBuilds(cfg, manifest{
+		Name: testAppName,
+		BuildComponent: "printf wasm > main.wasm",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if fileExists(filepath.Join(dir, "main.cwasm")) {
+		t.Error("stale main.cwasm was kept without a compiler")
+	}
+
+	info, err := readArtifactFile(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.WasmSHA256 != digestOf("wasm") || info.Epoch || info.Wasmtime != "" {
+		t.Errorf("artifact = %+v, want only the wasm digest and size", info)
 	}
 }
 

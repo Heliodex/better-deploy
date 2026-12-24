@@ -36,6 +36,10 @@ var healthClient = &http.Client{
 		DisableKeepAlives: true,
 	},
 	Timeout: healthCheckTimeout,
+	// A redirect would let an app point the supervisor's own requests past its firewall rules.
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 }
 
 // healthDue reports whether this app is due for a probe and advances its next probe time.
@@ -193,12 +197,13 @@ func trimMessage(body []byte) string {
 		text = text[:200]
 	}
 
-	return text
+	// The cut can split a rune, and an app may send any bytes.
+	return strings.ToValidUTF8(text, "")
 }
 
 // probeHealth calls an app's health path and requires a 2xx response.
-func probeHealth(port int, path string) error {
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
+func probeHealth(ctx context.Context, port int, path string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", port, path), nil)
 	if err != nil {
 		return err
 	}
@@ -230,7 +235,7 @@ func (s *supervisor) checkHealth(a *app) {
 		return
 	}
 
-	err := probeHealth(port, health)
+	err := probeHealth(context.Background(), port, health)
 	if a.recordHealth(err, time.Now()) {
 		if err != nil {
 			log.Printf("app %s: health check failed: %v", a.name, err)

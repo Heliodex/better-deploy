@@ -27,7 +27,7 @@ func ensureWebDeps(webDir string) error {
 		return nil
 	}
 
-	fmt.Fprintln(os.Stderr, "dev: installing web dependencies in", webDir)
+	fmt.Fprintln(os.Stderr, "installing web dependencies in", webDir)
 
 	cmd := exec.CommandContext(context.Background(), "bun", "install")
 	cmd.Dir = webDir

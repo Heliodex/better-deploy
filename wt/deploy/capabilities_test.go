@@ -220,6 +220,29 @@ func TestPreflightDeployUsesServerTarget(t *testing.T) {
 	}
 }
 
+func TestPreflightTakesNativePlatform(t *testing.T) {
+	server := capabilityTestServer(t, supervisorCapabilities{
+		Native: true,
+		NativeGoos: "plan9",
+		NativeGoarch: "arm",
+	}, http.StatusOK)
+
+	defer server.Close()
+
+	cfg := &deployConfig{
+		host: server.URL,
+		runtime: runtimeNative,
+	}
+
+	if _, err := preflightDeploy(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.nativeGoos != "plan9" || cfg.nativeGoarch != "arm" {
+		t.Errorf("native platform = %s/%s, want plan9/arm", cfg.nativeGoos, cfg.nativeGoarch)
+	}
+}
+
 func TestRunRuntime(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "wasmtime")
 

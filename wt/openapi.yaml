@@ -772,6 +772,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/IdentityMe"
+  /healthz:
+    get:
+      summary: Supervisor liveness
+      security: []
+      responses:
+        "200":
+          description: Alive
   /readyz:
     get:
       summary: Supervisor readiness
@@ -936,6 +943,347 @@ paths:
           description: Forbidden
         "404":
           description: Not found
+  "/apps/{name}/backups":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    get:
+      summary: List snapshots and the backup settings
+      responses:
+        "200":
+          description: Snapshots
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupsResult"
+    post:
+      summary: Create a snapshot now
+      responses:
+        "200":
+          description: Snapshots; created is empty when nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupsResult"
+        "400":
+          description: The app has nothing to back up
+        "507":
+          description: The disk budget is full
+  "/apps/{name}/backups/config":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    put:
+      summary: Replace the backup settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupSettings"
+      responses:
+        "200":
+          description: Snapshots and the saved settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupsResult"
+        "400":
+          description: Invalid settings
+  "/apps/{name}/backups/import":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    post:
+      summary: Import a downloaded snapshot
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - snapshot
+              properties:
+                snapshot:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Snapshots with the imported one in created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupsResult"
+        "400":
+          description: Invalid snapshot archive
+        "507":
+          description: The disk budget is full
+  "/apps/{name}/backups/{file}/download":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+      - name: file
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      summary: Download one snapshot as a tar.gz archive
+      responses:
+        "200":
+          description: Snapshot archive
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Snapshot not found
+  "/apps/{name}/backups/{file}/restore":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+      - name: file
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      summary: Restore the database and /data from one snapshot
+      description: "The app is stopped while /data is replaced and restarted afterwards, whether or not the restore worked.\n"
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupsResult"
+        "404":
+          description: Snapshot not found
+        "502":
+          description: "Restored, but the app did not restart"
+  "/apps/{name}/database/rows":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    get:
+      summary: Read one page of a table
+      parameters:
+        - name: table
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Table rows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DatabaseRows"
+        "400":
+          description: Invalid page or no database
+        "404":
+          description: Table not found
+  "/apps/{name}/database/query":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    post:
+      summary: Run one read-only SQL statement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sql
+              properties:
+                sql:
+                  type: string
+                params:
+                  type: array
+                  items: {}
+                max_rows:
+                  type: integer
+      responses:
+        "200":
+          description: Rows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      type: string
+                  rows:
+                    type: array
+                    items:
+                      type: array
+                      items: {}
+                  rows_affected:
+                    type: integer
+                  last_insert_id:
+                    type: integer
+                  truncated:
+                    type: boolean
+        "400":
+          description: Invalid statement or no database
+  "/apps/{name}/database/exec":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    post:
+      summary: Run one SQL write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sql
+              properties:
+                sql:
+                  type: string
+                params:
+                  type: array
+                  items: {}
+                max_rows:
+                  type: integer
+      responses:
+        "200":
+          description: Write result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns:
+                    type: array
+                    items:
+                      type: string
+                  rows:
+                    type: array
+                    items:
+                      type: array
+                      items: {}
+                  rows_affected:
+                    type: integer
+                  last_insert_id:
+                    type: integer
+                  truncated:
+                    type: boolean
+        "400":
+          description: Invalid statement or no database
+  "/apps/{name}/database/changes":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    get:
+      summary: Read recent database changes
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: Recent changes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StorageChangesResult"
+        "400":
+          description: Invalid limit
+  "/apps/{name}/database/export":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    get:
+      summary: Download a consistent SQLite copy
+      responses:
+        "200":
+          description: SQLite database
+          content:
+            application/vnd.sqlite3:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The app has no database
+  "/apps/{name}/database/import":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    post:
+      summary: Replace the database with an uploaded SQLite file
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - database
+              properties:
+                database:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: Imported
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported:
+                    type: boolean
+        "400":
+          description: Invalid database file
+  "/apps/{name}/database/maintenance":
+    parameters:
+      - $ref: "#/components/parameters/AppName"
+    post:
+      summary: Run a database maintenance operation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - op
+              properties:
+                op:
+                  type: string
+                  enum:
+                    - vacuum
+                    - optimize
+                    - checkpoint
+                    - integrity_check
+      responses:
+        "200":
+          description: Operation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  op:
+                    type: string
+                  result:
+                    type: string
+        "400":
+          description: Unknown operation or no database
   "/apps/{name}/logs/stream":
     parameters:
       - $ref: "#/components/parameters/AppName"
@@ -1098,6 +1446,12 @@ paths:
         "503":
           description: Job queue unavailable
   "/v1/jobs/{id}":
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
     get:
       summary: Read one durable job
       responses:
@@ -1112,6 +1466,12 @@ paths:
         "404":
           description: Job not found
   "/v1/jobs/{id}/cancel":
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
     post:
       summary: Cancel a pending or running job
       responses:
@@ -1128,6 +1488,12 @@ paths:
         "409":
           description: Job already finished
   "/v1/jobs/{id}/retry":
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
     post:
       summary: "Requeue a dead, failed or canceled job"
       responses:
@@ -1144,6 +1510,12 @@ paths:
         "409":
           description: Job is not retryable
   "/v1/blobs/{id}":
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
     delete:
       summary: "Delete one of the app's blobs"
       description: "Served by the storage loopback service (WT_STORAGE_URL). The storage bearer token selects the app.\n"
@@ -1464,31 +1836,38 @@ paths:
   /login:
     post:
       summary: Exchange a token for the panel cookie
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
       responses:
-        "200":
-          description: OK
+        "204":
+          description: Signed in; the wt_token cookie is set
         "400":
           description: Invalid request
         "401":
-          description: Unauthorized
+          description: Invalid token
         "403":
-          description: Forbidden
-        "404":
-          description: Not found
+          description: Cross-origin request
+        "429":
+          description: Too many attempts; see Retry-After
   /logout:
     post:
       summary: Clear the panel cookie
+      security: []
       responses:
-        "200":
-          description: OK
-        "400":
-          description: Invalid request
-        "401":
-          description: Unauthorized
+        "204":
+          description: Signed out
         "403":
-          description: Forbidden
-        "404":
-          description: Not found
+          description: Cross-origin request
 components:
   securitySchemes:
     bearerAuth:
@@ -1677,8 +2056,11 @@ components:
           minimum: 0
         status:
           enum:
+            - queued
+            - running
             - success
             - failed
+            - canceled
           type: string
         target:
           type: string
@@ -2193,7 +2575,6 @@ components:
           type: string
         rowId:
           type: integer
-          minimum: 0
         table:
           type: string
           minLength: 1
@@ -2305,7 +2686,6 @@ components:
                 type: string
               rowId:
                 type: integer
-                minimum: 0
               table:
                 type: string
                 minLength: 1
@@ -2362,7 +2742,6 @@ components:
                       type: string
                     rowId:
                       type: integer
-                      minimum: 0
                     table:
                       type: string
                       minLength: 1

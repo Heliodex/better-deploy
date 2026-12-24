@@ -2,15 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -118,13 +117,9 @@ func (s *supervisor) register(a *app) {
 		s.removeAppHostsLocked(old, old.cfg)
 	}
 
-	s.removeAppHostsLocked(a, a.cfg)
-
 	s.apps[a.name] = a
 
-	for _, host := range appHosts(a.cfg) {
-		s.hosts[host] = a
-	}
+	s.setAppHostsLocked(a, a.cfg, a.cfg)
 	s.mu.Unlock()
 
 	if s.jobs != nil {
@@ -251,9 +246,16 @@ func (s *supervisor) finishExit(a *app, cmd *exec.Cmd, done chan struct{}, exitE
 	s.scheduleRestart(a, delay)
 }
 
-// finishRunnerExit runs the same bookkeeping as a directly waited process, but the exit comes from the runner after it reaps the app.
 // finishRunnerExit clears the app's namespace root and runs the normal exit bookkeeping.
-func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{}, nsRoot string, exitErr error) {
+func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{}, nsRoot string, event runnerEvent) {
+	var exitErr error
+
+	if event.Error != "" {
+		exitErr = errors.New(event.Error)
+	} else if event.Code != 0 {
+		exitErr = fmt.Errorf("exited with code %d", event.Code)
+	}
+
 	if nsRoot != "" {
 		_ = os.RemoveAll(nsRoot)
 	}
@@ -261,37 +263,40 @@ func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{},
 	s.finishExit(a, cmd, done, exitErr, "app %s: exited: %v")
 }
 
-// consumeRunnerStream feeds one app's output into its log writers and turns the runner's exit event into the normal restart bookkeeping.
-// consumeRunnerStream forwards runner events into logs, PIDs, ports and restart handling.
+// handleRunnerEvent forwards one runner event into logs, PIDs and ports.
+func (a *app) handleRunnerEvent(event runnerEvent, out io.Writer) {
+	switch event.Op {
+	case runnerOpOutput:
+		if len(event.Data) > 0 {
+			_, _ = out.Write(event.Data)
+		}
+	case runnerOpWork:
+		a.mu.Lock()
+
+		a.workPID = event.WorkPID
+
+		a.mu.Unlock()
+	case runnerOpPort:
+		a.mu.Lock()
+		if a.port == 0 {
+			a.port = event.Port
+		}
+		a.mu.Unlock()
+	}
+}
+
+// consumeRunnerStream handles one launch's events until it exits. Output buffered before the exit is written first.
 func (s *supervisor) consumeRunnerStream(a *app, cmd *exec.Cmd, done chan struct{}, stream *runnerStream, out io.Writer, nsRoot string) {
-	for event := range stream.events {
-		switch event.Op {
-		case "output":
-			if len(event.Data) > 0 {
-				_, _ = out.Write(event.Data)
-			}
-		case "work":
-			a.mu.Lock()
-
-			a.workPID = event.WorkPID
-
-			a.mu.Unlock()
-		case "port":
-			a.mu.Lock()
-			if a.port == 0 {
-				a.port = event.Port
-			}
-			a.mu.Unlock()
-		case "exited":
-			var exitErr error
-
-			if event.Error != "" {
-				exitErr = errors.New(event.Error)
-			} else if event.Code != 0 {
-				exitErr = fmt.Errorf("exited with code %d", event.Code)
+	for {
+		select {
+		case event := <-stream.events:
+			a.handleRunnerEvent(event, out)
+		case exit := <-stream.exited:
+			for len(stream.events) > 0 {
+				a.handleRunnerEvent(<-stream.events, out)
 			}
 
-			s.finishRunnerExit(a, cmd, done, nsRoot, exitErr)
+			s.finishRunnerExit(a, cmd, done, nsRoot, exit)
 
 			return
 		}
@@ -365,6 +370,7 @@ func (s *supervisor) adoptApp(name, dir string, cfg appConfig, info runnerAppInf
 
 	a.isolation = &isolationPlan{
 		app: a,
+		id: info.ID,
 	}
 	a.proxy = s.newProxy(a)
 
@@ -395,12 +401,6 @@ func (s *supervisor) stop(a *app) {
 	a.mu.Unlock()
 	s.stopSchedule(a)
 	s.kill(a)
-
-	if iso == nil {
-		iso = &isolationPlan{
-			app: a,
-		}
-	}
 
 	iso.close(s)
 }
@@ -478,6 +478,21 @@ func (s *supervisor) spawn(name, dir string, cfg appConfig) (*app, error) {
 	return s.createApp(name, dir, cfg, false)
 }
 
+// launchConfig returns the config a running process was started with, which bounds what it can do until it restarts.
+func (s *supervisor) launchConfig(info runnerAppInfo) (appConfig, error) {
+	if len(info.Config) == 0 {
+		return readAppConfig(filepath.Join(s.cfg.appsDir, info.Name), info.Name, s.cfg.domain, s.cfg.tenantMode)
+	}
+
+	var stored appConfig
+
+	if err := json.Unmarshal(info.Config, &stored); err != nil {
+		return appConfig{}, err
+	}
+
+	return normaliseAppConfig(stored, info.Name, s.cfg.domain, s.cfg.tenantMode)
+}
+
 // loadAppEntry adopts the running app with this name, or creates it from its directory. Invalid apps are logged and skipped.
 // The runner's own Dir is not used, because a deploy starts the process from its upload directory and renames that afterwards.
 // Its config is not used either: config changes and static deploys update app.json without restarting the process.
@@ -491,6 +506,8 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 		log.Printf("app %s: %v (skipped)", name, err)
 		return
 	}
+
+	cfg = s.withoutReservedWildcards(cfg)
 
 	if err := s.hostConflictError(cfg, name); err != nil {
 		log.Printf("app %s: %v; skipped", name, err)
@@ -523,8 +540,98 @@ func (s *supervisor) loadAppEntry(name string, snapshot map[string]runnerAppInfo
 	s.register(a)
 }
 
+// adoptableProcesses picks the live process of each app from the runner snapshot and stops the rest.
+// A handover during a deploy leaves two processes for one app, or one that never finished starting.
+func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
+	live := map[string]runnerAppInfo{}
+
+	discard := func(info runnerAppInfo, reason string) {
+		log.Printf("app %s: %s; stopping pid %d", info.Name, reason, info.PID)
+
+		_ = s.runner.Stop(info.ID)
+	}
+
+	for _, info := range s.runnerSnapshot {
+		if info.Port == 0 {
+			discard(info, "still starting at the handover")
+			continue
+		}
+
+		// An upload directory that still exists was never installed.
+		if info.Dir != filepath.Join(s.cfg.appsDir, info.Name) && existsPath(info.Dir) {
+			discard(info, "not installed before the handover")
+			continue
+		}
+
+		other, ok := live[info.Name]
+		if !ok {
+			live[info.Name] = info
+			continue
+		}
+
+		if other.Started.After(info.Started) {
+			info, other = other, info
+		}
+
+		live[info.Name] = info
+
+		discard(other, "replaced by a newer version")
+	}
+
+	return live
+}
+
+// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups that hold no process.
+func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
+	if s.cgroups != nil {
+		s.cgroups.removeEmpty()
+	}
+
+	if s.egress == nil || len(s.runnerSnapshot) == 0 {
+		return nil
+	}
+
+	var launches []egressLaunch
+
+	for _, info := range s.runnerSnapshot {
+		if info.UID <= 0 {
+			continue
+		}
+
+		launch := egressLaunch{
+			app: info.Name,
+			id: info.ID,
+			uid: info.UID,
+			port: info.Port,
+		}
+
+		// The rules follow the launch config, because a changed app.json only applies after a restart. A process that is about to be stopped, or whose config is unreadable, may reach nothing.
+		cfg, err := s.launchConfig(info)
+		if err != nil {
+			log.Printf("app %s: launch config: %v; blocking its network until it restarts", info.Name, err)
+		}
+
+		launch.rejectAll = err != nil || live[info.Name].ID != info.ID || !existsPath(filepath.Join(s.cfg.appsDir, info.Name))
+
+		if err == nil && cfg.Network != "storage" {
+			continue
+		}
+
+		launch.extra = cfg.Egress
+		launches = append(launches, launch)
+	}
+
+	return s.egress.adopt(launches)
+}
+
 // loadApps reads the apps directory, adopts runner processes and creates the rest, asleep when they have an idle timeout.
 func (s *supervisor) loadApps() error {
+	snapshot := s.adoptableProcesses()
+
+	if err := s.adoptIsolation(snapshot); err != nil {
+		return fmt.Errorf("restore egress rules: %w", err)
+	}
+
 	entries, err := os.ReadDir(s.cfg.appsDir)
 	if os.IsNotExist(err) {
 		return os.MkdirAll(s.cfg.appsDir, 0o755)
@@ -532,12 +639,6 @@ func (s *supervisor) loadApps() error {
 
 	if err != nil {
 		return err
-	}
-
-	snapshot := map[string]runnerAppInfo{}
-
-	for _, info := range s.runnerSnapshot {
-		snapshot[info.Name] = info
 	}
 
 	for _, entry := range entries {
@@ -550,7 +651,7 @@ func (s *supervisor) loadApps() error {
 	}
 
 	for name, info := range snapshot {
-		log.Printf("app %s: running without an app directory; stopping it", name)
+		log.Printf("app %s: running without a valid app directory; stopping it", name)
 
 		_ = s.runner.Stop(info.ID)
 	}
@@ -592,7 +693,7 @@ func (s *supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.
 
 	target := fmt.Sprintf("http://127.0.0.1:%d%s", port, health)
 
-	var lastFailure string
+	var lastErr error
 
 	for wait := 50 * time.Millisecond; ; {
 		select {
@@ -601,38 +702,23 @@ func (s *supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.
 		default:
 		}
 
-		timeout := min(healthCheckTimeout, max(time.Until(deadline), time.Millisecond))
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			cancel()
-			return err
-		}
-
-		response, err := healthClient.Do(request)
+		ctx, cancel := context.WithTimeout(context.Background(), max(time.Until(deadline), time.Millisecond))
+		err := probeHealth(ctx, port, health)
+		cutShort := ctx.Err() != nil
 
 		cancel()
 
 		if err == nil {
-			body, _ := io.ReadAll(io.LimitReader(response.Body, 512))
-			_ = response.Body.Close()
+			return nil
+		}
 
-			if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
-				return nil
-			}
-
-			lastFailure = fmt.Sprintf("status %s: %s", response.Status, strings.TrimSpace(string(body)))
-		} else {
-			lastFailure = err.Error()
+		// The deadline can cut the final probe short, which says less than the one before it.
+		if lastErr == nil || !cutShort {
+			lastErr = err
 		}
 
 		if time.Now().After(deadline) {
-			if lastFailure != "" {
-				return fmt.Errorf("no healthy response on %s within %s (last: %s)", target, limit, lastFailure)
-			}
-
-			return fmt.Errorf("no response on %s within %s", target, limit)
+			return fmt.Errorf("no healthy response on %s within %s (last: %w)", target, limit, lastErr)
 		}
 
 		time.Sleep(wait)

@@ -238,3 +238,78 @@ func TestSupervisorHandoverKeepsAppPID(t *testing.T) {
 		t.Fatal("supervisor did not shut down")
 	}
 }
+
+// TestFailedHandoverLeavesListenersUsable execs a missing binary and then closes the listener, which hangs if it was left in blocking mode.
+func TestFailedHandoverLeavesListenersUsable(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	accepted := make(chan struct{}, 1)
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			_ = conn.Close()
+
+			accepted <- struct{}{}
+		}
+	}()
+
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer read.Close()
+	defer write.Close()
+
+	s := testSupervisor()
+	s.runner = &runnerClient{}
+	s.runnerLiveness = write
+	s.storage = &storageServer{
+		listener: listener,
+	}
+	s.fetch = &appFetchServer{
+		listener: listener,
+	}
+
+	args := os.Args
+	os.Args = []string{filepath.Join(t.TempDir(), "missing")}
+	err = s.handover()
+	os.Args = args
+
+	if err == nil {
+		t.Fatal("handover to a missing binary succeeded")
+	}
+
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = conn.Close()
+
+	<-accepted
+	// Give the loop time to block in the next accept.
+	time.Sleep(50 * time.Millisecond)
+
+	closed := make(chan struct{})
+
+	go func() {
+		_ = listener.Close()
+
+		close(closed)
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Error("closing the listener hangs after a failed handover")
+	}
+}

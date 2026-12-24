@@ -8,8 +8,22 @@ import (
 	"time"
 )
 
-// idleMonitorInterval is how often the supervisor checks whether an app has been idle long enough to stop.
-const idleMonitorInterval = time.Second
+const (
+	// idleMonitorInterval is how often the supervisor checks whether an app has been idle long enough to stop.
+	idleMonitorInterval = time.Second
+
+	// wakeLockTimeout bounds how long a wake waits for a deploy, restart or other operation on the app.
+	wakeLockTimeout = 2 * time.Second
+)
+
+// idleEligibleLocked reports whether the idle monitor may stop the app. The caller holds a.mu.
+func (a *app) idleEligibleLocked() bool {
+	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
+		return false
+	}
+
+	return len(a.cfg.Schedule) == 0 && a.cmd != nil && !a.exited && a.inflight == 0
+}
 
 // idleDue reports whether a running app has been idle long enough. The caller must not hold a.mu.
 func (a *app) idleDue(now time.Time) bool {
@@ -17,11 +31,7 @@ func (a *app) idleDue(now time.Time) bool {
 
 	defer a.mu.Unlock()
 
-	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
-		return false
-	}
-
-	if len(a.cfg.Schedule) > 0 || a.cmd == nil || a.exited || a.inflight > 0 {
+	if !a.idleEligibleLocked() {
 		return false
 	}
 
@@ -48,11 +58,7 @@ func (a *app) markIdleStopped() bool {
 
 	defer a.mu.Unlock()
 
-	if a.cfg.idleTimeout <= 0 || a.idleStopped || a.retired || a.starting || a.draining {
-		return false
-	}
-
-	if len(a.cfg.Schedule) > 0 || a.cmd == nil || a.exited || a.inflight > 0 {
+	if !a.idleEligibleLocked() {
 		return false
 	}
 
@@ -96,21 +102,36 @@ func (s *supervisor) monitorIdle() {
 	}
 }
 
-// wakeIdleApp starts an app that the idle monitor stopped. It is safe to call for a running app.
-func (s *supervisor) wakeIdleApp(a *app) error {
+// needsWake reports whether the idle monitor stopped the app and nothing has started it since.
+func (a *app) needsWake() bool {
 	a.mu.Lock()
 
-	idle := a.idleStopped
-	running := a.cmd != nil && !a.exited
+	defer a.mu.Unlock()
 
-	a.mu.Unlock()
+	return a.idleStopped && (a.cmd == nil || a.exited)
+}
 
-	if !idle || running {
+// wakeLocked starts an idle app. The caller holds a.startMu, so concurrent wakes share one launch.
+// The app lock keeps a wake from reviving an app that is being stopped, deleted or replaced. It is only tried until the deadline, because its holder may be waiting for a request that needs this app: a deploy whose new version calls its own host while migrating, or two apps that call each other while starting.
+func (s *supervisor) wakeLocked(a *app, deadline time.Time) error {
+	if !a.needsWake() {
 		return nil
 	}
 
-	if s.lookup(a.name) != a {
+	unlock, ok := s.tryLockApp(a.name, deadline)
+	if !ok {
+		return errors.New("another operation on the app is in progress")
+	}
+
+	defer unlock()
+
+	if s.stopping.Load() || s.lookup(a.name) != a {
 		return errors.New("app is no longer registered")
+	}
+
+	// A stop that finished while this waited clears the idle mark.
+	if !a.needsWake() {
+		return nil
 	}
 
 	log.Printf("app %s: waking after idle", a.name)
@@ -118,10 +139,31 @@ func (s *supervisor) wakeIdleApp(a *app) error {
 	return s.startStopped(a)
 }
 
-// wakeIdleAppAsync starts an app in the background, coalescing concurrent wake attempts behind startMu.
+// wakeIdleApp starts an app that the idle monitor stopped. It is safe to call for a running app, but not with the app lock held.
+func (s *supervisor) wakeIdleApp(a *app) error {
+	if !a.needsWake() {
+		return nil
+	}
+
+	deadline := time.Now().Add(wakeLockTimeout)
+
+	a.startMu.Lock()
+
+	defer a.startMu.Unlock()
+
+	return s.wakeLocked(a, deadline)
+}
+
+// wakeIdleAppAsync starts an app in the background unless a wake is already running.
 func (s *supervisor) wakeIdleAppAsync(a *app) {
 	go func() {
-		if err := s.wakeIdleApp(a); err != nil {
+		if !a.startMu.TryLock() {
+			return
+		}
+
+		defer a.startMu.Unlock()
+
+		if err := s.wakeLocked(a, time.Now().Add(wakeLockTimeout)); err != nil {
 			log.Printf("app %s: wake after idle: %v", a.name, err)
 		}
 	}()

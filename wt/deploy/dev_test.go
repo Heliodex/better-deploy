@@ -144,6 +144,30 @@ func TestDevWorkDirIsolatesPorts(t *testing.T) {
 	}
 }
 
+func TestDevWorkDirIsolatesWorkspaces(t *testing.T) {
+	root := t.TempDir()
+	dirs := []string{"a", "b"}
+	first := devWorkDir(&devConfig{
+		port: 8080,
+		workspace: filepath.Join(root, "one", "apps"),
+	}, dirs)
+
+	for _, cfg := range []*devConfig{
+		{
+			port: 8090,
+			workspace: filepath.Join(root, "one", "apps"),
+		},
+		{
+			port: 8080,
+			workspace: filepath.Join(root, "two", "apps"),
+		},
+	} {
+		if devWorkDir(cfg, dirs) == first {
+			t.Errorf("workspace %s on port %d shares state dir %q", cfg.workspace, cfg.port, first)
+		}
+	}
+}
+
 func TestNormaliseDevConfig(t *testing.T) {
 	dev := &appDevConfig{}
 

@@ -118,47 +118,12 @@ func configETag(cfg appConfig) string {
 	return `"` + hex.EncodeToString(sum[:]) + `"`
 }
 
-// configResponse converts the internal config to the public response, using empty slices instead of nil.
+// configResponse converts the internal config to the public response. json/v2 encodes nil slices as empty arrays.
 func configResponse(cfg appConfig) appConfigResponse {
-	schedule := cfg.Schedule
-	if schedule == nil {
-		schedule = []scheduleConfig{}
-	}
-
-	hosts := cfg.Hosts
-	if hosts == nil {
-		hosts = []string{}
-	}
-
-	callers := cfg.AllowCallers
-	if callers == nil {
-		callers = []string{}
-	}
-
-	serverPaths := cfg.ServerPaths
-	if serverPaths == nil {
-		serverPaths = []string{}
-	}
-
-	serverPages := cfg.ServerPages
-	if serverPages == nil {
-		serverPages = []string{}
-	}
-
-	egress := cfg.Egress
-	if egress == nil {
-		egress = []egressRule{}
-	}
-
-	dependsOn := cfg.DependsOn
-	if dependsOn == nil {
-		dependsOn = []string{}
-	}
-
 	return appConfigResponse{
 		Name: cfg.Name,
 		Host: cfg.Host,
-		Hosts: hosts,
+		Hosts: cfg.Hosts,
 		Health: cfg.Health,
 		EnvKeys: sortedKeys(cfg.Env),
 		SecretKeys: []string{},
@@ -177,19 +142,19 @@ func configResponse(cfg appConfig) appConfigResponse {
 		Network: cfg.Network,
 		Identity: cfg.Identity,
 		Maintenance: cfg.Maintenance,
-		DependsOn: dependsOn,
+		DependsOn: cfg.DependsOn,
 		JobConcurrency: cfg.JobConcurrency,
-		AllowCallers: callers,
-		ServerPaths: serverPaths,
-		ServerPages: serverPages,
-		Egress: egress,
-		Schedule: schedule,
+		AllowCallers: cfg.AllowCallers,
+		ServerPaths: cfg.ServerPaths,
+		ServerPages: cfg.ServerPages,
+		Egress: cfg.Egress,
+		Schedule: cfg.Schedule,
 	}
 }
 
 // configRestartRequired reports whether the changes only take effect after the process restarts.
 func configRestartRequired(cfg, next appConfig) bool {
-	return !maps.Equal(cfg.Env, next.Env) || cfg.MemoryMB != next.MemoryMB || cfg.DiskMB != next.DiskMB || cfg.CPUMillicores != next.CPUMillicores || cfg.PidsMax != next.PidsMax || cfg.IOWeight != next.IOWeight || cfg.MaxConcurrent != next.MaxConcurrent || cfg.RequestTimeout != next.RequestTimeout || cfg.Network != next.Network || !slices.Equal(cfg.Egress, next.Egress)
+	return !maps.Equal(cfg.Env, next.Env) || cfg.MemoryMB != next.MemoryMB || cfg.DiskMB != next.DiskMB || cfg.CPUMillicores != next.CPUMillicores || cfg.PidsMax != next.PidsMax || cfg.IOWeight != next.IOWeight || cfg.MaxConcurrent != next.MaxConcurrent || cfg.RequestTimeout != next.RequestTimeout || cfg.Network != next.Network || cfg.Identity != next.Identity || !slices.Equal(cfg.Egress, next.Egress)
 }
 
 // etagMatches compares an If-Match style header against one ETag, accepting weak quotes and "*".
@@ -255,8 +220,6 @@ func applyConfigPatch(cfg appConfig, patch appConfigPatch) appConfig {
 	return cfg
 }
 
-// persistAppConfig writes app.json with the tenant-appropriate permission. The optional mode keeps
-// existing trusted callers working while untrusted PATCHes write the file 0600 from the start.
 // persistAppConfig writes app.json with the tenant-appropriate permission.
 func persistAppConfig(dir string, cfg appConfig, mode string) error {
 	data, err := json.Marshal(cfg)

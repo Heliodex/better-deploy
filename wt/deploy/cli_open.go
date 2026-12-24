@@ -64,12 +64,8 @@ func runOpen(args []string) error {
 		return errors.New("usage: wt open <app>")
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name, nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name, nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 

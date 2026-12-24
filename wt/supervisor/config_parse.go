@@ -51,9 +51,14 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 
 	bindString("WT_APPS_DOMAIN", "domain", "default app host suffix", &cfg.domain, "localhost")
 	bindString("WT_WASMTIME", "wasmtime", "wasmtime binary", &cfg.wasmtime, "wasmtime")
+	bindString("WT_ADMIN_HOST", "admin-host", "comma-separated public hostnames of the supervisor itself, which no app may claim", &cfg.adminHost, "")
 	bindString("WT_WASMTIME_COMPILER", "wasmtime-compiler", "wasmtime binary with the compile subcommand, used to rebuild stale artifacts", &cfg.wasmtimeCompiler, wasmtimeDefault)
 	bindString("WT_WASMTIME_TARGET", "wasmtime-target", "wasmtime target triple (must match the compiler)", &cfg.wasmtimeTarget, "x86_64-unknown-linux-musl")
 	bindString("WT_TOKEN", "token", "deploy bearer token (required for public TCP listeners and in untrusted mode)", &cfg.token, "")
+
+	// Usage prints flag defaults, and this one would be the token from the environment.
+	flag.Lookup("token").DefValue = ""
+
 	bindString("WT_TLS_CERT", "tls-cert", "TLS certificate (with --tls-key)", &cfg.tlsCert, "")
 	bindString("WT_TLS_KEY", "tls-key", "TLS private key (with --tls-cert)", &cfg.tlsKey, "")
 	bindString("WT_TENANT_MODE", "tenant-mode", "tenant trust model: trusted or untrusted", &cfg.tenantMode, tenantTrusted)
@@ -81,7 +86,15 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 
 	flag.DurationVar(&cfg.storageMigrationTimeout, "storage-migration-timeout", cfg.storageMigrationTimeout, "timeout for one migration, between 1s and 1h (default 5m)")
 	bindString("WT_STORAGE_TMP_DIR", "storage-tmp-dir", "directory for SQLite temp files (default WT_STATE_DIR/.tmp)", &cfg.storageTmpDir, "")
-	bindInt64("WT_STORAGE_TEMP_BUDGET_MB", "storage-temp-budget-mb", "global SQLite temp directory budget in MiB (0 = unlimited)", storageTempBudgetMB, defaultStorageTempBudgetMB)
+
+	tempBudgetMB := int64(defaultStorageTempBudgetMB)
+
+	// envInt64 treats 0 as invalid, but here it means unlimited.
+	if env("WT_STORAGE_TEMP_BUDGET_MB", "") == "0" {
+		tempBudgetMB = 0
+	}
+
+	bindInt64("WT_STORAGE_TEMP_BUDGET_MB", "storage-temp-budget-mb", "global SQLite temp directory budget in MiB (0 = unlimited)", storageTempBudgetMB, tempBudgetMB)
 }
 
 // resolveConfigPaths turns the configured directories into absolute paths and creates them.

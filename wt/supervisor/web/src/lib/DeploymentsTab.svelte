@@ -58,7 +58,7 @@ async function rollback(id: string): Promise<void> {
 	{:else}
 		<ul class="flex flex-col">
 			{#each deployments as deployment (deployment.id)}
-				{const failed = deployment.status === "failed"}
+				{const status = deployment.status ?? "success"}
 				<li class="flex flex-col gap-1 border-t border-line-soft py-2 first:border-t-0 first:pt-0">
 					<div class="flex flex-wrap items-center gap-3 text-xs">
 						<time class="text-neutral-300" datetime={deployment.deployedAt}>
@@ -74,13 +74,15 @@ async function rollback(id: string): Promise<void> {
 								Current
 							</span>
 						{/if}
-						{#if failed}
+						{#if status === "failed"}
 							<span class="text-red-400">Failed</span>
+						{:else if status !== "success"}
+							<span class="text-neutral-400 capitalize">{status}</span>
 						{:else}
 							<span class="text-neutral-500 tabular-nums">{formatSize(deployment.bytes)}</span>
 						{/if}
 						<span class="flex-1"></span>
-						{#if !failed}
+						{#if status === "success"}
 							<button
 								class={confirming === deployment.id ? "btn btn-danger" : "btn"}
 								disabled={rollingBack !== null}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ type (
 	inputHashFunc func(dir string, m manifest, command string) (string, int, error)
 
 	// phaseInputs is one build phase's command and the input hash and file count measured for its cache.
+	// It is measured before the phase runs, so an edit saved during a build makes the next one stale. A build that rewrites its own inputs costs one more rebuild.
 	phaseInputs struct {
 		cmd, hash string
 		files int
@@ -78,20 +80,6 @@ func generateStaleContract(cfg *deployConfig, m manifest, stale bool) error {
 	return generateContract(cfg.dir, webDirName(m), m.Name)
 }
 
-// httpRequest creates a supervisor API request, adding the bearer token and the base URL from the deploy config.
-func httpRequest(cfg *deployConfig, method, path string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(context.Background(), method, baseURL(cfg.host)+path, body)
-	if err != nil {
-		return nil, err
-	}
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
-	}
-
-	return req, nil
-}
-
 // measurePhase hashes a phase's inputs when it has a command, and returns an empty measurement otherwise.
 func measurePhase(dir string, m manifest, cmd string, hashFn inputHashFunc) (phaseInputs, error) {
 	in := phaseInputs{
@@ -110,21 +98,6 @@ func measurePhase(dir string, m manifest, cmd string, hashFn inputHashFunc) (pha
 	in.hash, in.files = hash, files
 
 	return in, nil
-}
-
-// remeasure hashes the inputs again after a phase ran, because the build may have written files the hash covers.
-// If that fails, the measurement from before the build stands.
-func (in phaseInputs) remeasure(dir string, m manifest, hashFn inputHashFunc) phaseInputs {
-	hash, files, err := hashFn(dir, m, in.cmd)
-	if err != nil {
-		return in
-	}
-
-	return phaseInputs{
-		cmd: in.cmd,
-		hash: hash,
-		files: files,
-	}
 }
 
 // runBuildPhase runs one named app.json build phase with the app directory as its working directory.
@@ -150,7 +123,7 @@ func runBuildPhase(cfg *deployConfig, phase, command string) error {
 }
 
 // buildComponent runs the component command, compiles the result and records the new digest and input hash.
-func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildComponent(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "component", in.cmd); err != nil {
 		return err
 	}
@@ -168,7 +141,6 @@ func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 
 	status.Runtime = runtimeWasm
 	cache.Runtime = runtimeWasm
-	in = in.remeasure(cfg.dir, m, componentInputHash)
 	cache.ComponentHash = in.hash
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
 
@@ -178,7 +150,7 @@ func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 }
 
 // buildNative runs the native build command and records the binary digest and input hash.
-func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildNative(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "native", in.cmd); err != nil {
 		return err
 	}
@@ -193,7 +165,6 @@ func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *build
 		cache.WasmDigest = digest
 	}
 
-	in = in.remeasure(cfg.dir, m, componentInputHash)
 	cache.ComponentHash = in.hash
 	cache.Runtime = runtimeNative
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -204,13 +175,12 @@ func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *build
 }
 
 // buildStatic runs the static command, then records its new input hash and warns if the output directory is missing.
-func buildStatic(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildStatic(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "static", in.cmd); err != nil {
 		return err
 	}
 
 	status.StaticBuilt = true
-	in = in.remeasure(cfg.dir, m, staticInputHash)
 	cache.StaticHash = in.hash
 	status.StaticHash, status.StaticFiles = in.hash, in.files
 
@@ -229,7 +199,7 @@ func buildStatic(cfg *deployConfig, m manifest, cache *buildCache, status *build
 func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
 	if m.Runtime == runtimeNative {
 		if stale || !fileExists(filepath.Join(cfg.dir, "main")) {
-			return buildNative(cfg, m, cache, status, in)
+			return buildNative(cfg, cache, status, in)
 		}
 
 		status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -245,7 +215,7 @@ func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status 
 	}
 
 	if stale {
-		return buildComponent(cfg, m, cache, status, in)
+		return buildComponent(cfg, cache, status, in)
 	}
 
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -268,7 +238,7 @@ func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status 
 }
 
 // runStaticPhase builds the static output when stale and otherwise marks it reused. A phase without a command does nothing.
-func runStaticPhase(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
+func runStaticPhase(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
 	if in.cmd == "" {
 		return nil
 	}
@@ -279,7 +249,16 @@ func runStaticPhase(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 		return nil
 	}
 
-	return buildStatic(cfg, m, cache, status, in)
+	return buildStatic(cfg, cache, status, in)
+}
+
+// nativeTargetCommand makes a native build target the supervisor's platform when it differs from this machine. The prefix is part of the hashed command, so switching platforms rebuilds.
+func nativeTargetCommand(cfg *deployConfig, command string) string {
+	if cfg.nativeGoos == "" || cfg.nativeGoarch == "" || cfg.nativeGoos == runtime.GOOS && cfg.nativeGoarch == runtime.GOARCH {
+		return command
+	}
+
+	return "export GOOS=" + shellQuote(cfg.nativeGoos) + " GOARCH=" + shellQuote(cfg.nativeGoarch) + "; " + command
 }
 
 // prepareBuilds runs each stale phase, updates the cache after each success and reports what was reused.
@@ -303,6 +282,8 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		if componentCmd == "" {
 			componentCmd = "CGO_ENABLED=0 go build -tags wt_native -trimpath -o main ."
 		}
+
+		componentCmd = nativeTargetCommand(cfg, componentCmd)
 	} else if componentCmd == "" {
 		componentCmd = strings.TrimSpace(m.BuildComponent)
 	}
@@ -357,13 +338,7 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		return status, err
 	}
 
-	static, err := measurePhase(cfg.dir, m, staticCmd, staticInputHash)
-	if err != nil {
-		return status, err
-	}
-
 	componentStale := hasComponentBuild && (cfg.forceBuild || cache.Runtime != m.Runtime || cache.ComponentHash != component.hash || !artifactExists)
-	staticStale := static.cmd != "" && (cfg.forceBuild || cache.StaticHash != static.hash || !staticExists)
 
 	if err := generateStaleContract(cfg, m, componentStale); err != nil {
 		return status, err
@@ -380,7 +355,15 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		return status, err
 	}
 
-	if err := runStaticPhase(cfg, m, &cache, &status, static, staticStale); err != nil {
+	// Contract generation and the component build can both write frontend files, so the static inputs are measured after them.
+	static, err := measurePhase(cfg.dir, m, staticCmd, staticInputHash)
+	if err != nil {
+		return status, err
+	}
+
+	staticStale := static.cmd != "" && (cfg.forceBuild || cache.StaticHash != static.hash || !staticExists)
+
+	if err := runStaticPhase(cfg, &cache, &status, static, staticStale); err != nil {
 		return status, err
 	}
 
@@ -398,7 +381,7 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 
 // serverDigest returns the currently running component digest, or an empty string when the app does not exist.
 func serverDigest(cfg *deployConfig, name string) string {
-	req, err := httpRequest(cfg, "GET", "/apps/"+name, nil)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, "/apps/"+name, nil)
 	if err != nil {
 		return ""
 	}

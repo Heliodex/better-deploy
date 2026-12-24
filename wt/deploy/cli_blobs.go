@@ -42,12 +42,7 @@ func runBlobsDelete(cfg clientOptions, name string, args []string) error {
 
 	digest := flags.Arg(0)
 
-	status, _, body, err := apiDo(cfg, http.MethodDelete, "/apps/"+name+"/blobs/"+digest, nil, "")
-	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
+	if _, err := apiBody(cfg, http.MethodDelete, "/apps/"+name+"/blobs/"+digest, nil, ""); err != nil {
 		return err
 	}
 
@@ -100,12 +95,8 @@ func runBlobsGC(cfg clientOptions, name string, args []string) error {
 		return err
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/blobs/gc", strings.NewReader(string(data)), "application/json")
+	body, err := apiBody(cfg, http.MethodPost, "/apps/"+name+"/blobs/gc", strings.NewReader(string(data)), "application/json")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -147,12 +138,8 @@ func runBlobsList(cfg clientOptions, name string, args []string) error {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name+"/blobs", nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/blobs", nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 

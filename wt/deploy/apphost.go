@@ -30,33 +30,25 @@ func applyAppDomain(m *manifest, domain string) {
 	}
 }
 
-// isLocalAppHost reports whether an app host is a local-only name.
-func isLocalAppHost(host string) bool {
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+// localHost reports whether a supervisor URL or app host only resolves on this machine.
+func localHost(value string) bool {
+	value = strings.TrimSpace(value)
 
-	return host == "localhost" || strings.HasSuffix(host, ".localhost")
-}
+	host := value
 
-// isLocalSupervisorHost reports whether a supervisor URL points at this machine.
-func isLocalSupervisorHost(host string) bool {
-	parsed, err := url.Parse(baseURL(strings.TrimSpace(host)))
-	if err != nil {
-		return false
+	if parsed, err := url.Parse(baseURL(value)); err == nil && parsed.Hostname() != "" {
+		host = parsed.Hostname()
 	}
 
-	name := strings.ToLower(parsed.Hostname())
-	if name == "localhost" {
-		return true
-	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	ip := net.ParseIP(strings.Trim(host, "[]"))
 
-	ip := net.ParseIP(name)
-
-	return ip != nil && ip.IsLoopback()
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && ip.IsLoopback()
 }
 
 // appDomainForTarget drops a profile's app domain when an explicit host switches between local and remote.
 func appDomainForTarget(profileHost, supervisorHost, appDomain string) string {
-	if appDomain == "" || isLocalSupervisorHost(profileHost) == isLocalSupervisorHost(supervisorHost) {
+	if appDomain == "" || localHost(profileHost) == localHost(supervisorHost) {
 		return appDomain
 	}
 
@@ -65,14 +57,14 @@ func appDomainForTarget(profileHost, supervisorHost, appDomain string) string {
 
 // checkAppHostTarget refuses a local app host on a remote supervisor before anything is built or uploaded.
 func checkAppHostTarget(supervisorHost, appHost, appName, profile string) error {
-	if isLocalSupervisorHost(supervisorHost) {
+	if localHost(supervisorHost) {
 		return nil
 	}
 
 	host := strings.TrimSpace(appHost)
 	if host == "" {
 		host = appName + ".localhost"
-	} else if !isLocalAppHost(host) {
+	} else if !localHost(host) {
 		return nil
 	}
 

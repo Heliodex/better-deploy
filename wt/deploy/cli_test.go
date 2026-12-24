@@ -8,6 +8,18 @@ import (
 	"testing"
 )
 
+func TestBaseURLTrimsTrailingSlash(t *testing.T) {
+	for host, want := range map[string]string{
+		"http://127.0.0.1:8080/": "http://127.0.0.1:8080",
+		"wt.example.com": "https://wt.example.com",
+		"wt.example.com/": "https://wt.example.com",
+	} {
+		if got := baseURL(host); got != want {
+			t.Errorf("baseURL(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
 func TestAPIRequestSendsBearer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer secret" {

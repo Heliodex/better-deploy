@@ -157,8 +157,14 @@ func insideRoot(root, path string) string {
 	return filepath.Join(root, strings.TrimPrefix(path, "/"))
 }
 
+// nsFatal reports a failure from before the app ran. The app never holds the PID pipe, so it cannot forge this.
 func nsFatal(err error) {
 	fmt.Fprintf(os.Stderr, "wt ns-init: %v\n", err)
+
+	if file := os.NewFile(nsPIDFile, "wt-pid"); file != nil {
+		_, _ = file.WriteString(nsSetupFailed)
+	}
+
 	os.Exit(125)
 }
 
@@ -206,8 +212,7 @@ func runApp(plan *nsPlan, args []string) int {
 	}
 
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "wt ns-init: start %s: %v\n", plan.BinPath, err)
-		return 125
+		nsFatal(fmt.Errorf("start %s: %w", plan.BinPath, err))
 	}
 
 	if file := os.NewFile(nsPIDFile, "wt-pid"); file != nil {
@@ -394,6 +399,9 @@ func nsInitMain(args []string) {
 	// Seccomp filters and the credential switch are per-thread.
 	// Locking this goroutine keeps the child on the thread that installed the filter and dropped the capabilities, so wasmtime inherits both.
 	runtime.LockOSThread()
+
+	syscall.CloseOnExec(nsPIDFile)
+	syscall.CloseOnExec(nsGoFile)
 
 	plan, err := readNSPlan()
 	if err != nil {

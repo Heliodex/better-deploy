@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -57,11 +58,12 @@ func TestInheritedListenerKeepsAddress(t *testing.T) {
 
 	defer file.Close()
 
-	if err := clearCloseOnExec(file); err != nil {
+	fd, err := inheritFD(file)
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv(storageFDEnv, strconv.Itoa(int(file.Fd())))
+	t.Setenv(storageFDEnv, strconv.Itoa(fd))
 
 	inherited, ok, err := inheritedListener(storageFDEnv)
 	if err != nil || !ok {
@@ -185,24 +187,24 @@ func TestAdoptAppFromRunner(t *testing.T) {
 
 	client, _, socket := startTestRunner(t)
 	appsDir := t.TempDir()
-	dir := filepath.Join(appsDir, "demo")
+	upload := filepath.Join(appsDir, ".demo.upload-1")
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(upload, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(upload, "app.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(dir, "main.cwasm"), []byte("cwasm"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(upload, "main.cwasm"), []byte("cwasm"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	stream, started, err := client.Start(runnerStartRequest{
 		ID: "demo",
 		Name: "demo",
-		Dir: dir,
+		Dir: upload,
 		Path: os.Args[0],
 		Args: []string{"--addr", "127.0.0.1:0"},
 		Env: minimalEnv(),
@@ -213,6 +215,11 @@ func TestAdoptAppFromRunner(t *testing.T) {
 	}
 
 	port := waitRunnerEvent(t, stream, "port").Port
+
+	// A deploy launches from its upload directory and renames it once the new version is ready.
+	if err := os.Rename(upload, filepath.Join(appsDir, "demo")); err != nil {
+		t.Fatal(err)
+	}
 
 	adopted, snapshot, _, err := dialRunner(socket, 5*time.Second)
 	if err != nil {
@@ -249,6 +256,10 @@ func TestAdoptAppFromRunner(t *testing.T) {
 
 	if a.cmd == nil || a.cmd.Process == nil || a.cmd.Process.Pid != started.PID {
 		t.Errorf("adopted cmd = %+v", a.cmd)
+	}
+
+	if want := filepath.Join(appsDir, "demo"); a.dir != want {
+		t.Errorf("adopted dir = %q, want the live directory %q", a.dir, want)
 	}
 
 	if a.proxy == nil {
@@ -327,7 +338,15 @@ func TestRunnerStartsStreamsAndStopsAnApp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitRunnerEvent(t, stream, "exited")
+	select {
+	case <-stream.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the exit")
+	}
+
+	if client.stream("demo") != nil {
+		t.Error("the stream of an exited app is still held")
+	}
 
 	if len(client.Snapshot()) != 0 {
 		t.Error("stopped app is still in the initial runner snapshot")
@@ -432,5 +451,154 @@ func TestHandoverKeepsLiveConfig(t *testing.T) {
 
 	if a := handOver(t, s, socket); len(a.cfg.Hosts) != 1 {
 		t.Errorf("hosts after handover = %v, want the alias", a.cfg.Hosts)
+	}
+}
+
+// stopRecorder is a runner connection that only records which processes were stopped.
+type stopRecorder struct {
+	runnerConn
+
+	stopped []string
+}
+
+func (r *stopRecorder) Stop(id string) error {
+	r.stopped = append(r.stopped, id)
+
+	return nil
+}
+
+func TestAdoptableProcessesPicksTheInstalledVersion(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.appsDir = t.TempDir()
+	recorder := &stopRecorder{}
+	s.runner = recorder
+	staged := filepath.Join(s.cfg.appsDir, ".mid.upload-1")
+
+	if err := os.Mkdir(staged, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now()
+	s.runnerSnapshot = []runnerAppInfo{
+		// The upload directory of an installed version has been renamed away.
+		{ID: "demo-new", Name: "demo", Dir: filepath.Join(s.cfg.appsDir, ".demo.upload-1"), Port: 2, Started: now},
+		{ID: "demo-old", Name: "demo", Dir: filepath.Join(s.cfg.appsDir, "demo"), Port: 1, Started: now.Add(-time.Hour)},
+		{ID: "mid-old", Name: "mid", Dir: filepath.Join(s.cfg.appsDir, "mid"), Port: 3, Started: now.Add(-time.Hour)},
+		{ID: "mid-new", Name: "mid", Dir: staged, Port: 4, Started: now},
+		{ID: "slow-1", Name: "slow", Dir: filepath.Join(s.cfg.appsDir, "slow"), Started: now},
+	}
+
+	live := s.adoptableProcesses()
+
+	if len(live) != 2 || live["demo"].ID != "demo-new" || live["mid"].ID != "mid-old" {
+		t.Errorf("live = %+v", live)
+	}
+
+	if want := []string{"demo-old", "mid-new", "slow-1"}; !slices.Equal(recorder.stopped, want) {
+		t.Errorf("stopped = %v, want %v", recorder.stopped, want)
+	}
+}
+
+func TestAdoptIsolationRestoresEgress(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.appsDir = t.TempDir()
+	s.cfg.tenantMode = tenantUntrusted
+	s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
+	dir := filepath.Join(s.cfg.appsDir, "demo")
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(`{"name":"demo","egress":[{"cidr":"203.0.113.0/24","port":443}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	info := runnerAppInfo{ID: "demo-1", Name: "demo", Dir: dir, Port: 8081, UID: 20001}
+	broken := runnerAppInfo{ID: "gone-1", Name: "gone", Port: 8082, UID: 20002}
+	s.runnerSnapshot = []runnerAppInfo{info, broken}
+
+	if err := s.adoptIsolation(map[string]runnerAppInfo{"demo": info, "gone": broken}); err != nil {
+		t.Fatal(err)
+	}
+
+	if rules := s.egress.rules["demo"]; rules == nil || !rules.v4.reject || len(rules.v4.accepts) != 3 {
+		t.Errorf("demo rules = %+v", rules)
+	}
+
+	if rules := s.egress.rules["gone"]; rules == nil || !rules.v4.reject || len(rules.v4.accepts) != 0 {
+		t.Errorf("an app without a config is not fully rejected: %+v", rules)
+	}
+}
+
+func TestRunnerExitSurvivesFullBuffer(t *testing.T) {
+	client := &runnerClient{
+		streams: map[string]*runnerStream{},
+	}
+	stream := client.startStream("demo")
+
+	for range runnerOutputBuffer + 1 {
+		client.dispatch(runnerEvent{Op: runnerOpOutput, ID: "demo", Data: []byte("x")})
+	}
+
+	client.dispatch(runnerEvent{Op: runnerOpExited, ID: "demo"})
+
+	if len(stream.exited) != 1 {
+		t.Error("the exit event was dropped")
+	}
+
+	if client.stream("demo") != nil {
+		t.Error("the stream of an exited app is still held")
+	}
+}
+
+func TestRunnerStreamReportsAnExitBeforeAdoption(t *testing.T) {
+	client := &runnerClient{
+		streams: map[string]*runnerStream{},
+		snapshotCh: make(chan struct{}),
+	}
+
+	client.dispatch(runnerEvent{Op: runnerOpSnapshot, Snapshot: []runnerAppInfo{{ID: "demo-1", Name: "demo"}}})
+	client.dispatch(runnerEvent{Op: runnerOpExited, ID: "demo-1"})
+
+	if stream := client.Stream("demo-1"); len(stream.exited) != 1 {
+		t.Error("an exit between the snapshot and adoption was lost")
+	}
+
+	if client.stream("demo-1") != nil {
+		t.Error("the stream of an exited app is still held")
+	}
+}
+
+// TestAdoptIsolationUsesTheLaunchConfig covers an app.json change that is waiting for a restart: the running process still has the network it was launched with.
+func TestAdoptIsolationUsesTheLaunchConfig(t *testing.T) {
+	s := testSupervisor()
+	s.cfg.appsDir = t.TempDir()
+	s.cfg.tenantMode = tenantUntrusted
+	dir := filepath.Join(s.cfg.appsDir, "demo")
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(`{"name":"demo","network":"none"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for config, accepts := range map[string]int{
+		`{"name":"demo","host":"demo.localhost","network":"storage"}`: 2,
+		`{"name":`: 0,
+	} {
+		info := runnerAppInfo{ID: "demo-1", Name: "demo", Dir: dir, Port: 8081, UID: 20001, Config: []byte(config)}
+		s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
+		s.runnerSnapshot = []runnerAppInfo{info}
+
+		if err := s.adoptIsolation(map[string]runnerAppInfo{"demo": info}); err != nil {
+			t.Fatal(err)
+		}
+
+		if rules := s.egress.rules["demo"]; rules == nil || !rules.v4.reject || len(rules.v4.accepts) != accepts {
+			t.Errorf("config %s: rules = %+v, want %d accepts and a reject", config, rules, accepts)
+		}
 	}
 }

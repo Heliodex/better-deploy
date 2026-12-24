@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -163,17 +164,23 @@ func (s *supervisor) snapshot() []appInfo {
 	return out
 }
 
+// snapshotJSON encodes the current snapshot message. One app's invalid UTF-8 must not hide every other app.
+func (s *supervisor) snapshotJSON() ([]byte, error) {
+	return json.Marshal(snapshotMessage{
+		Type: "snapshot",
+		Apps: s.snapshot(),
+	}, jsontext.AllowInvalidUTF8(true))
+}
+
 // broadcast sends the current snapshot to every SSE subscriber. Dropped messages are harmless: the next broadcast carries the newest state.
 func (s *supervisor) broadcast() {
 	if s.events == nil {
 		return
 	}
 
-	data, err := json.Marshal(snapshotMessage{
-		Type: "snapshot",
-		Apps: s.snapshot(),
-	})
+	data, err := s.snapshotJSON()
 	if err != nil {
+		log.Printf("encode snapshot: %v", err)
 		return
 	}
 
@@ -200,10 +207,7 @@ func (s *supervisor) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	data, err := json.Marshal(snapshotMessage{
-		Type: "snapshot",
-		Apps: s.snapshot(),
-	})
+	data, err := s.snapshotJSON()
 	if err != nil {
 		http.Error(w, "snapshot failed", http.StatusInternalServerError)
 		return
@@ -428,7 +432,7 @@ func (s *supervisor) restoreBackupLocked(ctx context.Context, w http.ResponseWri
 		return true
 	}
 
-	// Replacing /data needs a running guest stopped; restart it after both halves are in place.
+	// Replacing /data needs a running guest stopped; restart it afterwards, whether or not the restore worked.
 	a := s.lookup(name)
 
 	var running bool
@@ -445,26 +449,32 @@ func (s *supervisor) restoreBackupLocked(ctx context.Context, w http.ResponseWri
 		}
 	}
 
-	if err := s.backups.restore(ctx, name, file); err != nil {
-		writeBackupError(w, err)
-		return false
+	// The app is stopped, so a client that disconnects must not abandon the restore halfway.
+	restoreErr := s.backups.restore(context.WithoutCancel(ctx), name, file)
+	if restoreErr == nil {
+		restoreErr = s.backups.installData(name, temp)
 	}
 
-	if err := s.backups.installData(name, temp); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
+	var startErr error
 
 	if running {
-		if err := s.startStopped(a); err != nil {
-			log.Printf("restore %s: restart: %v", name, err)
-			writeError(w, http.StatusBadGateway, "data restored but app did not restart: "+err.Error())
-
-			return false
+		if startErr = s.startStopped(a); startErr != nil {
+			log.Printf("restore %s: restart: %v", name, startErr)
 		}
 	}
 
-	return true
+	switch {
+	case restoreErr != nil && startErr != nil:
+		writeBackupError(w, fmt.Errorf("%w; app did not restart: %w", restoreErr, startErr))
+	case restoreErr != nil:
+		writeBackupError(w, restoreErr)
+	case startErr != nil:
+		writeError(w, http.StatusBadGateway, "data restored but app did not restart: "+startErr.Error())
+	default:
+		return true
+	}
+
+	return false
 }
 
 func (s *supervisor) handleBackupRestore(w http.ResponseWriter, r *http.Request, name, file string) {

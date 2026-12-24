@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -96,7 +97,12 @@ func handle(w http.ResponseWriter, r *http.Request) {
 
 		app.WriteJSON(w, http.StatusOK, notes)
 	case r.URL.Path == "/notes" && r.Method == http.MethodPost:
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxNoteBody))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNoteBody))
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			http.Error(w, "note is too long", http.StatusRequestEntityTooLarge)
+			return
+		}
+
 		if err != nil {
 			http.Error(w, "read note", http.StatusBadRequest)
 			return

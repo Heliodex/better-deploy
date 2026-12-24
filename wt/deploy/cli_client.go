@@ -15,7 +15,7 @@ import (
 // clientFlagValues holds the global client flags extracted from any position.
 type clientFlagValues struct {
 	host, token, config, profile string
-	jsonOut bool
+	jsonOut, timeoutSet bool
 	timeout time.Duration
 }
 
@@ -67,6 +67,7 @@ func extractClientFlags(args []string) (clientFlagValues, []string, error) {
 				}
 
 				values.timeout = parsed
+				values.timeoutSet = true
 			}
 		case "json":
 			if !hasValue {
@@ -121,6 +122,7 @@ func clientFlags(args []string, requireHost bool) (clientOptions, []string, erro
 		appDomain: profile.AppDomain,
 		jsonOut: values.jsonOut,
 		timeout: values.timeout,
+		timeoutSet: values.timeoutSet,
 	}, rest, nil
 }
 
@@ -165,19 +167,25 @@ func printBody(body []byte) {
 	fmt.Println(strings.TrimSpace(string(body)))
 }
 
-func supervisorURL(host, path string) string {
-	return baseURL(host) + path
+// newRequest creates a supervisor API request with the bearer token.
+func newRequest(host, token, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(context.Background(), method, baseURL(host)+path, body)
+	if err != nil {
+		return nil, err
+	}
+
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	return req, nil
 }
 
 // apiDo performs one API request with the client timeout and returns at most 8 MiB of the response body.
 func apiDo(cfg clientOptions, method, path string, body io.Reader, contentType string) (int, http.Header, []byte, error) {
-	req, err := http.NewRequestWithContext(context.Background(), method, supervisorURL(cfg.host, path), body)
+	req, err := newRequest(cfg.host, cfg.token, method, path, body)
 	if err != nil {
 		return 0, nil, nil, err
-	}
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
 	}
 
 	if contentType != "" {
@@ -201,4 +209,14 @@ func apiDo(cfg clientOptions, method, path string, body io.Reader, contentType s
 	}
 
 	return resp.StatusCode, resp.Header, data, nil
+}
+
+// apiBody performs one API request and returns the response body, or an error for a non-2xx status.
+func apiBody(cfg clientOptions, method, path string, body io.Reader, contentType string) ([]byte, error) {
+	status, _, data, err := apiDo(cfg, method, path, body, contentType)
+	if err != nil {
+		return nil, err
+	}
+
+	return data, checkAPI(status, data)
 }

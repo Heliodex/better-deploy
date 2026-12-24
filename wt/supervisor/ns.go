@@ -44,6 +44,8 @@ const (
 	nsInitArg = "--wt-ns-init"
 	nsPIDFile = 3
 	nsPlanEnv = "WT_INTERNAL_NS_PLAN"
+	// nsSetupFailed is what the helper writes to the PID pipe instead of a PID when the app never ran.
+	nsSetupFailed = "failed\n"
 )
 
 // elfInterp reports the PT_INTERP string for a dynamic ELF binary.

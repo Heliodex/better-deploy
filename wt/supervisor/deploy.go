@@ -410,6 +410,7 @@ func (s *supervisor) installStatic(a *app, cfg appConfig, dir string) error {
 	s.mu.Lock()
 	s.setAppHostsLocked(a, oldCfg, cfg)
 	s.mu.Unlock()
+	s.jobs.setConcurrency(a.name, cfg.JobConcurrency)
 	s.broadcast()
 	log.Printf("deployed %s static only (wasm %s)", a.name, a.digest)
 

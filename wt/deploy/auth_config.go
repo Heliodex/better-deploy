@@ -71,7 +71,7 @@ func marshalConfig(values map[string]any) ([]byte, error) {
 
 	encoder := jsontext.NewEncoder(&buf, jsontext.WithIndent("  "))
 
-	if err := json.MarshalEncode(encoder, values); err != nil {
+	if err := json.MarshalEncode(encoder, values, json.Deterministic(true)); err != nil {
 		return nil, err
 	}
 

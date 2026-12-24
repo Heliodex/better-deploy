@@ -1,6 +1,9 @@
 package main
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // appLocks hands out one mutex per app name so unrelated apps can deploy, restart and edit config concurrently.
 type appLocks struct {
@@ -33,4 +36,19 @@ func (s *supervisor) lockApp(name string) func() {
 	lock.Lock()
 
 	return lock.Unlock
+}
+
+// tryLockApp waits for the app lock until the deadline, trying at least once.
+func (s *supervisor) tryLockApp(name string, deadline time.Time) (func(), bool) {
+	lock := s.deployLocks.get(name)
+
+	for !lock.TryLock() {
+		if !time.Now().Before(deadline) {
+			return nil, false
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	return lock.Unlock, true
 }

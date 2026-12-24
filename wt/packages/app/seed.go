@@ -2,14 +2,9 @@ package app
 
 import (
 	"context"
-	"strings"
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
 )
-
-func quoteIdentifier(name string) string {
-	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
-}
 
 // SeedOnce runs seed unless the marker is set. A table that already has rows is left alone and only marked seeded, so demo data never lands in a real database.
 func SeedOnce(ctx context.Context, store *storage.Client, table string, seed func(context.Context) error) error {
@@ -29,7 +24,7 @@ func SeedOnce(ctx context.Context, store *storage.Client, table string, seed fun
 
 	var count int64
 
-	if err := store.QueryRow(ctx, `select count(*) from `+quoteIdentifier(table)).Scan(&count); err != nil {
+	if err := store.QueryRow(ctx, `select count(*) from `+storage.QuoteIdentifier(table)).Scan(&count); err != nil {
 		return err
 	}
 

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -59,16 +58,12 @@ func parseConfigSetOptions(rest []string) (configSetOptions, error) {
 
 // patchConfig sends one config patch and prints the result.
 func patchConfig(cfg clientOptions, name, data, ifMatch string) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPatch, supervisorURL(cfg.host, "/apps/"+name+"/config"), strings.NewReader(data))
+	req, err := newRequest(cfg.host, cfg.token, http.MethodPatch, "/apps/"+name+"/config", strings.NewReader(data))
 	if err != nil {
 		return err
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
-	}
 
 	if ifMatch != "" {
 		req.Header.Set("If-Match", ifMatch)

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCheckDeployRouteSkipsLocal(t *testing.T) {
@@ -33,19 +34,6 @@ func TestCheckDeployRouteSkipsLocal(t *testing.T) {
 	}
 }
 
-func TestLocalHost(t *testing.T) {
-	for value, want := range map[string]bool{
-		"example.com": false,
-		"http://127.0.0.1:8080": true,
-		"https://wt.example.com": false,
-		"passport.localhost": true,
-	} {
-		if got := localHost(value); got != want {
-			t.Errorf("localHost(%q) = %v, want %v", value, got, want)
-		}
-	}
-}
-
 func TestRunRouteCheck(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -65,6 +53,51 @@ func TestRunRouteCheck(t *testing.T) {
 
 	if err := runRoute([]string{"check", "demo", testHostFlag, server.URL}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunRouteCheckFlagsAfterApp(t *testing.T) {
+	var probed string
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/apps/demo":
+			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
+		case "/capabilities":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			probed = r.URL.Path
+		}
+	}))
+
+	defer server.Close()
+
+	if err := runRoute([]string{"check", "demo", "--path", "/route", testHostFlag, server.URL}); err != nil || probed != "/route" {
+		t.Errorf("route check probed %q: %v", probed, err)
+	}
+
+	if err := runDoctor([]string{"demo", "--path", "/doctor", testHostFlag, server.URL}); err != nil || probed != "/doctor" {
+		t.Errorf("doctor probed %q: %v", probed, err)
+	}
+}
+
+func TestRunRouteCheckUsesTimeoutFlag(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apps/demo" {
+			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
+			return
+		}
+
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}))
+
+	defer server.Close()
+
+	if err := runRoute([]string{"check", "demo", "--timeout", "300ms", testHostFlag, server.URL}); err == nil || !strings.Contains(err.Error(), "is not routed") {
+		t.Errorf("error = %v, want the probe to time out", err)
 	}
 }
 

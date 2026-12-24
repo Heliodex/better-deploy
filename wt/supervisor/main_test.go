@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -855,5 +856,31 @@ func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
 
 	if _, err := os.Stat(filepath.Join(dst, "huge")); !os.IsNotExist(err) {
 		t.Errorf("an entry over the limit was written: %v", err)
+	}
+}
+
+func TestWaitReadyReportsTheResponseBody(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+
+		// The headers arrive well before the body.
+		_ = http.NewResponseController(w).Flush()
+
+		time.Sleep(20 * time.Millisecond)
+
+		_, _ = io.WriteString(w, "database is down")
+	}))
+	defer server.Close()
+
+	a := &app{
+		port: listenerPort(t, server.Listener),
+		cfg: appConfig{
+			Health: "/",
+		},
+	}
+
+	err := testSupervisor().waitReadyUntil(a, make(chan struct{}), time.Now().Add(200*time.Millisecond))
+	if err == nil || !strings.Contains(err.Error(), "database is down") {
+		t.Errorf("error = %v, want the response body", err)
 	}
 }

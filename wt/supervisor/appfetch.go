@@ -206,7 +206,8 @@ func (s *supervisor) handleAppFetch(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	r.URL.Path = rest
-	r.URL.RawPath = ""
+	// RawPath is only used while it still decodes to Path, so it keeps escapes such as %2F.
+	r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, "/apps/"+target)
 	r.RequestURI = r.URL.RequestURI()
 	r.Host = cfg.Host
 

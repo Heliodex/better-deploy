@@ -75,12 +75,8 @@ func idleTimeoutValue(value string, fallback time.Duration) (time.Duration, bool
 
 // inspectConfig fetches an app's runtime config as an untyped document so new fields stay visible.
 func inspectConfig(cfg clientOptions, name string) (map[string]any, error) {
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name+"/config", nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/config", nil, "")
 	if err != nil {
-		return nil, err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return nil, err
 	}
 
@@ -95,12 +91,8 @@ func inspectConfig(cfg clientOptions, name string) (map[string]any, error) {
 
 // inspectLatestDeployment returns the newest deployment entry, if any.
 func inspectLatestDeployment(cfg clientOptions, name string) (inspectDeployment, bool, error) {
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name+"/deployments?limit=1", nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/deployments?limit=1", nil, "")
 	if err != nil {
-		return inspectDeployment{}, false, err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return inspectDeployment{}, false, err
 	}
 
@@ -420,7 +412,7 @@ func runInspect(args []string) error {
 		reportDeployment = &deployment
 	}
 
-	route := probeRoute(cfg.host, info.Host, defaultRoutePath, 8*time.Second)
+	route := probeRoute(cfg.host, info.Host, defaultRoutePath, cfg.probeTimeout())
 	route.App = info.Name
 	report := inspectReport{
 		Supervisor: caps,

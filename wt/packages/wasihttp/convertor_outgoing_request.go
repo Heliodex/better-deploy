@@ -92,6 +92,10 @@ func newOutgoingHTTPRequest(req *http.Request) (*wasi.Request, error) {
 				}
 
 				count, err := req.Body.Read(buffer)
+
+				// A reader may return its last bytes together with the error.
+				tx.WriteAll(buffer[:count])
+
 				if err != nil {
 					if err != io.EOF {
 						fmt.Printf("error reading request body: %v", err)
@@ -99,8 +103,6 @@ func newOutgoingHTTPRequest(req *http.Request) (*wasi.Request, error) {
 
 					return
 				}
-
-				tx.WriteAll(buffer[:count])
 			}
 		}()
 	}

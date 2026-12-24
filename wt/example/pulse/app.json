@@ -1,12 +1,13 @@
 {
-	"build_component": "cd web && bun install --frozen-lockfile && cd .. && go generate ./contract/ && ../../packages/generate.sh && go tool componentize-go -d ../../packages/wit -w wt:app/app build",
+	"build_component": "cd web && bun install --frozen-lockfile && cd .. && ../../packages/generate.sh && go tool componentize-go -d ../../packages/wit -w wt:app/app build",
 	"build_static": "cd web && bun install --frozen-lockfile && bun run build && rm -rf ../static && cp -r build ../static",
 	"component_inputs": ["web/bun.lock", "web/package.json", "web/src/lib/contract.ts"],
+	"contract": "valibot",
 	"dev": {
-		"build": "cd web && bun install --frozen-lockfile && cd .. && go generate ./contract/ && ../../packages/generate.sh && go tool componentize-go -d ../../packages/wit -w wt:app/app build",
+		"build": "cd web && bun install --frozen-lockfile && cd .. && ../../packages/generate.sh && go tool componentize-go -d ../../packages/wit -w wt:app/app build",
 		"command": "bun run dev",
 		"proxy": ["/api"],
-		"watch": ["web/src/lib/api.ts"]
+		"watch": ["web/src/lib/contract.ts"]
 	},
 	"health": "/healthz",
 	"host": "pulse.localhost",

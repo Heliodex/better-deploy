@@ -60,7 +60,7 @@ type (
 	}
 
 	config struct {
-		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, appFetchListen, authFile, trustedProxiesValue string
+		appsDir, stateDir, cacheDir, listen, storageListen, domain, wasmtime, wasmtimeCompiler, wasmtimeTarget, token, tlsCert, tlsKey, tenantMode, adminListen, adminHost, appFetchListen, authFile, trustedProxiesValue string
 		trustedProxies []netip.Prefix
 		cgroupRoot, iptables, ip6tables, dataQuotaMode, setquota, findmnt, dataQuotaFS string
 		appUIDBase int
@@ -388,11 +388,11 @@ func (s *supervisor) handleAppDatabase(w http.ResponseWriter, r *http.Request, n
 func (s *supervisor) info(a *app) appInfo {
 	info := appInfo{
 		Name: a.name,
-		Port: a.port,
 	}
 
 	a.mu.Lock()
 
+	info.Port = a.port
 	info.Host = a.cfg.Host
 	info.StartedAt = a.started
 	info.DiskLimitBytes = int64(a.cfg.DiskMB) << 20
@@ -416,7 +416,7 @@ func (s *supervisor) info(a *app) appInfo {
 	}
 	a.mu.Unlock()
 
-	info.LastError = s.redactAppText(a.name, lastError)
+	info.LastError = strings.ToValidUTF8(s.redactAppText(a.name, lastError), "\uFFFD")
 	info.DiskBytes = s.diskBytes(a)
 	info.HistoryBytes = s.historyBytes(a)
 	info.OverQuota = info.DiskLimitBytes > 0 && info.DiskBytes > info.DiskLimitBytes
