@@ -63,7 +63,6 @@ func (s *secretStore) file(app string) string {
 	return filepath.Join(s.dir, app+".json")
 }
 
-
 // keys lists an app's secret names in sorted order.
 func (s *secretStore) keys(app string) []string {
 	if s == nil || !validName(app) {

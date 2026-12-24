@@ -52,7 +52,6 @@ func nextLoginAttempt(attempt loginAttempt, now time.Time) loginAttempt {
 	return attempt
 }
 
-
 // pruneLocked drops windows that have expired without a live lockout, so one-off addresses do not accumulate. The caller holds the lock.
 func (l *loginLimiter) pruneLocked(now time.Time) {
 	for key, attempt := range l.attempts {

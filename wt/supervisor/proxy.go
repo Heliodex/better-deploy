@@ -99,7 +99,6 @@ func (s *supervisor) adminHandler() http.Handler {
 	return s.adminHostGuard(s.adminCSRFGuard(s.adminRoutes()))
 }
 
-
 // appForHost finds an exact host first, then a single-label wildcard such as *.apps.example.com.
 func (s *supervisor) appForHost(host string) *app {
 	s.mu.RLock()
