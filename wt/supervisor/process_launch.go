@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -34,8 +33,16 @@ const (
 	millicoresPerCPU = 1000
 )
 
-// errEpochMismatch reports a cwasm whose epoch instrumentation disagrees with the recorded artifact or the launch flags.
-var errEpochMismatch = errors.New("cwasm epoch setting does not match the host")
+var (
+	// errAppStart reports that the runner could not execute an app or its namespace helper.
+	errAppStart = errors.New("runner could not start the app")
+
+	// errNamespaceSetup reports that the namespace helper failed before it ran the app.
+	errNamespaceSetup = errors.New("namespace helper failed")
+
+	// errEpochMismatch reports a cwasm whose epoch instrumentation disagrees with the recorded artifact or the launch flags.
+	errEpochMismatch = errors.New("cwasm epoch setting does not match the host")
+)
 
 // recordError stores the last launch error for app info and restart logs.
 func (a *app) recordError(err error) {
@@ -95,9 +102,10 @@ func epochMismatch(output string) (bool, bool) {
 	return false, false
 }
 
-// execPermissionDenied recognises both a direct syscall error and the runner's string-wrapped start failure.
-func execPermissionDenied(err error) bool {
-	return errors.Is(err, syscall.EACCES) || strings.Contains(err.Error(), "permission denied")
+// namespaceDenied reports that the host refused to run the namespace helper or its setup.
+// Both errors come from before the app ran, so an app cannot cause a match by printing the same text.
+func namespaceDenied(err error) bool {
+	return (errors.Is(err, errAppStart) || errors.Is(err, errNamespaceSetup)) && strings.Contains(err.Error(), "permission denied")
 }
 
 // appArgsFor rewrites the bundle, /data and tmp paths for a namespace launch.
@@ -329,6 +337,10 @@ func (s *supervisor) launchRunner(a *app, l *launchSession) error {
 	}
 
 	if err := s.awaitAppReady(a, l, done, finder, recent); err != nil {
+		if stream.setupFailed.Load() {
+			err = fmt.Errorf("%w: %w", errNamespaceSetup, err)
+		}
+
 		return fail(err)
 	}
 
@@ -433,7 +445,7 @@ func (s *supervisor) launch(a *app, source string) error {
 		return nil
 	}
 
-	if execPermissionDenied(err) && a.cfg.Runtime == runtimeNative && !s.cfg.untrusted() {
+	if namespaceDenied(err) && a.cfg.Runtime == runtimeNative && !s.cfg.untrusted() {
 		a.mu.Lock()
 
 		alreadyDirect := a.forceDirectNative

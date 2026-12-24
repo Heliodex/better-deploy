@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,6 +18,7 @@ type (
 		name string
 		events, started, exited chan runnerEvent
 		claimed bool
+		setupFailed atomic.Bool
 	}
 
 	runnerClient struct {
@@ -43,6 +45,8 @@ func newRunnerStream(id string) *runnerStream {
 
 // exit records the process's only exit event.
 func (s *runnerStream) exit(event runnerEvent) {
+	s.setupFailed.Store(event.SetupFailed)
+
 	select {
 	case s.exited <- event:
 	default:
@@ -383,7 +387,7 @@ func (c *runnerClient) Start(request runnerStartRequest) (_ *runnerStream, _ run
 	select {
 	case event := <-stream.started:
 		if event.Op == "error" || event.Error != "" {
-			return nil, event, errors.New(event.Error)
+			return nil, event, fmt.Errorf("%w: %s", errAppStart, event.Error)
 		}
 
 		return stream, event, nil

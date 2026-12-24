@@ -30,9 +30,10 @@ type (
 		mu sync.Mutex
 		info runnerAppInfo
 		cmd *exec.Cmd
-		goWriter, pidReader *os.File
-		outputDone chan struct{}
+		goWriter *os.File
+		outputDone, setupDone chan struct{}
 		portPending []byte
+		setupFailed bool
 	}
 
 	runnerServer struct {
@@ -195,7 +196,7 @@ func (p *runnerProcess) observePort(data []byte) int {
 }
 
 // registerProcess records the started app before its output and exit watchers begin.
-func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter, pidReader *os.File) *runnerProcess {
+func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter *os.File) *runnerProcess {
 	app := &runnerProcess{
 		info: runnerAppInfo{
 			ID: request.ID,
@@ -210,8 +211,8 @@ func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd
 		},
 		cmd: cmd,
 		goWriter: goWriter,
-		pidReader: pidReader,
 		outputDone: make(chan struct{}),
+		setupDone: make(chan struct{}),
 	}
 
 	if !request.Namespaced {
@@ -324,11 +325,22 @@ func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 	}
 }
 
-// readWorkPID reads the namespace helper's work PID and announces it.
+// readWorkPID reads the namespace helper's work PID and announces it, or records that the helper failed before it ran the app.
 func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
+	defer close(app.setupDone)
 	defer reader.Close()
 
 	line, _ := bufio.NewReader(io.LimitReader(reader, 64)).ReadString('\n')
+	if line == nsSetupFailed {
+		app.mu.Lock()
+
+		app.setupFailed = true
+
+		app.mu.Unlock()
+
+		return
+	}
+
 	pid, err := strconv.Atoi(strings.TrimSpace(line))
 
 	if err != nil || pid <= 0 {
@@ -465,6 +477,7 @@ func (r *runnerServer) stop(id string) {
 func (r *runnerServer) waitApp(app *runnerProcess) {
 	err := app.cmd.Wait()
 	<-app.outputDone
+	<-app.setupDone
 
 	var (
 		code int
@@ -489,17 +502,12 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 	id := app.info.ID
 	name := app.info.Name
 	app.goWriter = nil
-	pidReader := app.pidReader
-	app.pidReader = nil
+	setupFailed := app.setupFailed
 
 	app.mu.Unlock()
 
 	if goWriter != nil {
 		_ = goWriter.Close()
-	}
-
-	if pidReader != nil {
-		_ = pidReader.Close()
 	}
 
 	r.mu.Lock()
@@ -511,6 +519,7 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 		App: name,
 		Code: code,
 		Error: message,
+		SetupFailed: setupFailed,
 	})
 }
 
@@ -556,7 +565,7 @@ func (r *runnerServer) start(request runnerStartRequest) {
 
 	closeRunnerFiles(outputWrite)
 	closeRunnerCommandFiles(cmd)
-	app := r.registerProcess(request, cmd, goWriter, pidReader)
+	app := r.registerProcess(request, cmd, goWriter)
 
 	r.send(runnerEvent{
 		Op: runnerOpStarted,
@@ -569,9 +578,12 @@ func (r *runnerServer) start(request runnerStartRequest) {
 	go r.readOutput(app, outputRead)
 	go r.waitApp(app)
 
-	if pidReader != nil {
-		go r.readWorkPID(app, pidReader)
+	if pidReader == nil {
+		close(app.setupDone)
+		return
 	}
+
+	go r.readWorkPID(app, pidReader)
 }
 
 // handleRequest dispatches one runner protocol request.
