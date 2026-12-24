@@ -61,6 +61,9 @@ const (
 	JobRunning = "running"
 	JobSucceeded = "succeeded"
 	jobsPath = "/v1/jobs"
+
+	// maxJobsResponse fits the supervisor's page of 100 jobs, each of which arrived in a request of at most 128 KiB.
+	maxJobsResponse = 16 << 20
 )
 
 // jobEndpoint reads the storage loopback URL and token that guard an app's job queue.
@@ -111,7 +114,7 @@ func jobDo(ctx context.Context, client *http.Client, method, path string, body, 
 
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxJobsResponse))
 	if err != nil {
 		return resp.StatusCode, err
 	}

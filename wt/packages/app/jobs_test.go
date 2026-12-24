@@ -154,3 +154,29 @@ func TestListAndJobActions(t *testing.T) {
 		t.Errorf("requests = %v, want %v", requests, want)
 	}
 }
+
+func TestListJobsReadsFullPage(t *testing.T) {
+	const count = 100
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		jobs := make([]Job, count)
+
+		for i := range jobs {
+			jobs[i].Body = strings.Repeat("a", 64<<10)
+		}
+
+		writeTestJSON(w, jobsResponse{
+			Jobs: jobs,
+		})
+	}))
+
+	defer server.Close()
+
+	t.Setenv(storageURLEnv, server.URL)
+	t.Setenv(storageTokenEnv, "secret")
+
+	jobs, err := ListJobs(t.Context(), server.Client(), "")
+	if err != nil || len(jobs) != count {
+		t.Fatalf("ListJobs returned %d jobs, %v", len(jobs), err)
+	}
+}
