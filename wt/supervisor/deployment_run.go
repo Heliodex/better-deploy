@@ -345,8 +345,10 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 
 	info.Mode = mode
 
-	recorded, err := s.deployments.recordAt(name, id, info, next.dir)
-	if err != nil {
+	// Recording makes the status terminal, after which followers stop reading the log.
+	s.deploymentLogf(name, id, "deployment %s succeeded in %s mode", id, mode)
+
+	if _, err := s.deployments.recordAt(name, id, info, next.dir); err != nil {
 		s.failDeployment(name, id, deploymentStatusFail, fmt.Errorf("record deployment: %w", err))
 
 		return
@@ -354,7 +356,6 @@ func (s *supervisor) runDeployment(ctx context.Context, name, id string, staged 
 
 	s.metrics.observeDeploy(name, "success")
 	s.resetHistoryUsage(name)
-	s.deploymentLogf(name, id, "deployment %s succeeded in %s mode", id, recorded.Mode)
 }
 
 func (s *supervisor) unregisterDeploymentRun(run *deploymentRun) {
