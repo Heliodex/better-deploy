@@ -184,7 +184,7 @@ func (s *supervisor) hostConflictError(cfg appConfig, except string) error {
 	return nil
 }
 
-// setAppHostsLocked replaces an app's routes. The caller holds s.mu.
+// setAppHostsLocked replaces an app's routes. Two apps can pass hostConflictError at the same time, so a host that another app claimed first stays with it. The caller holds s.mu.
 func (s *supervisor) setAppHostsLocked(a *app, old, next appConfig) {
 	for _, host := range appHosts(old) {
 		if s.hosts[host] == a {
@@ -193,6 +193,11 @@ func (s *supervisor) setAppHostsLocked(a *app, old, next appConfig) {
 	}
 
 	for _, host := range appHosts(next) {
+		if owner := s.hosts[host]; owner != nil && owner.name != a.name {
+			log.Printf("app %s: host %q already belongs to %s; not routed", a.name, host, owner.name)
+			continue
+		}
+
 		s.hosts[host] = a
 	}
 }

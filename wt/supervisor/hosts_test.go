@@ -389,3 +389,43 @@ func TestValidHostPattern(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterKeepsAnotherAppsHost(t *testing.T) {
+	s := testSupervisor()
+	first := &app{
+		name: "first",
+		cfg: appConfig{
+			Host: "shared.example.com",
+		},
+	}
+	second := &app{
+		name: "second",
+		cfg: appConfig{
+			Host: "second.example.com",
+			Hosts: []string{"shared.example.com"},
+		},
+	}
+
+	// Both passed the conflict check before either was registered.
+	s.register(first)
+	s.register(second)
+
+	if s.hosts["shared.example.com"] != first {
+		t.Error("a later app silently took over a claimed host")
+	}
+
+	if s.hosts["second.example.com"] != second {
+		t.Error("the later app lost its own host")
+	}
+
+	replacement := &app{
+		name: "first",
+		cfg: first.cfg,
+	}
+
+	s.register(replacement)
+
+	if s.hosts["shared.example.com"] != replacement {
+		t.Error("a new version did not take over its own host")
+	}
+}

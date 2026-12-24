@@ -119,13 +119,9 @@ func (s *supervisor) register(a *app) {
 		s.removeAppHostsLocked(old, old.cfg)
 	}
 
-	s.removeAppHostsLocked(a, a.cfg)
-
 	s.apps[a.name] = a
 
-	for _, host := range appHosts(a.cfg) {
-		s.hosts[host] = a
-	}
+	s.setAppHostsLocked(a, a.cfg, a.cfg)
 	s.mu.Unlock()
 
 	if s.jobs != nil {
