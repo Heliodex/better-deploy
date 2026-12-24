@@ -236,8 +236,15 @@ func (s *supervisor) awaitAppReady(a *app, l *launchSession, done <-chan struct{
 
 // launchRunner starts an app through the runner and then waits for readiness.
 func (s *supervisor) launchRunner(a *app, l *launchSession) error {
+	configData, err := json.Marshal(l.cfg)
+	if err != nil {
+		l.iso.close(s)
+		a.recordError(err)
+
+		return fmt.Errorf("encode app config: %w", err)
+	}
+
 	finder, recent, out := s.launchOutput(a)
-	configData, _ := json.Marshal(l.cfg)
 	path := s.cfg.wasmtime
 
 	if l.cfg.Runtime == runtimeNative {
