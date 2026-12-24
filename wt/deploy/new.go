@@ -356,6 +356,12 @@ func scaffoldNew(cfg *newConfig) (scaffoldMode, string, error) {
 		return scaffoldMode{}, "", fmt.Errorf("invalid app name %q: use lowercase letters, digits and hyphens", name)
 	}
 
+	if cfg.sdk != "" {
+		if err := validateLocalSDK(cfg.sdk); err != nil {
+			return scaffoldMode{}, "", err
+		}
+	}
+
 	mode, err := scaffoldFor(cfg, abs, name)
 	if err != nil {
 		return scaffoldMode{}, "", err
@@ -385,12 +391,6 @@ func scaffoldNew(cfg *newConfig) (scaffoldMode, string, error) {
 	}
 
 	if mode.standalone {
-		if cfg.sdk != "" {
-			if err := validateLocalSDK(cfg.sdk); err != nil {
-				return scaffoldMode{}, "", err
-			}
-		}
-
 		if err := writeStandaloneGoMod(abs, mode.module, cfg.sdk); err != nil {
 			return scaffoldMode{}, "", err
 		}
