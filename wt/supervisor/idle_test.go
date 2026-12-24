@@ -418,3 +418,23 @@ func TestWakeGivesUpWhileTheAppIsLocked(t *testing.T) {
 		t.Error("a wake went ahead during another operation")
 	}
 }
+
+func TestFailedWakeCanBeRetried(t *testing.T) {
+	s, a := idleTestApp(t)
+	wasmtime := s.cfg.wasmtime
+	s.cfg.wasmtime = filepath.Join(t.TempDir(), "missing")
+
+	if err := s.wakeIdleApp(a); err == nil {
+		t.Fatal("waking without a runtime succeeded")
+	}
+
+	s.cfg.wasmtime = wasmtime
+
+	if err := s.wakeIdleApp(a); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ready := a.servingState(); !ready {
+		t.Error("the app did not wake once its launch could succeed")
+	}
+}

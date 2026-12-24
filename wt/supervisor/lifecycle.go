@@ -97,6 +97,7 @@ func (s *supervisor) startStopped(a *app) error {
 	s.stopSchedule(a)
 	a.mu.Lock()
 
+	retired, idleStopped, done := a.retired, a.idleStopped, a.done
 	a.retired = false
 	a.draining = false
 	a.idleStopped = false
@@ -108,6 +109,14 @@ func (s *supervisor) startStopped(a *app) error {
 	a.mu.Unlock()
 
 	if err := s.launch(a, source); err != nil {
+		a.mu.Lock()
+		// Without a process no exit schedules a retry, so the app goes back to how it was stopped and an idle one can be woken again.
+		if a.done == done {
+			a.retired = retired
+			a.idleStopped = idleStopped
+		}
+		a.mu.Unlock()
+
 		return err
 	}
 
