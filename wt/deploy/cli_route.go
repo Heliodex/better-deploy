@@ -38,7 +38,10 @@ type (
 	}
 )
 
-const defaultRoutePath = "/"
+const (
+	defaultProbeTimeout = 8 * time.Second
+	defaultRoutePath = "/"
+)
 
 // localHost reports whether a supervisor URL or app host is a loopback development name.
 func localHost(value string) bool {
@@ -206,11 +209,19 @@ func checkDeployRoute(cfg *deployConfig, m manifest) error {
 	return routeFailure(report)
 }
 
+// probeTimeout returns an explicit --timeout, or a shorter default than API calls use, because an unrouted host often hangs.
+func (cfg clientOptions) probeTimeout() time.Duration {
+	if cfg.timeoutSet {
+		return cfg.timeout
+	}
+
+	return defaultProbeTimeout
+}
+
 // routeCheck checks one app's public host.
 func routeCheck(cfg clientOptions, args []string) error {
 	flags := newFlagSet("route check")
 	healthPath := flags.String("path", defaultRoutePath, "path to request")
-	timeout := flags.Duration("timeout", 8*time.Second, "probe timeout")
 
 	names, err := parseInterspersed(flags, args)
 	if err != nil {
@@ -226,7 +237,7 @@ func routeCheck(cfg clientOptions, args []string) error {
 		return err
 	}
 
-	report := probeRoute(cfg.host, info.Host, *healthPath, *timeout)
+	report := probeRoute(cfg.host, info.Host, *healthPath, cfg.probeTimeout())
 	report.App = info.Name
 
 	if cfg.jsonOut {
@@ -251,7 +262,6 @@ func runDoctor(args []string) error {
 
 	flags := newFlagSet("doctor")
 	healthPath := flags.String("path", defaultRoutePath, "path to request")
-	timeout := flags.Duration("timeout", 8*time.Second, "probe timeout")
 
 	names, err := parseInterspersed(flags, rest)
 	if err != nil {
@@ -292,7 +302,7 @@ func runDoctor(args []string) error {
 		return err
 	}
 
-	report := probeRoute(cfg.host, info.Host, *healthPath, *timeout)
+	report := probeRoute(cfg.host, info.Host, *healthPath, cfg.probeTimeout())
 	report.App = info.Name
 	report.AppStatus = info.Status
 	report.Ready = info.Ready

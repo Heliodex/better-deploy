@@ -15,7 +15,7 @@ import (
 // clientFlagValues holds the global client flags extracted from any position.
 type clientFlagValues struct {
 	host, token, config, profile string
-	jsonOut bool
+	jsonOut, timeoutSet bool
 	timeout time.Duration
 }
 
@@ -67,6 +67,7 @@ func extractClientFlags(args []string) (clientFlagValues, []string, error) {
 				}
 
 				values.timeout = parsed
+				values.timeoutSet = true
 			}
 		case "json":
 			if !hasValue {
@@ -121,6 +122,7 @@ func clientFlags(args []string, requireHost bool) (clientOptions, []string, erro
 		appDomain: profile.AppDomain,
 		jsonOut: values.jsonOut,
 		timeout: values.timeout,
+		timeoutSet: values.timeoutSet,
 	}, rest, nil
 }
 

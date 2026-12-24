@@ -12,7 +12,7 @@ import (
 
 type clientOptions struct {
 	host, token, profile, appDomain string
-	jsonOut bool
+	jsonOut, timeoutSet bool
 	timeout time.Duration
 }
 

@@ -225,7 +225,7 @@ var (
 			summary: "check that an app host is routed",
 			usage: []string{"wt route check <app> [flags]"},
 			flags: []helpFlag{
-				{"--path", helpPathValue, "path to request (default /healthz)"},
+				{"--path", helpPathValue, "path to request (default /)"},
 				{"--timeout", "DURATION", "probe timeout (default 8s)"},
 			},
 			examples: []string{"wt route check passport"},
@@ -236,7 +236,7 @@ var (
 			summary: "report the supervisor runtime and optionally one app's route",
 			usage: []string{"wt doctor [app] [flags]"},
 			flags: []helpFlag{
-				{"--path", helpPathValue, "path to request (default /healthz)"},
+				{"--path", helpPathValue, "path to request (default /)"},
 				{"--timeout", "DURATION", "probe timeout (default 8s)"},
 			},
 			examples: []string{"wt doctor", "wt doctor passport"},

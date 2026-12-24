@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCheckDeployRouteSkipsLocal(t *testing.T) {
@@ -90,6 +91,26 @@ func TestRunRouteCheckFlagsAfterApp(t *testing.T) {
 
 	if err := runDoctor([]string{"demo", "--path", "/doctor", testHostFlag, server.URL}); err != nil || probed != "/doctor" {
 		t.Errorf("doctor probed %q: %v", probed, err)
+	}
+}
+
+func TestRunRouteCheckUsesTimeoutFlag(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/apps/demo" {
+			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
+			return
+		}
+
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+	}))
+
+	defer server.Close()
+
+	if err := runRoute([]string{"check", "demo", "--timeout", "300ms", testHostFlag, server.URL}); err == nil || !strings.Contains(err.Error(), "is not routed") {
+		t.Errorf("error = %v, want the probe to time out", err)
 	}
 }
 

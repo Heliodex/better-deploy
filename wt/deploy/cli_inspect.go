@@ -420,7 +420,7 @@ func runInspect(args []string) error {
 		reportDeployment = &deployment
 	}
 
-	route := probeRoute(cfg.host, info.Host, defaultRoutePath, 8*time.Second)
+	route := probeRoute(cfg.host, info.Host, defaultRoutePath, cfg.probeTimeout())
 	route.App = info.Name
 	report := inspectReport{
 		Supervisor: caps,
