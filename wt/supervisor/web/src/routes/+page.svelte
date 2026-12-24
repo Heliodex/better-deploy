@@ -261,9 +261,10 @@ function select(name: string | null): void {
 
 async function loadDetail(key: string, name: string): Promise<void> {
 	try {
-		detail = await fetchApp(key, name)
+		const result = await fetchApp(key, name)
+		if (selected === name) detail = result
 	} catch (err) {
-		error = err instanceof Error ? err.message : "Could not load the app."
+		if (selected === name) error = err instanceof Error ? err.message : "Could not load the app."
 	}
 }
 
@@ -301,61 +302,68 @@ async function loadBackups(key: string, name: string): Promise<void> {
 
 async function backupNow(): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	backingUp = true
 	backupsError = ""
 	actionMessage = ""
 	try {
-		const result = await createBackup(token, selected)
+		const result = await createBackup(token, name)
+		if (selected !== name) return
 		applyBackups(result, result.created ?? null)
 		actionMessage = result.created
-			? `${selected} backed up.`
+			? `${name} backed up.`
 			: "No changes since the current snapshot; no backup was made."
 	} catch (err) {
-		backupsError = err instanceof Error ? err.message : "Could not back up the database."
+		if (selected === name) backupsError = err instanceof Error ? err.message : "Could not back up the database."
 	} finally {
-		backingUp = false
+		if (selected === name) backingUp = false
 	}
 }
 
 async function importBackupFile(file: File): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	importingBackups = true
 	backupsError = ""
 	actionMessage = ""
 	try {
-		const result = await importBackup(token, selected, file)
+		const result = await importBackup(token, name, file)
+		if (selected !== name) return
 		applyBackups(result, result.created ?? null)
 		actionMessage = "Snapshot imported."
 	} catch (err) {
-		backupsError = err instanceof Error ? err.message : "Could not import the snapshot."
+		if (selected === name) backupsError = err instanceof Error ? err.message : "Could not import the snapshot."
 	} finally {
-		importingBackups = false
+		if (selected === name) importingBackups = false
 	}
 }
 
 async function saveBackupConfig(event: SubmitEvent): Promise<void> {
 	event.preventDefault()
 	if (!token || !selected) return
+	const name = selected
 	savingBackups = true
 	backupsError = ""
 	try {
-		const result = await saveBackupSettings(token, selected, {
+		const result = await saveBackupSettings(token, name, {
 			enabled: backupSettings.enabled,
 			every: backupSettings.every.trim(),
 			keep: backupSettings.keep,
 		})
+		if (selected !== name) return
 		applyBackups(result)
 		actionMessage = "Backup settings saved."
 	} catch (err) {
-		backupsError = err instanceof Error ? err.message : "Could not save backup settings."
+		if (selected === name) backupsError = err instanceof Error ? err.message : "Could not save backup settings."
 	} finally {
-		savingBackups = false
+		if (selected === name) savingBackups = false
 	}
 }
 
 /** Reverting is destructive, so the first click only arms the row. */
 async function revertBackup(name: string): Promise<void> {
 	if (!token || !selected) return
+	const app = selected
 	if (confirmRestore !== name) {
 		confirmRestore = name
 		return
@@ -365,17 +373,18 @@ async function revertBackup(name: string): Promise<void> {
 	restoringBackup = name
 	backupsError = ""
 	try {
-		const result = await restoreBackup(token, selected, name)
+		const result = await restoreBackup(token, app, name)
+		if (selected !== app) return
 		applyBackups(result, name)
 		// The restored database has different contents, so the viewer must reload next time it opens.
 		databaseLoadedFor = null
 		actionMessage = restored
-			? `${selected} reverted to the snapshot from ${formatTime(restored.createdAt)}.`
-			: `${selected} reverted.`
+			? `${app} reverted to the snapshot from ${formatTime(restored.createdAt)}.`
+			: `${app} reverted.`
 	} catch (err) {
-		backupsError = err instanceof Error ? err.message : "Could not restore the backup."
+		if (selected === app) backupsError = err instanceof Error ? err.message : "Could not restore the backup."
 	} finally {
-		restoringBackup = null
+		if (selected === app) restoringBackup = null
 	}
 }
 
@@ -407,89 +416,105 @@ async function loadConfig(key: string, name: string): Promise<void> {
 
 async function saveConfig(patch: AppConfigPatch): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	configSaving = true
 	configError = ""
 	configMessage = ""
 	try {
-		const result = await saveAppConfig(token, selected, patch)
+		const result = await saveAppConfig(token, name, patch)
+		if (selected !== name) return
 		config = result
 		configMessage = result.restart_required
 			? "Config saved. Restart to apply memory, concurrency, timeout or network changes."
 			: "Config saved."
-		void loadDetail(token, selected)
+		void loadDetail(token, name)
 	} catch (err) {
-		configError = err instanceof Error ? err.message : "Could not save the config."
+		if (selected === name) configError = err instanceof Error ? err.message : "Could not save the config."
 	} finally {
-		configSaving = false
+		if (selected === name) configSaving = false
 	}
 }
 
 async function addSecret(key: string, value: string): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	configError = ""
 	configMessage = ""
 	try {
-		await setAppSecret(token, selected, key, value)
-		await loadConfig(token, selected)
+		await setAppSecret(token, name, key, value)
+		if (selected !== name) return
+		await loadConfig(token, name)
+		if (selected !== name) return
 		configMessage = `Secret ${key} saved. Restart to apply it.`
 	} catch (err) {
-		configError = err instanceof Error ? err.message : "Could not save the secret."
+		if (selected === name) configError = err instanceof Error ? err.message : "Could not save the secret."
 		throw err
 	}
 }
 
 async function removeSecret(key: string): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	configError = ""
 	configMessage = ""
 	try {
-		await deleteAppSecret(token, selected, key)
-		await loadConfig(token, selected)
+		await deleteAppSecret(token, name, key)
+		if (selected !== name) return
+		await loadConfig(token, name)
+		if (selected !== name) return
 		configMessage = `Secret ${key} removed. Restart to apply it.`
 	} catch (err) {
-		configError = err instanceof Error ? err.message : "Could not remove the secret."
+		if (selected === name) configError = err instanceof Error ? err.message : "Could not remove the secret."
 		throw err
 	}
 }
 
 async function stopSelected(): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	lifecycleBusy = true
 	configError = ""
 	configMessage = ""
 	try {
-		detail = await stopApp(token, selected)
+		const result = await stopApp(token, name)
+		if (selected !== name) return
+		detail = result
 		configMessage = "App stopped."
 	} catch (err) {
-		configError = err instanceof Error ? err.message : "Could not stop the app."
+		if (selected === name) configError = err instanceof Error ? err.message : "Could not stop the app."
 	} finally {
-		lifecycleBusy = false
+		if (selected === name) lifecycleBusy = false
 	}
 }
 
 async function startSelected(): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	lifecycleBusy = true
 	configError = ""
 	configMessage = ""
 	try {
-		detail = await startApp(token, selected)
+		const result = await startApp(token, name)
+		if (selected !== name) return
+		detail = result
 		configMessage = "App started."
 	} catch (err) {
-		configError = err instanceof Error ? err.message : "Could not start the app."
+		if (selected === name) configError = err instanceof Error ? err.message : "Could not start the app."
 	} finally {
-		lifecycleBusy = false
+		if (selected === name) lifecycleBusy = false
 	}
 }
 
 async function deleteSelected(purge: boolean): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	lifecycleBusy = true
 	configError = ""
 	try {
-		await deleteApp(token, selected, purge)
-		select(null)
+		await deleteApp(token, name, purge)
+		if (selected === name) select(null)
 	} catch (err) {
+		if (selected !== name) return
 		configError = err instanceof Error ? err.message : "Could not delete the app."
 		lifecycleBusy = false
 	}
@@ -552,8 +577,9 @@ async function rollbackToDeployment(id: string): Promise<void> {
 	rollingBack = id
 	deploymentsError = ""
 	try {
-		detail = await rollbackDeployment(token, target, id)
+		const result = await rollbackDeployment(token, target, id)
 		if (selected !== target) return
+		detail = result
 		actionMessage = `${target} rolled back.`
 		deploymentsLoadedFor = null
 		await loadDeployments(token, target)
@@ -566,32 +592,38 @@ async function rollbackToDeployment(id: string): Promise<void> {
 
 async function importDatabaseFile(file: File): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	databaseImporting = true
 	databaseError = ""
 	databaseMessage = ""
 	try {
-		await importDatabase(token, selected, file)
-		await loadDatabase(token, selected)
+		await importDatabase(token, name, file)
+		if (selected !== name) return
+		await loadDatabase(token, name)
+		if (selected !== name) return
 		databaseMessage = "Database imported."
 	} catch (err) {
-		databaseError = err instanceof Error ? err.message : "Could not import the database."
+		if (selected === name) databaseError = err instanceof Error ? err.message : "Could not import the database."
 	} finally {
-		databaseImporting = false
+		if (selected === name) databaseImporting = false
 	}
 }
 
 async function runDatabaseMaintenance(op: string): Promise<void> {
 	if (!token || !selected) return
+	const name = selected
 	databaseMaintaining = true
 	databaseError = ""
 	databaseMessage = ""
 	try {
-		const result = await maintainDatabase(token, selected, op)
+		const result = await maintainDatabase(token, name, op)
+		if (selected !== name) return
 		databaseMessage = result.result ? `${result.op}: ${result.result}` : `${result.op} finished.`
 	} catch (err) {
-		databaseError = err instanceof Error ? err.message : "Could not run database maintenance."
+		if (selected === name)
+			databaseError = err instanceof Error ? err.message : "Could not run database maintenance."
 	} finally {
-		databaseMaintaining = false
+		if (selected === name) databaseMaintaining = false
 	}
 }
 
@@ -738,11 +770,14 @@ async function refresh(key: string): Promise<void> {
 	error = ""
 	try {
 		apps = await fetchApps(key)
-		if (selected) {
-			detail = await fetchApp(key, selected)
-			void loadBackups(key, selected)
-			if (tab === "database") void loadDatabase(key, selected)
-			if (tab === "deployments") void loadDeployments(key, selected)
+		const name = selected
+		if (name) {
+			const result = await fetchApp(key, name)
+			if (selected !== name) return
+			detail = result
+			void loadBackups(key, name)
+			if (tab === "database") void loadDatabase(key, name)
+			if (tab === "deployments") void loadDeployments(key, name)
 		} else ensureOverviewHistories(key)
 	} catch (err) {
 		error = err instanceof Error ? err.message : "Could not reach the supervisor."
@@ -920,6 +955,7 @@ function forget(event: MouseEvent): void {
 async function restart(event: MouseEvent): Promise<void> {
 	event.preventDefault()
 	if (!token || !selected) return
+	const name = selected
 	if (!confirmRestart) {
 		confirmRestart = true
 		return
@@ -928,10 +964,12 @@ async function restart(event: MouseEvent): Promise<void> {
 	restarting = true
 	actionMessage = ""
 	try {
-		detail = await restartApp(token, selected)
-		actionMessage = `${selected} restarted.`
+		const result = await restartApp(token, name)
+		if (selected !== name) return
+		detail = result
+		actionMessage = `${name} restarted.`
 	} catch (err) {
-		error = err instanceof Error ? err.message : "Could not restart the app."
+		error = `${name}: ${err instanceof Error ? err.message : "could not restart."}`
 	} finally {
 		restarting = false
 	}
@@ -940,6 +978,7 @@ async function restart(event: MouseEvent): Promise<void> {
 async function upload(event: SubmitEvent): Promise<void> {
 	event.preventDefault()
 	if (!token || !selected) return
+	const name = selected
 	const input = document.querySelector("#bundle")
 	if (!(input instanceof HTMLInputElement)) {
 		error = "Choose a bundle file first."
@@ -953,12 +992,14 @@ async function upload(event: SubmitEvent): Promise<void> {
 	deploying = true
 	actionMessage = ""
 	try {
-		detail = await deployBundle(token, selected, file)
+		const result = await deployBundle(token, name, file)
 		apps = await fetchApps(token)
-		actionMessage = `${selected} deployed.`
+		if (selected !== name) return
+		detail = result
+		actionMessage = `${name} deployed.`
 		deploymentsLoadedFor = null
 	} catch (err) {
-		error = err instanceof Error ? err.message : "Could not deploy the bundle."
+		error = `${name}: ${err instanceof Error ? err.message : "could not deploy the bundle."}`
 	} finally {
 		deploying = false
 	}
