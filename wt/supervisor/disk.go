@@ -38,6 +38,40 @@ type (
 	}
 )
 
+// get returns the cached size, calling measure when it is missing or older than diskUsageInterval. A failed measurement is cached too.
+func (c *diskUsageCache) get(measure func() (int64, error)) (int64, error) {
+	now := time.Now()
+
+	c.mu.Lock()
+	if !c.at.IsZero() && now.Sub(c.at) < diskUsageInterval {
+		bytes := c.bytes
+
+		c.mu.Unlock()
+
+		return bytes, nil
+	}
+	c.mu.Unlock()
+
+	bytes, err := measure()
+
+	c.mu.Lock()
+
+	c.bytes = bytes
+	c.at = now
+
+	c.mu.Unlock()
+
+	return bytes, err
+}
+
+func (c *diskUsageCache) reset() {
+	c.mu.Lock()
+
+	c.at = time.Time{}
+
+	c.mu.Unlock()
+}
+
 const (
 	diskBudgetInterval = time.Minute
 	diskUsageInterval = 10 * time.Second
@@ -169,29 +203,12 @@ func (s *supervisor) appDataBytes(name string) (int64, error) {
 
 // diskBytes returns cached app-data usage: /data, the app's SQLite database files and its blobs, excluding logs, backups and deployment history.
 func (s *supervisor) diskBytes(a *app) int64 {
-	now := time.Now()
-
-	a.disk.mu.Lock()
-	if !a.disk.at.IsZero() && now.Sub(a.disk.at) < diskUsageInterval {
-		bytes := a.disk.bytes
-
-		a.disk.mu.Unlock()
-
-		return bytes
-	}
-	a.disk.mu.Unlock()
-
-	bytes, err := s.appDataBytes(a.name)
+	bytes, err := a.disk.get(func() (int64, error) {
+		return s.appDataBytes(a.name)
+	})
 	if err != nil {
 		log.Printf("app %s: disk usage: %v", a.name, err)
 	}
-
-	a.disk.mu.Lock()
-
-	a.disk.bytes = bytes
-	a.disk.at = now
-
-	a.disk.mu.Unlock()
 
 	return bytes
 }

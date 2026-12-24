@@ -173,29 +173,12 @@ func (s *supervisor) historyBytes(a *app) int64 {
 		return 0
 	}
 
-	now := time.Now()
-
-	a.history.mu.Lock()
-	if !a.history.at.IsZero() && now.Sub(a.history.at) < diskUsageInterval {
-		bytes := a.history.bytes
-
-		a.history.mu.Unlock()
-
-		return bytes
-	}
-	a.history.mu.Unlock()
-
-	bytes, err := s.deployments.usage(a.name)
+	bytes, err := a.history.get(func() (int64, error) {
+		return s.deployments.usage(a.name)
+	})
 	if err != nil {
 		log.Printf("app %s: deployment history usage: %v", a.name, err)
 	}
-
-	a.history.mu.Lock()
-
-	a.history.bytes = bytes
-	a.history.at = now
-
-	a.history.mu.Unlock()
 
 	return bytes
 }
@@ -203,11 +186,7 @@ func (s *supervisor) historyBytes(a *app) int64 {
 // resetHistoryUsage invalidates the cached deployment history size for an app.
 func (s *supervisor) resetHistoryUsage(name string) {
 	if a := s.lookup(name); a != nil {
-		a.history.mu.Lock()
-
-		a.history.at = time.Time{}
-
-		a.history.mu.Unlock()
+		a.history.reset()
 	}
 }
 
