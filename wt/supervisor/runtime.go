@@ -24,9 +24,14 @@ type (
 	// portFinder watches a wasmtime process's output for the actual address it bound.
 	portFinder struct {
 		mu sync.Mutex
-		pending []byte
+		scanner portScanner
+		found bool
 		port chan int
-		once sync.Once
+	}
+
+	// portScanner looks for the serve address line across output chunks.
+	portScanner struct {
+		pending []byte
 	}
 )
 
@@ -131,31 +136,44 @@ func parseServePort(line string) (int, bool) {
 	return port, true
 }
 
+// scan adds a chunk of output and returns the first serve port in its completed lines, or 0.
+func (s *portScanner) scan(data []byte) int {
+	s.pending = append(s.pending, data...)
+
+	for {
+		line, rest, ok := bytes.Cut(s.pending, []byte("\n"))
+		if !ok {
+			break
+		}
+
+		s.pending = rest
+
+		if port, ok := parseServePort(string(line)); ok {
+			return port
+		}
+	}
+
+	if len(s.pending) > maxPortLineBytes {
+		s.pending = append([]byte{}, s.pending[len(s.pending)-maxPortLineBytes:]...)
+	}
+
+	return 0
+}
+
 func (p *portFinder) Write(data []byte) (int, error) {
 	p.mu.Lock()
 
 	defer p.mu.Unlock()
 
-	p.pending = append(p.pending, data...)
-
-	for {
-		index := bytes.IndexByte(p.pending, '\n')
-		if index < 0 {
-			break
-		}
-
-		line := string(p.pending[:index])
-		p.pending = p.pending[index+1:]
-
-		if port, ok := parseServePort(line); ok {
-			p.once.Do(func() {
-				p.port <- port
-			})
-		}
+	if p.found {
+		return len(data), nil
 	}
 
-	if len(p.pending) > maxPortLineBytes {
-		p.pending = append([]byte{}, p.pending[len(p.pending)-maxPortLineBytes:]...)
+	if port := p.scanner.scan(data); port != 0 {
+		p.found = true
+		p.scanner.pending = nil
+
+		p.port <- port
 	}
 
 	return len(data), nil

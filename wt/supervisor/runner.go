@@ -6,7 +6,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -32,7 +31,7 @@ type (
 		cmd *exec.Cmd
 		goWriter *os.File
 		outputDone, setupDone chan struct{}
-		portPending []byte
+		scanner portScanner
 		setupFailed bool
 	}
 
@@ -170,29 +169,12 @@ func (p *runnerProcess) observePort(data []byte) int {
 		return 0
 	}
 
-	p.portPending = append(p.portPending, data...)
-
-	for {
-		index := bytes.IndexByte(p.portPending, '\n')
-		if index < 0 {
-			break
-		}
-
-		line := string(p.portPending[:index])
-		p.portPending = p.portPending[index+1:]
-
-		if port, ok := parseServePort(line); ok {
-			p.info.Port = port
-
-			return port
-		}
+	p.info.Port = p.scanner.scan(data)
+	if p.info.Port != 0 {
+		p.scanner.pending = nil
 	}
 
-	if len(p.portPending) > 8<<10 {
-		p.portPending = append([]byte(nil), p.portPending[len(p.portPending)-8<<10:]...)
-	}
-
-	return 0
+	return p.info.Port
 }
 
 // registerProcess records the started app before its output and exit watchers begin.
