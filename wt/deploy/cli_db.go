@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -33,135 +34,60 @@ func formatDBValue(value jsontext.Value) string {
 	return string(value)
 }
 
-// runDBExec runs one write SQL statement on an app's remote database.
-func runDBExec(cfg clientOptions, name string, args []string) error {
-	flags := newFlagSet("db exec")
-	sqlText := flags.String("sql", "", "SQL statement to run")
+// dbRequest parses the statement and flags of one db action and returns the response body.
+func dbRequest(cfg clientOptions, name, action string, args []string) ([]byte, error) {
+	flags := newFlagSet("db " + action)
+	statement := flags.String("sql", "", "SQL statement to run")
 	paramsJSON := flags.String("params", "", "JSON array of bound parameters")
+
+	var maxRows int
+
+	if action == "query" {
+		flags.IntVar(&maxRows, "max-rows", 0, "maximum rows to return (server default applies when 0)")
+	}
 
 	words, err := parseInterspersed(flags, args)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	statement := strings.TrimSpace(*sqlText)
-	if statement == "" {
-		statement = strings.Join(words, " ")
+	payload := map[string]any{"sql": firstNonEmpty(strings.TrimSpace(*statement), strings.Join(words, " "))}
+	if payload["sql"] == "" {
+		return nil, fmt.Errorf("usage: wt db <app> %s <sql> [flags]", action)
 	}
-
-	if statement == "" {
-		return errors.New("usage: wt db <app> exec <sql> [--params '[]']")
-	}
-
-	payload := map[string]any{"sql": statement}
 
 	if strings.TrimSpace(*paramsJSON) != "" {
 		var params []jsontext.Value
 
 		if err := json.Unmarshal([]byte(*paramsJSON), &params); err != nil {
-			return fmt.Errorf("parse --params: %w", err)
+			return nil, fmt.Errorf("parse --params: %w", err)
 		}
 
 		payload["params"] = params
 	}
 
+	if maxRows > 0 {
+		payload["max_rows"] = maxRows
+	}
+
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/database/exec", strings.NewReader(string(data)), "application/json")
+	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/database/"+action, bytes.NewReader(data), "application/json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	if err := checkAPI(status, body); err != nil {
-		return err
-	}
-
-	if cfg.jsonOut {
-		printBody(body)
-		return nil
-	}
-
-	var result storageQueryResponse
-
-	if err := json.Unmarshal(body, &result); err != nil {
-		printBody(body)
-		return nil
-	}
-
-	fmt.Printf("rows_affected=%d last_insert_id=%d\n", result.RowsAffected, result.LastInsertID)
-
-	return nil
+	return body, checkAPI(status, body)
 }
 
-// runDBQuery runs one read-only SQL statement on an app's remote database.
-func runDBQuery(cfg clientOptions, name string, args []string) error {
-	flags := newFlagSet("db query")
-	sqlText := flags.String("sql", "", "SQL statement to run")
-	paramsJSON := flags.String("params", "", "JSON array of bound parameters")
-	maxRows := flags.Int("max-rows", 0, "maximum rows to return (server default applies when 0)")
-
-	words, err := parseInterspersed(flags, args)
-	if err != nil {
-		return err
-	}
-
-	statement := strings.TrimSpace(*sqlText)
-	if statement == "" {
-		statement = strings.Join(words, " ")
-	}
-
-	if statement == "" {
-		return errors.New("usage: wt db <app> query <sql> [--params '[]'] [--max-rows N]")
-	}
-
-	payload := map[string]any{"sql": statement}
-
-	if strings.TrimSpace(*paramsJSON) != "" {
-		var params []jsontext.Value
-
-		if err := json.Unmarshal([]byte(*paramsJSON), &params); err != nil {
-			return fmt.Errorf("parse --params: %w", err)
-		}
-
-		payload["params"] = params
-	}
-
-	if *maxRows > 0 {
-		payload["max_rows"] = *maxRows
-	}
-
-	data, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-
-	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/database/query", strings.NewReader(string(data)), "application/json")
-	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
-		return err
-	}
-
-	if cfg.jsonOut {
-		printBody(body)
-		return nil
-	}
-
-	var result storageQueryResponse
-
-	if err := json.Unmarshal(body, &result); err != nil {
-		printBody(body)
-		return nil
-	}
-
+// printDBRows prints a query result as tab-separated columns.
+func printDBRows(result storageQueryResponse) {
 	if len(result.Columns) == 0 && len(result.Rows) == 0 {
 		fmt.Println("(no rows)")
-		return nil
+		return
 	}
 
 	fmt.Println(strings.Join(result.Columns, "\t"))
@@ -179,11 +105,9 @@ func runDBQuery(cfg clientOptions, name string, args []string) error {
 	if result.Truncated {
 		fmt.Println("(truncated)")
 	}
-
-	return nil
 }
 
-// runDB dispatches wt db <app> <query|exec>.
+// runDB runs one statement on an app's remote database, read-only for query and writing for exec.
 func runDB(args []string) error {
 	cfg, rest, err := clientFlags(args, true)
 	if err != nil {
@@ -194,14 +118,29 @@ func runDB(args []string) error {
 		return errors.New("usage: wt db <app> <query|exec>")
 	}
 
-	name, action, actionArgs := rest[0], rest[1], rest[2:]
-
-	switch action {
-	case "query":
-		return runDBQuery(cfg, name, actionArgs)
-	case "exec":
-		return runDBExec(cfg, name, actionArgs)
+	name, action := rest[0], rest[1]
+	if action != "query" && action != "exec" {
+		return fmt.Errorf("unknown db action %q", action)
 	}
 
-	return fmt.Errorf("unknown db action %q", action)
+	body, err := dbRequest(cfg, name, action, rest[2:])
+	if err != nil {
+		return err
+	}
+
+	var result storageQueryResponse
+
+	if err := json.Unmarshal(body, &result); cfg.jsonOut || err != nil {
+		printBody(body)
+		return nil
+	}
+
+	if action == "query" {
+		printDBRows(result)
+		return nil
+	}
+
+	fmt.Printf("rows_affected=%d last_insert_id=%d\n", result.RowsAffected, result.LastInsertID)
+
+	return nil
 }
