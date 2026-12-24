@@ -248,9 +248,16 @@ func (s *supervisor) finishExit(a *app, cmd *exec.Cmd, done chan struct{}, exitE
 	s.scheduleRestart(a, delay)
 }
 
-// finishRunnerExit runs the same bookkeeping as a directly waited process, but the exit comes from the runner after it reaps the app.
 // finishRunnerExit clears the app's namespace root and runs the normal exit bookkeeping.
-func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{}, nsRoot string, exitErr error) {
+func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{}, nsRoot string, event runnerEvent) {
+	var exitErr error
+
+	if event.Error != "" {
+		exitErr = errors.New(event.Error)
+	} else if event.Code != 0 {
+		exitErr = fmt.Errorf("exited with code %d", event.Code)
+	}
+
 	if nsRoot != "" {
 		_ = os.RemoveAll(nsRoot)
 	}
@@ -258,37 +265,40 @@ func (s *supervisor) finishRunnerExit(a *app, cmd *exec.Cmd, done chan struct{},
 	s.finishExit(a, cmd, done, exitErr, "app %s: exited: %v")
 }
 
-// consumeRunnerStream feeds one app's output into its log writers and turns the runner's exit event into the normal restart bookkeeping.
-// consumeRunnerStream forwards runner events into logs, PIDs, ports and restart handling.
+// handleRunnerEvent forwards one runner event into logs, PIDs and ports.
+func (a *app) handleRunnerEvent(event runnerEvent, out io.Writer) {
+	switch event.Op {
+	case runnerOpOutput:
+		if len(event.Data) > 0 {
+			_, _ = out.Write(event.Data)
+		}
+	case runnerOpWork:
+		a.mu.Lock()
+
+		a.workPID = event.WorkPID
+
+		a.mu.Unlock()
+	case runnerOpPort:
+		a.mu.Lock()
+		if a.port == 0 {
+			a.port = event.Port
+		}
+		a.mu.Unlock()
+	}
+}
+
+// consumeRunnerStream handles one launch's events until it exits. Output buffered before the exit is written first.
 func (s *supervisor) consumeRunnerStream(a *app, cmd *exec.Cmd, done chan struct{}, stream *runnerStream, out io.Writer, nsRoot string) {
-	for event := range stream.events {
-		switch event.Op {
-		case "output":
-			if len(event.Data) > 0 {
-				_, _ = out.Write(event.Data)
-			}
-		case "work":
-			a.mu.Lock()
-
-			a.workPID = event.WorkPID
-
-			a.mu.Unlock()
-		case "port":
-			a.mu.Lock()
-			if a.port == 0 {
-				a.port = event.Port
-			}
-			a.mu.Unlock()
-		case "exited":
-			var exitErr error
-
-			if event.Error != "" {
-				exitErr = errors.New(event.Error)
-			} else if event.Code != 0 {
-				exitErr = fmt.Errorf("exited with code %d", event.Code)
+	for {
+		select {
+		case event := <-stream.events:
+			a.handleRunnerEvent(event, out)
+		case exit := <-stream.exited:
+			for len(stream.events) > 0 {
+				a.handleRunnerEvent(<-stream.events, out)
 			}
 
-			s.finishRunnerExit(a, cmd, done, nsRoot, exitErr)
+			s.finishRunnerExit(a, cmd, done, nsRoot, exit)
 
 			return
 		}

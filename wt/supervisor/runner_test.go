@@ -337,7 +337,15 @@ func TestRunnerStartsStreamsAndStopsAnApp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitRunnerEvent(t, stream, "exited")
+	select {
+	case <-stream.exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the exit")
+	}
+
+	if client.stream("demo") != nil {
+		t.Error("the stream of an exited app is still held")
+	}
 
 	if len(client.Snapshot()) != 0 {
 		t.Error("stopped app is still in the initial runner snapshot")
@@ -418,5 +426,44 @@ func TestAdoptIsolationRestoresEgress(t *testing.T) {
 
 	if rules := s.egress.rules["gone"]; rules == nil || !rules.v4.reject || len(rules.v4.accepts) != 0 {
 		t.Errorf("an app without a config is not fully rejected: %+v", rules)
+	}
+}
+
+func TestRunnerExitSurvivesFullBuffer(t *testing.T) {
+	client := &runnerClient{
+		streams: map[string]*runnerStream{},
+	}
+	stream := client.startStream("demo")
+
+	for range runnerOutputBuffer + 1 {
+		client.dispatch(runnerEvent{Op: runnerOpOutput, ID: "demo", Data: []byte("x")})
+	}
+
+	client.dispatch(runnerEvent{Op: runnerOpExited, ID: "demo"})
+
+	if len(stream.exited) != 1 {
+		t.Error("the exit event was dropped")
+	}
+
+	if client.stream("demo") != nil {
+		t.Error("the stream of an exited app is still held")
+	}
+}
+
+func TestRunnerStreamReportsAnExitBeforeAdoption(t *testing.T) {
+	client := &runnerClient{
+		streams: map[string]*runnerStream{},
+		snapshotCh: make(chan struct{}),
+	}
+
+	client.dispatch(runnerEvent{Op: runnerOpSnapshot, Snapshot: []runnerAppInfo{{ID: "demo-1", Name: "demo"}}})
+	client.dispatch(runnerEvent{Op: runnerOpExited, ID: "demo-1"})
+
+	if stream := client.Stream("demo-1"); len(stream.exited) != 1 {
+		t.Error("an exit between the snapshot and adoption was lost")
+	}
+
+	if client.stream("demo-1") != nil {
+		t.Error("the stream of an exited app is still held")
 	}
 }

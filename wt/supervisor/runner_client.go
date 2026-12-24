@@ -12,9 +12,11 @@ import (
 )
 
 type (
+	// runnerStream carries one process's events. The exit has its own channel, so a full output buffer cannot drop it.
 	runnerStream struct {
 		name string
-		events, started chan runnerEvent
+		events, started, exited chan runnerEvent
+		claimed bool
 	}
 
 	runnerClient struct {
@@ -29,6 +31,23 @@ type (
 		closeErr error
 	}
 )
+
+func newRunnerStream(id string) *runnerStream {
+	return &runnerStream{
+		name: id,
+		events: make(chan runnerEvent, runnerOutputBuffer),
+		started: make(chan runnerEvent, 1),
+		exited: make(chan runnerEvent, 1),
+	}
+}
+
+// exit records the process's only exit event.
+func (s *runnerStream) exit(event runnerEvent) {
+	select {
+	case s.exited <- event:
+	default:
+	}
+}
 
 // fail closes the client once and turns every open stream into an exit event.
 func (c *runnerClient) fail(err error) {
@@ -55,14 +74,11 @@ func (c *runnerClient) fail(err error) {
 		c.mu.Unlock()
 
 		for _, stream := range streams {
-			select {
-			case stream.events <- runnerEvent{
+			stream.exit(runnerEvent{
 				Op: runnerOpExited,
 				App: stream.name,
 				Error: err.Error(),
-			}:
-			default:
-			}
+			})
 		}
 	})
 }
@@ -95,16 +111,38 @@ func (c *runnerClient) Snapshot() []runnerAppInfo {
 	return append([]runnerAppInfo(nil), c.snapshot...)
 }
 
+// stream returns the open stream for one launch, or nil.
+func (c *runnerClient) stream(id string) *runnerStream {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	return c.streams[id]
+}
+
+// finish delivers a process's exit. The stream is forgotten once a consumer holds it; an unclaimed one waits for its app to be adopted.
+func (c *runnerClient) finish(event runnerEvent) {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	stream := c.streams[event.ID]
+	if stream == nil {
+		return
+	}
+
+	stream.exit(event)
+
+	if stream.claimed {
+		delete(c.streams, event.ID)
+	}
+}
+
 // dispatch routes events to the matching app stream and records the initial snapshot.
 func (c *runnerClient) dispatch(event runnerEvent) {
 	switch event.Op {
 	case runnerOpError, runnerOpStarted:
-		c.mu.Lock()
-
-		stream := c.streams[event.ID]
-
-		c.mu.Unlock()
-
+		stream := c.stream(event.ID)
 		if stream == nil {
 			return
 		}
@@ -114,18 +152,7 @@ func (c *runnerClient) dispatch(event runnerEvent) {
 		default:
 		}
 	case runnerOpExited:
-		c.mu.Lock()
-
-		stream := c.streams[event.ID]
-
-		c.mu.Unlock()
-
-		if stream != nil {
-			select {
-			case stream.events <- event:
-			default:
-			}
-		}
+		c.finish(event)
 	case runnerOpSnapshot:
 		c.mu.Lock()
 
@@ -133,12 +160,8 @@ func (c *runnerClient) dispatch(event runnerEvent) {
 		c.runnerPID = event.RunnerPID
 
 		for _, info := range event.Snapshot {
-			if id := info.ID; c.streams[id] == nil {
-				c.streams[id] = &runnerStream{
-					name: id,
-					events: make(chan runnerEvent, runnerOutputBuffer),
-					started: make(chan runnerEvent, 1),
-				}
+			if c.streams[info.ID] == nil {
+				c.streams[info.ID] = newRunnerStream(info.ID)
 			}
 		}
 		c.mu.Unlock()
@@ -146,12 +169,7 @@ func (c *runnerClient) dispatch(event runnerEvent) {
 			close(c.snapshotCh)
 		})
 	default:
-		c.mu.Lock()
-
-		stream := c.streams[event.ID]
-
-		c.mu.Unlock()
-
+		stream := c.stream(event.ID)
 		if stream == nil {
 			return
 		}
@@ -164,27 +182,32 @@ func (c *runnerClient) dispatch(event runnerEvent) {
 	}
 }
 
-// newStream returns the existing stream or creates one for a known app.
-func (c *runnerClient) newStream(id string) *runnerStream {
+// Stream claims the events of a process from the runner snapshot. A process that is no longer known has already exited.
+func (c *runnerClient) Stream(id string) *runnerStream {
 	c.mu.Lock()
 
 	defer c.mu.Unlock()
 
 	stream := c.streams[id]
 	if stream == nil {
-		stream = &runnerStream{
-			name: id,
-			events: make(chan runnerEvent, runnerOutputBuffer),
-			started: make(chan runnerEvent, 1),
-		}
-		c.streams[id] = stream
+		stream = newRunnerStream(id)
+
+		stream.exit(runnerEvent{
+			Op: runnerOpExited,
+			ID: id,
+			Error: "app is not running",
+		})
+
+		return stream
+	}
+
+	stream.claimed = true
+
+	if len(stream.exited) > 0 {
+		delete(c.streams, id)
 	}
 
 	return stream
-}
-
-func (c *runnerClient) Stream(id string) *runnerStream {
-	return c.newStream(id)
 }
 
 // readLoop decodes events until the connection fails.
@@ -318,25 +341,37 @@ func (c *runnerClient) Stop(id string) error {
 	})
 }
 
-// startStream replaces any previous stream for the app, so a restart cannot consume an old generation's buffered output or exit event.
+// startStream registers the stream for a new launch before its start request is sent.
 func (c *runnerClient) startStream(id string) *runnerStream {
 	c.mu.Lock()
 
 	defer c.mu.Unlock()
 
-	stream := &runnerStream{
-		name: id,
-		events: make(chan runnerEvent, runnerOutputBuffer),
-		started: make(chan runnerEvent, 1),
-	}
+	stream := newRunnerStream(id)
+	stream.claimed = true
 	c.streams[id] = stream
 
 	return stream
 }
 
+// dropStream forgets a launch that never started.
+func (c *runnerClient) dropStream(id string) {
+	c.mu.Lock()
+
+	defer c.mu.Unlock()
+
+	delete(c.streams, id)
+}
+
 // Start sends a start request and waits for the runner's started event.
-func (c *runnerClient) Start(request runnerStartRequest) (*runnerStream, runnerEvent, error) {
+func (c *runnerClient) Start(request runnerStartRequest) (_ *runnerStream, _ runnerEvent, err error) {
 	stream := c.startStream(request.ID)
+
+	defer func() {
+		if err != nil {
+			c.dropStream(request.ID)
+		}
+	}()
 
 	if err := c.send(runnerRequest{
 		Op: runnerOpStart,
