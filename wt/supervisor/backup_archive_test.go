@@ -127,3 +127,52 @@ func TestCopyDataFilePadsShrunkenFile(t *testing.T) {
 		t.Errorf("copied %q, want the content padded with zeros", got)
 	}
 }
+
+// TestOversizedSnapshotRestores checks that the import limits do not make the supervisor's own large snapshots unusable.
+func TestOversizedSnapshotRestores(t *testing.T) {
+	old := maxBackupTarFiles
+	maxBackupTarFiles = 2
+
+	defer func() {
+		maxBackupTarFiles = old
+	}()
+
+	_, m := testBackupManager(t)
+	data := filepath.Join(m.dataDir, "demo")
+
+	if err := os.MkdirAll(data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range 3 {
+		if err := os.WriteFile(filepath.Join(data, strconv.Itoa(i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	snapshot, err := m.create(t.Context(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	staged, hasData, err := m.stageData("demo", snapshot.Name)
+	if err != nil || !hasData {
+		t.Fatalf("stage snapshot: hasData = %t, err = %v", hasData, err)
+	}
+
+	defer os.RemoveAll(staged)
+
+	exported, err := m.exportSnapshot("demo", snapshot.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imported, err := m.importSnapshot("demo", exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := m.stageData("demo", imported.Name); err == nil {
+		t.Error("an imported archive over the limit was extracted")
+	}
+}

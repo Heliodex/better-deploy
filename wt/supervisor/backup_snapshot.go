@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -501,6 +502,22 @@ func (m *backupManager) restore(ctx context.Context, app, name string) error {
 	return nil
 }
 
+// extractLimitsLocked returns the size and entry limits for one snapshot's data archive.
+// Archives this supervisor wrote hold data that already fitted on the host, so only imported ones and those of unknown origin are bounded.
+func (m *backupManager) extractLimitsLocked(app, name string) (maxBytes int64, maxFiles int, err error) {
+	state, err := m.stateLocked(app)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	switch state.Tree.Nodes[name].Kind {
+	case backupKindManual, backupKindAutomatic:
+		return math.MaxInt64, math.MaxInt, nil
+	}
+
+	return maxBackupExtractBytes, maxBackupTarFiles, nil
+}
+
 // stageSnapshot extracts /data and, when withDB is set, copies the snapshot database to a temporary file. Both are staged under dataDir so the caller can swap them into place.
 func (m *backupManager) stageSnapshot(app, name string, withDB bool) (dataDir string, hasData bool, dbFile string, err error) {
 	name, err = validBackupName(name)
@@ -544,12 +561,17 @@ func (m *backupManager) stageSnapshot(app, name string, withDB bool) (dataDir st
 	}
 
 	if hasData {
+		maxBytes, maxFiles, err := m.extractLimitsLocked(app, name)
+		if err != nil {
+			return "", true, "", err
+		}
+
 		dataDir, err = os.MkdirTemp(m.dataDir, "."+app+".restore-")
 		if err != nil {
 			return "", true, "", err
 		}
 
-		if err := extractTarGzLimited(archive, dataDir, maxBackupExtractBytes, maxBackupTarFiles); err != nil {
+		if err := extractTarGzLimited(archive, dataDir, maxBytes, maxFiles); err != nil {
 			_ = os.RemoveAll(dataDir)
 
 			return "", true, "", err

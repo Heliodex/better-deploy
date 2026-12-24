@@ -199,7 +199,6 @@ const (
 	maxTarFiles = 10_000
 	// Backup archives are internal and may hold more data than an uploaded bundle.
 	maxBackupExtractBytes = 8 << 30
-	maxBackupTarFiles = 100_000
 	stopTimeout = 5 * time.Second
 	drainTimeout = 10 * time.Second
 	shutdownTimeout = 15 * time.Second
