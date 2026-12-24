@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,22 +119,52 @@ func (s *identityStore) deleteSession(token string) error {
 
 	defer s.mu.Unlock()
 
-	if _, ok := s.sessions[hash]; !ok {
+	session, ok := s.sessions[hash]
+	if !ok {
 		return nil
 	}
 
 	delete(s.sessions, hash)
 
-	return s.saveSessionsLocked()
+	if err := s.saveSessionsLocked(); err != nil {
+		s.sessions[hash] = session
+		return err
+	}
+
+	return nil
 }
 
-// deleteUserSessionsLocked removes every session for one user; the caller holds the lock.
-func (s *identityStore) deleteUserSessionsLocked(userID string) {
-	for hash, session := range s.sessions {
-		if session.UserID == userID {
-			delete(s.sessions, hash)
-		}
+// deleteUserSessionsLocked removes and saves away every session for one user, keeping them when the save fails. The caller holds the lock.
+func (s *identityStore) deleteUserSessionsLocked(userID string) error {
+	previous := maps.Clone(s.sessions)
+
+	maps.DeleteFunc(s.sessions, func(_ string, session *identitySession) bool {
+		return session.UserID == userID
+	})
+
+	if len(s.sessions) == len(previous) {
+		return nil
 	}
+
+	if err := s.saveSessionsLocked(); err != nil {
+		s.sessions = previous
+		return err
+	}
+
+	return nil
+}
+
+// replaceUserLocked swaps in a user's changed record, keeping the old one when the save fails. The caller holds the lock.
+func (s *identityStore) replaceUserLocked(next identityUser) error {
+	current := s.users[next.ID]
+	s.users[next.ID] = &next
+
+	if err := s.saveUsersLocked(); err != nil {
+		s.users[next.ID] = current
+		return err
+	}
+
+	return nil
 }
 
 func (s *identityStore) deleteUser(id string) error {
@@ -146,19 +177,26 @@ func (s *identityStore) deleteUser(id string) error {
 		return errIdentityUserMissing
 	}
 
-	delete(s.users, id)
-	delete(s.byEmail, user.Email)
-	s.deleteUserSessionsLocked(id)
-
-	if err := s.saveUsersLocked(); err != nil {
+	// Sessions go first, so a failure in between signs the user out rather than leaving stale sessions behind.
+	if err := s.deleteUserSessionsLocked(id); err != nil {
 		return err
 	}
 
-	return s.saveSessionsLocked()
+	delete(s.users, id)
+	delete(s.byEmail, user.Email)
+
+	if err := s.saveUsersLocked(); err != nil {
+		s.users[id] = user
+		s.byEmail[user.Email] = id
+
+		return err
+	}
+
+	return nil
 }
 
-// newSession returns the raw token and CSRF value; only the token hash is stored.
-func (s *identityStore) newSession(userID string) (string, *identitySession, error) {
+// newSession returns the raw token and CSRF value for a user whose password was just checked; only the token hash is stored.
+func (s *identityStore) newSession(user identityUser) (string, *identitySession, error) {
 	token, err := newIdentityToken(32)
 	if err != nil {
 		return "", nil, err
@@ -172,7 +210,7 @@ func (s *identityStore) newSession(userID string) (string, *identitySession, err
 	now := time.Now().UTC()
 	session := &identitySession{
 		ID: "ses_" + csrf[:16],
-		UserID: userID,
+		UserID: user.ID,
 		TokenHash: identityTokenHash(token),
 		CSRF: csrf,
 		CreatedAt: now,
@@ -183,6 +221,11 @@ func (s *identityStore) newSession(userID string) (string, *identitySession, err
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
+
+	// The password was checked without the lock, so the user may have been reset, disabled or deleted since.
+	if current := s.users[user.ID]; current == nil || current.Disabled || current.Password != user.Password {
+		return "", nil, errIdentityNoUser
+	}
 
 	// Keep the store bounded by dropping expired sessions whenever a new one is created.
 	if len(s.sessions) >= identityMaxSessions {
@@ -218,16 +261,15 @@ func (s *identityStore) setPassword(id, password string) error {
 		return errIdentityUserMissing
 	}
 
-	user.Password = hash
-	user.UpdatedAt = time.Now().UTC()
-
-	s.deleteUserSessionsLocked(id)
-
-	if err := s.saveUsersLocked(); err != nil {
+	if err := s.deleteUserSessionsLocked(id); err != nil {
 		return err
 	}
 
-	return s.saveSessionsLocked()
+	next := *user
+	next.Password = hash
+	next.UpdatedAt = time.Now().UTC()
+
+	return s.replaceUserLocked(next)
 }
 
 func (u identityUser) info() identityUserInfo {
@@ -370,41 +412,33 @@ func normaliseIdentityEmail(value string) (string, error) {
 }
 
 // authenticate checks the password before reporting a disabled account, and always runs one password check, so the response reveals neither whether an email exists nor whether it is disabled without the password.
-func (s *identityStore) authenticate(email, password string) (identityUserInfo, error) {
+func (s *identityStore) authenticate(email, password string) (identityUser, error) {
 	email, err := normaliseIdentityEmail(email)
 	if err != nil {
-		return identityUserInfo{}, errIdentityNoUser
+		return identityUser{}, errIdentityNoUser
 	}
 
-	dummy := identityDummyHash()
+	user := identityUser{
+		Password: identityDummyHash(),
+	}
 
 	s.mu.Lock()
 
-	encoded := dummy
 	id, found := s.byEmail[email]
-
-	var (
-		disabled bool
-		info identityUserInfo
-	)
-
 	if found {
-		user := s.users[id]
-		encoded = user.Password
-		disabled = user.Disabled
-		info = user.info()
+		user = *s.users[id]
 	}
 	s.mu.Unlock()
 
-	if !verifyIdentityPassword(encoded, password) || !found {
-		return identityUserInfo{}, errIdentityNoUser
+	if !verifyIdentityPassword(user.Password, password) || !found {
+		return identityUser{}, errIdentityNoUser
 	}
 
-	if disabled {
-		return identityUserInfo{}, errIdentityDisabled
+	if user.Disabled {
+		return identityUser{}, errIdentityDisabled
 	}
 
-	return info, nil
+	return user, nil
 }
 
 // normaliseIdentityGroups trims, deduplicates and sorts group names.
@@ -532,21 +566,24 @@ func (s *identityStore) updateUser(id, name string, groups []string, disabled *b
 		return identityUserInfo{}, errIdentityUserMissing
 	}
 
-	user.Name = name
-	user.Groups = groups
-	user.UpdatedAt = time.Now().UTC()
+	next := *user
+	next.Name = name
+	next.Groups = groups
+	next.UpdatedAt = time.Now().UTC()
 
 	if disabled != nil {
-		user.Disabled = *disabled
+		next.Disabled = *disabled
+	}
 
-		if *disabled {
-			s.deleteUserSessionsLocked(id)
+	if next.Disabled {
+		if err := s.deleteUserSessionsLocked(id); err != nil {
+			return identityUserInfo{}, err
 		}
 	}
 
-	if err := s.saveUsersLocked(); err != nil {
+	if err := s.replaceUserLocked(next); err != nil {
 		return identityUserInfo{}, err
 	}
 
-	return user.info(), nil
+	return next.info(), nil
 }

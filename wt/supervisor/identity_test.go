@@ -74,7 +74,7 @@ func TestIdentitySessionsExpire(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	token, session, err := store.newSession(user.ID)
+	token, session, err := store.newSession(*store.users[user.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestIdentityStorePasswordAndSessions(t *testing.T) {
 		t.Errorf("correct password rejected: %v", err)
 	}
 
-	token, session, err := store.newSession(user.ID)
+	token, session, err := store.newSession(*store.users[user.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestIdentityLoginMeLogout(t *testing.T) {
 func TestIdentityPasswordChangeAndProxyHeaders(t *testing.T) {
 	s, _, user := testIdentitySupervisor(t)
 
-	token, session, err := s.identity.newSession(user.ID)
+	token, session, err := s.identity.newSession(*s.identity.users[user.ID])
 	if err != nil {
 		t.Fatal(err)
 	}
