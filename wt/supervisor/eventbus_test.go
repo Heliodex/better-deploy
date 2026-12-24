@@ -211,3 +211,37 @@ func TestEventBusReportsGapForCursorFromBeforeRestart(t *testing.T) {
 		t.Errorf("current cursor: gap = %v, replay = %v", gap, replay)
 	}
 }
+
+func TestEventBusDisconnectsSlowSubscriber(t *testing.T) {
+	t.Parallel()
+
+	bus := newEventBus()
+	sub, _, _, _ := bus.subscribe("demo", "", nil)
+
+	for range eventSubBuffer + 2 {
+		if _, err := bus.publish("demo", "chat", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var last int64
+
+	for range eventSubBuffer {
+		last = (<-sub.ch).ID
+	}
+
+	select {
+	case event, ok := <-sub.ch:
+		if ok {
+			t.Fatalf("event %d followed %d", event.ID, last)
+		}
+	default:
+		t.Fatal("the subscriber stayed connected after losing events")
+	}
+
+	bus.unsubscribe("demo", sub)
+
+	if _, replay, _, gap := bus.subscribe("demo", "", &last); gap || len(replay) != 2 {
+		t.Fatalf("gap = %v, replay = %v", gap, replay)
+	}
+}

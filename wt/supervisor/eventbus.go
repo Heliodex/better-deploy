@@ -121,7 +121,9 @@ func (b *eventBus) publish(app, topic string, data jsontext.Value) (busEvent, er
 		select {
 		case sub.ch <- event:
 		default:
-			// A slow stream can resume from Last-Event-ID; do not let it hold the publisher.
+			// End a stream that falls behind instead of skipping events. Its client reconnects with Last-Event-ID and replays what it missed.
+			close(sub.ch)
+			delete(log.subs, sub)
 		}
 	}
 	log.mu.Unlock()
