@@ -362,6 +362,7 @@ func (s *supervisor) adoptApp(name, dir string, cfg appConfig, info runnerAppInf
 
 	a.isolation = &isolationPlan{
 		app: a,
+		id: info.ID,
 	}
 	a.proxy = s.newProxy(a)
 
@@ -392,12 +393,6 @@ func (s *supervisor) stop(a *app) {
 	a.mu.Unlock()
 	s.stopSchedule(a)
 	s.kill(a)
-
-	if iso == nil {
-		iso = &isolationPlan{
-			app: a,
-		}
-	}
 
 	iso.close(s)
 }

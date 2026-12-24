@@ -17,7 +17,6 @@ import (
 
 // launchSession carries the resolved inputs shared by the runner and direct launch paths.
 type launchSession struct {
-	id string
 	cfg appConfig
 	source string
 	args, env []string
@@ -252,7 +251,7 @@ func (s *supervisor) launchRunner(a *app, l *launchSession) error {
 	}
 
 	request := runnerStartRequest{
-		ID: l.id,
+		ID: l.iso.id,
 		Name: a.name,
 		Dir: a.dir,
 		Path: path,
@@ -324,7 +323,7 @@ func (s *supervisor) launchRunner(a *app, l *launchSession) error {
 	}
 
 	if l.namespaced {
-		if err := s.runner.Go(l.id); err != nil {
+		if err := s.runner.Go(l.iso.id); err != nil {
 			return fail(fmt.Errorf("release app start: %w", err))
 		}
 	}
@@ -411,17 +410,18 @@ func (s *supervisor) launchOnce(a *app, source string) error {
 		return err
 	}
 
-	session.id = a.name + "-" + newRequestID()
-
 	if err := s.launchRunner(a, session); err != nil {
 		return err
 	}
 
 	a.mu.Lock()
 
+	previous := a.isolation
 	a.isolation = session.iso
 
 	a.mu.Unlock()
+	// A crashed launch keeps its firewall rules until its replacement has its own.
+	previous.close(s)
 
 	return nil
 }

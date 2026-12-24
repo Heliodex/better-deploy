@@ -11,8 +11,10 @@ import (
 )
 
 // isolationPlan owns every per-launch resource outside the process itself.
+// Two launches of one app overlap during a deploy, so the cgroup and firewall rules belong to the launch ID rather than the app name.
 type isolationPlan struct {
 	app *app
+	id string
 	uid, gid int
 	cgroup, nsRoot string
 	ns *nsLaunch
@@ -103,11 +105,11 @@ func (p *isolationPlan) attachProcess(s *supervisor, pid int) error {
 		return nil
 	}
 
-	return s.cgroups.addPID(p.app.name, pid)
+	return s.cgroups.addPID(p.id, pid)
 }
 
 // applyEgress installs the app's owner-match rules now that its loopback port is known.
-func (s *supervisor) applyEgress(a *app) error {
+func (s *supervisor) applyEgress(a *app, launch string) error {
 	if s.egress == nil {
 		return errors.New("no egress firewall manager")
 	}
@@ -119,7 +121,7 @@ func (s *supervisor) applyEgress(a *app) error {
 
 	a.mu.Unlock()
 
-	return s.egress.add(a.name, uid, port, egress...)
+	return s.egress.add(a.name, launch, uid, port, egress...)
 }
 
 // activate installs the firewall rules that need the app's listening port.
@@ -133,7 +135,7 @@ func (p *isolationPlan) activate(s *supervisor, cfg appConfig) error {
 		return nil
 	}
 
-	if err := s.applyEgress(p.app); err != nil {
+	if err := s.applyEgress(p.app, p.id); err != nil {
 		return fmt.Errorf("egress rules: %w", err)
 	}
 
@@ -185,7 +187,7 @@ func (s *supervisor) prepareRootIsolation(a *app, cfg appConfig, dataDir string,
 		return errors.New("native and untrusted apps need a cgroup manager")
 	}
 
-	path, err := s.cgroups.create(a.name, cfg)
+	path, err := s.cgroups.create(plan.id, cfg)
 	if err != nil {
 		return fmt.Errorf("cgroup: %w", err)
 	}
@@ -193,26 +195,6 @@ func (s *supervisor) prepareRootIsolation(a *app, cfg appConfig, dataDir string,
 	plan.cgroup = path
 
 	return nil
-}
-
-func (s *supervisor) removeAppCgroup(a *app) {
-	if a == nil || s.cgroups == nil {
-		return
-	}
-
-	if err := s.cgroups.remove(a.name); err != nil {
-		log.Printf("app %s: remove cgroup: %v", a.name, err)
-	}
-}
-
-func (s *supervisor) removeAppEgress(a *app) {
-	if a == nil || s.egress == nil {
-		return
-	}
-
-	if err := s.egress.remove(a.name); err != nil {
-		log.Printf("app %s: remove egress rules: %v", a.name, err)
-	}
 }
 
 // close removes the plan's firewall, cgroup and namespace resources. It is safe to call more than once.
@@ -223,8 +205,17 @@ func (p *isolationPlan) close(s *supervisor) {
 
 	p.closed = true
 
-	s.removeAppEgress(p.app)
-	s.removeAppCgroup(p.app)
+	if s.egress != nil {
+		if err := s.egress.remove(p.app.name, p.id); err != nil {
+			log.Printf("app %s: remove egress rules: %v", p.app.name, err)
+		}
+	}
+
+	if s.cgroups != nil && p.id != "" {
+		if err := s.cgroups.remove(p.id); err != nil {
+			log.Printf("app %s: remove cgroup: %v", p.app.name, err)
+		}
+	}
 
 	if p.nsRoot != "" {
 		_ = os.RemoveAll(p.nsRoot)
@@ -236,6 +227,7 @@ func (p *isolationPlan) close(s *supervisor) {
 func (s *supervisor) prepareIsolation(a *app, cfg appConfig) (*isolationPlan, error) {
 	plan := &isolationPlan{
 		app: a,
+		id: a.name + "-" + newRequestID(),
 	}
 	dataDir := filepath.Join(s.cfg.stateDir, a.name)
 
