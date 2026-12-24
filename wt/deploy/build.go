@@ -80,20 +80,6 @@ func generateStaleContract(cfg *deployConfig, m manifest, stale bool) error {
 	return generateContract(cfg.dir, webDirName(m), m.Name)
 }
 
-// httpRequest creates a supervisor API request, adding the bearer token and the base URL from the deploy config.
-func httpRequest(cfg *deployConfig, method, path string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(context.Background(), method, baseURL(cfg.host)+path, body)
-	if err != nil {
-		return nil, err
-	}
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
-	}
-
-	return req, nil
-}
-
 // measurePhase hashes a phase's inputs when it has a command, and returns an empty measurement otherwise.
 func measurePhase(dir string, m manifest, cmd string, hashFn inputHashFunc) (phaseInputs, error) {
 	in := phaseInputs{
@@ -395,7 +381,7 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 
 // serverDigest returns the currently running component digest, or an empty string when the app does not exist.
 func serverDigest(cfg *deployConfig, name string) string {
-	req, err := httpRequest(cfg, "GET", "/apps/"+name, nil)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, "/apps/"+name, nil)
 	if err != nil {
 		return ""
 	}

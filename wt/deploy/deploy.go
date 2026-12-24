@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -66,12 +65,8 @@ func checkDeploySecrets(cfg *deployConfig, m manifest) error {
 		timeout: deployPollTimeout,
 	}
 
-	status, _, body, err := apiDo(client, http.MethodGet, "/apps/"+m.Name+"/secrets", nil, "")
+	body, err := apiBody(client, http.MethodGet, "/apps/"+m.Name+"/secrets", nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -314,15 +309,9 @@ func upload(cfg *deployConfig, m manifest, bundle []byte) error {
 		return err
 	}
 
-	url := baseURL(cfg.host) + "/apps/" + m.Name + "/deployments"
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, &body)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodPost, "/apps/"+m.Name+"/deployments", &body)
 	if err != nil {
 		return err
-	}
-
-	if cfg.token != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.token)
 	}
 
 	req.Header.Set("Content-Type", form.FormDataContentType())

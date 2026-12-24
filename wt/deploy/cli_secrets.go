@@ -65,12 +65,8 @@ func runSecretsList(cfg clientOptions, name string, args []string) error {
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name+"/secrets", nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name+"/secrets", nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -131,12 +127,8 @@ func runSecretsDelete(cfg clientOptions, name string, args []string) error {
 		return fmt.Errorf("invalid secret key %q", key)
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodDelete, "/apps/"+name+"/secrets/"+url.PathEscape(key), nil, "")
+	body, err := apiBody(cfg, http.MethodDelete, "/apps/"+name+"/secrets/"+url.PathEscape(key), nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 
@@ -202,12 +194,8 @@ func runSecretsSet(cfg clientOptions, name string, args []string) error {
 		return err
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodPut, "/apps/"+name+"/secrets/"+url.PathEscape(key), strings.NewReader(string(payload)), "application/json")
+	body, err := apiBody(cfg, http.MethodPut, "/apps/"+name+"/secrets/"+url.PathEscape(key), strings.NewReader(string(payload)), "application/json")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 

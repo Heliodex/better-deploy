@@ -75,12 +75,7 @@ func dbRequest(cfg clientOptions, name, action string, args []string) ([]byte, e
 		return nil, err
 	}
 
-	status, _, body, err := apiDo(cfg, http.MethodPost, "/apps/"+name+"/database/"+action, bytes.NewReader(data), "application/json")
-	if err != nil {
-		return nil, err
-	}
-
-	return body, checkAPI(status, body)
+	return apiBody(cfg, http.MethodPost, "/apps/"+name+"/database/"+action, bytes.NewReader(data), "application/json")
 }
 
 // printDBRows prints a query result as tab-separated columns.

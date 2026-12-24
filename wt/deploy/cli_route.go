@@ -154,12 +154,8 @@ func probeRoute(supervisorHost, appHost, healthPath string, timeout time.Duratio
 
 // routeApp fetches one app's public host from the supervisor.
 func routeApp(cfg clientOptions, name string) (routeAppInfo, error) {
-	status, _, body, err := apiDo(cfg, http.MethodGet, "/apps/"+name, nil, "")
+	body, err := apiBody(cfg, http.MethodGet, "/apps/"+name, nil, "")
 	if err != nil {
-		return routeAppInfo{}, err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return routeAppInfo{}, err
 	}
 

@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -62,7 +61,7 @@ func printLogFrame(cfg clientOptions, data []byte) {
 
 // followLogs consumes the supervisor's SSE log stream and prints each decoded entry.
 func followLogs(cfg clientOptions, path string) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, supervisorURL(cfg.host, path), nil)
+	req, err := newRequest(cfg.host, cfg.token, http.MethodGet, path, nil)
 	if err != nil {
 		return err
 	}
@@ -180,12 +179,8 @@ func parseLogOptions(cfg *clientOptions, rest []string) (string, logOptions, err
 
 // printLogs fetches one page of logs and prints the table or raw JSON.
 func printLogs(cfg clientOptions, path string) error {
-	status, _, body, err := apiDo(cfg, http.MethodGet, path, nil, "")
+	body, err := apiBody(cfg, http.MethodGet, path, nil, "")
 	if err != nil {
-		return err
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return err
 	}
 

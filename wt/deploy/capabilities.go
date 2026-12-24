@@ -36,12 +36,8 @@ type (
 
 // fetchCapabilities asks the supervisor for its version and runtime.
 func fetchCapabilities(client clientOptions) (supervisorCapabilities, error) {
-	status, _, body, err := apiDo(client, http.MethodGet, "/capabilities", nil, "")
+	body, err := apiBody(client, http.MethodGet, "/capabilities", nil, "")
 	if err != nil {
-		return supervisorCapabilities{}, fmt.Errorf("query supervisor capabilities: %w", err)
-	}
-
-	if err := checkAPI(status, body); err != nil {
 		return supervisorCapabilities{}, fmt.Errorf("query supervisor capabilities: %w", err)
 	}
 
