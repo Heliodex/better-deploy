@@ -595,18 +595,10 @@ func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
 	return live
 }
 
-// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups no process uses.
+// adoptIsolation rebuilds the firewall for the adopted processes and removes cgroups that hold no process.
 func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
 	if s.cgroups != nil {
-		keep := map[string]bool{}
-
-		for _, info := range s.runnerSnapshot {
-			keep[info.ID] = true
-			// Supervisors before per-launch cgroups named them after the app.
-			keep[info.Name] = true
-		}
-
-		s.cgroups.prune(keep)
+		s.cgroups.removeEmpty()
 	}
 
 	if s.egress == nil || len(s.runnerSnapshot) == 0 {

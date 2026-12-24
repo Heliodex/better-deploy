@@ -89,23 +89,32 @@ func (m *cgroupManager) remove(name string) error {
 	return fmt.Errorf("remove cgroup %s: %w", path, err)
 }
 
-// prune removes every launch cgroup under the root except those in keep, leaving the root itself in place.
-func (m *cgroupManager) prune(keep map[string]bool) {
+// each calls visit with the name of every cgroup directly under the root.
+func (m *cgroupManager) each(visit func(name string)) {
 	entries, err := os.ReadDir(m.root)
 	if err != nil {
 		return
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() && !keep[entry.Name()] {
-			_ = m.remove(entry.Name())
+		if entry.IsDir() {
+			visit(entry.Name())
 		}
 	}
 }
 
-// close removes every launch cgroup.
+// removeEmpty drops cgroups left behind by a crash. The kernel refuses to remove one that still holds processes, so a running app, or one owned by another supervisor under the same root, is never touched.
+func (m *cgroupManager) removeEmpty() {
+	m.each(func(name string) {
+		_ = os.Remove(m.path(name))
+	})
+}
+
+// close removes every launch cgroup, leaving the root itself in place.
 func (m *cgroupManager) close() {
-	m.prune(nil)
+	m.each(func(name string) {
+		_ = m.remove(name)
+	})
 }
 
 // cpuMax renders cpu.max for a millicore quota over a 100 ms period (1000 millicores means one core).

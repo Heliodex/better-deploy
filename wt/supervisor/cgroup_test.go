@@ -258,22 +258,25 @@ func TestCgroupManagerWritesLimitsAndCleansUp(t *testing.T) {
 	}
 }
 
-func TestCgroupManagerPruneKeepsLiveLaunches(t *testing.T) {
+func TestCgroupManagerRemoveEmptyKeepsLiveLaunches(t *testing.T) {
 	manager := newCgroupManager(fakeCgroupRoot(t))
 
-	for _, name := range []string{"demo-1", "demo-2"} {
-		if _, err := manager.create(name, appConfig{}); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Mkdir(manager.path("stale-1"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 
-	manager.prune(map[string]bool{"demo-2": true})
+	// The fake cgroup's files make the removal fail, as processes do in a real one.
+	if _, err := manager.create("live-1", appConfig{}); err != nil {
+		t.Fatal(err)
+	}
 
-	if _, err := os.Stat(manager.path("demo-1")); !os.IsNotExist(err) {
+	manager.removeEmpty()
+
+	if _, err := os.Stat(manager.path("stale-1")); !os.IsNotExist(err) {
 		t.Errorf("stale cgroup still exists: %v", err)
 	}
 
-	if _, err := os.Stat(manager.path("demo-2")); err != nil {
+	if _, err := os.Stat(manager.path("live-1")); err != nil {
 		t.Errorf("live cgroup was removed: %v", err)
 	}
 }
