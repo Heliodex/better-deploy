@@ -115,6 +115,25 @@ func TestBundleCarriesEnvOverrides(t *testing.T) {
 	}
 }
 
+func TestBundleManifestIsDeterministic(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo","host":"demo.localhost","health":"/healthz","memory_mb":1,"network":"none"}`)
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := bundledManifest(t, dir, m)
+
+	for range 50 {
+		if next := bundledManifest(t, dir, m); next != first {
+			t.Fatalf("bundled app.json changed between runs:\n%s\n%s", first, next)
+		}
+	}
+}
+
 func TestComponentInputHashCoversToolchainSources(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) {

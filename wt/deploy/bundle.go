@@ -16,7 +16,7 @@ import (
 func manifestJSON(dir string, m manifest) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "app.json"))
 	if err != nil {
-		return json.Marshal(m, jsontext.WithIndent("  "))
+		return json.Marshal(m, jsontext.WithIndent("  "), json.Deterministic(true))
 	}
 
 	var values map[string]any
@@ -41,7 +41,7 @@ func manifestJSON(dir string, m manifest) ([]byte, error) {
 		values["env"] = m.Env
 	}
 
-	return json.Marshal(values, jsontext.WithIndent("  "))
+	return json.Marshal(values, jsontext.WithIndent("  "), json.Deterministic(true))
 }
 
 func writeTarFileMode(tw *tar.Writer, name string, data []byte, mode int64) error {
