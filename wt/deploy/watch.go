@@ -50,19 +50,44 @@ func devIgnoredFile(name string) bool {
 	})
 }
 
-// addDevFile records one explicit dev.watch path when it is a regular file.
-func addDevFile(state map[string]devFileState, path string) error {
+// addDevFile records one watched path when it is a regular file.
+func addDevFile(state map[string]devFileState, path string) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil
+		return
 	}
 
 	state[path] = devFileState{
 		modified: info.ModTime(),
 		size: info.Size(),
 	}
+}
 
-	return nil
+// addDevTree records the source files under root, ignoring build output, dependencies and any directory name in skip.
+func addDevTree(state map[string]devFileState, root string, skip ...string) error {
+	return filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+
+			return err
+		}
+
+		if entry.IsDir() {
+			if path != root && (devIgnoredDir(path) || slices.Contains(skip, entry.Name())) {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if !devIgnoredFile(entry.Name()) {
+			addDevFile(state, path)
+		}
+
+		return nil
+	})
 }
 
 // componentSourceState tracks component inputs plus explicit dev.watch paths.
@@ -70,56 +95,19 @@ func addDevFile(state map[string]devFileState, path string) error {
 func componentSourceState(root string, extra []string) (map[string]devFileState, error) {
 	state := map[string]devFileState{}
 
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-
-			return err
-		}
-
-		if entry.IsDir() {
-			if path != root && (devIgnoredDir(path) || entry.Name() == "web") {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
-		if devIgnoredFile(entry.Name()) {
-			return nil
-		}
-
-		return addDevFile(state, path)
-	})
-	if err != nil {
+	if err := addDevTree(state, root, "web"); err != nil {
 		return nil, err
 	}
 
 	for _, value := range extra {
 		path := filepath.Join(root, value)
 
-		info, err := os.Stat(path)
-		if err != nil {
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			addDevFile(state, path)
 			continue
 		}
 
-		if !info.IsDir() {
-			if err := addDevFile(state, path); err != nil {
-				return nil, err
-			}
-
-			continue
-		}
-
-		if err := filepath.WalkDir(path, func(child string, entry os.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || devIgnoredFile(entry.Name()) {
-				return nil
-			}
-
-			return addDevFile(state, child)
-		}); err != nil {
+		if err := addDevTree(state, path); err != nil {
 			return nil, err
 		}
 	}
@@ -127,44 +115,11 @@ func componentSourceState(root string, extra []string) (map[string]devFileState,
 	return state, nil
 }
 
-// devSourceState records the source files under root, ignoring build output and dependencies.
+// devSourceState records every source file under root.
 func devSourceState(root string) (map[string]devFileState, error) {
 	state := map[string]devFileState{}
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
 
-			return err
-		}
-
-		if entry.IsDir() {
-			if path != root && devIgnoredDir(path) {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-
-		if devIgnoredFile(entry.Name()) {
-			return nil
-		}
-
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-
-		state[path] = devFileState{
-			modified: info.ModTime(),
-			size: info.Size(),
-		}
-
-		return nil
-	})
-
-	return state, err
+	return state, addDevTree(state, root)
 }
 
 // devSourcesChanged reports whether any watched file changed size or modification time.
@@ -182,11 +137,11 @@ func devSourcesChanged(previous, next map[string]devFileState) bool {
 	return false
 }
 
-// watchComponent rebuilds only the wasm component and leaves the Vite dev server running.
-func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
-	previous, err := componentSourceState(cfg.dir, extra)
+// watchSources rebuilds and redeploys the app when scan reports a change, until done closes. The label names the watched part in messages.
+func watchSources(cfg *deployConfig, label string, scan func() (map[string]devFileState, error), done <-chan struct{}) {
+	previous, err := scan()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "dev: component watch:", err)
+		fmt.Fprintf(os.Stderr, "dev: %s watch: %v\n", label, err)
 		return
 	}
 
@@ -201,36 +156,34 @@ func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
 		case <-ticker.C:
 		}
 
-		next, err := componentSourceState(cfg.dir, extra)
+		next, err := scan()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "dev: component watch:", err)
+			fmt.Fprintf(os.Stderr, "dev: %s watch: %v\n", label, err)
 			continue
 		}
 
 		if !devSourcesChanged(previous, next) {
-			previous = next
 			continue
 		}
 
+		// Let a build tool that is still writing its source files settle before rebuilding.
 		time.Sleep(devRebuildDelay)
 
 		// The snapshot is taken before the build, so an edit saved while it runs triggers another one.
-		previous, _ = componentSourceState(cfg.dir, extra)
+		previous, _ = scan()
 
-		fmt.Fprintln(os.Stderr, "dev: component change, rebuilding")
+		fmt.Fprintf(os.Stderr, "dev: %s change, rebuilding\n", label)
 
 		m, data, status, err := buildBundle(cfg)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "dev: component rebuild failed:", err)
-
+			fmt.Fprintf(os.Stderr, "dev: %s rebuild failed: %v\n", label, err)
 			continue
 		}
 
 		printBuildStatus(status)
 
 		if err := upload(cfg, m, data); err != nil {
-			fmt.Fprintln(os.Stderr, "dev: component redeploy failed:", err)
-
+			fmt.Fprintf(os.Stderr, "dev: %s redeploy failed: %v\n", label, err)
 			continue
 		}
 
@@ -238,55 +191,16 @@ func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
 	}
 }
 
-// watchDev rebuilds and redeploys the app when a source file changes, until done closes.
+// watchComponent rebuilds only the wasm component and leaves the Vite dev server running.
+func watchComponent(cfg *deployConfig, extra []string, done <-chan struct{}) {
+	watchSources(cfg, "component", func() (map[string]devFileState, error) {
+		return componentSourceState(cfg.dir, extra)
+	}, done)
+}
+
+// watchDev rebuilds the whole app when any source file changes.
 func watchDev(cfg *deployConfig, done <-chan struct{}) {
-	previous, err := devSourceState(cfg.dir)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "dev: watch:", err)
-		return
-	}
-
-	ticker := time.NewTicker(devWatchInterval)
-
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-done:
-			return
-		case <-ticker.C:
-		}
-
-		next, err := devSourceState(cfg.dir)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "dev: watch:", err)
-			continue
-		}
-
-		if !devSourcesChanged(previous, next) {
-			previous = next
-			continue
-		}
-		// Let a build tool that is still writing its source files settle before rebuilding.
-		time.Sleep(devRebuildDelay)
-
-		previous, _ = devSourceState(cfg.dir)
-
-		fmt.Fprintln(os.Stderr, "dev: change detected, rebuilding")
-
-		m, data, status, err := buildBundle(cfg)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "dev: rebuild failed:", err)
-			continue
-		}
-
-		printBuildStatus(status)
-
-		if err := upload(cfg, m, data); err != nil {
-			fmt.Fprintln(os.Stderr, "dev: redeploy failed:", err)
-			continue
-		}
-
-		fmt.Printf("dev: redeployed %s at %s/\n", m.Name, cfg.host)
-	}
+	watchSources(cfg, "app", func() (map[string]devFileState, error) {
+		return devSourceState(cfg.dir)
+	}, done)
 }
