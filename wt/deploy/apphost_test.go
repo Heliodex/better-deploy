@@ -112,6 +112,25 @@ func TestDeployRefusesLocalAppHostOnRemoteSupervisor(t *testing.T) {
 	}
 }
 
+func TestLocalHost(t *testing.T) {
+	for value, want := range map[string]bool{
+		"*.localhost": true,
+		"": false,
+		"127.0.0.2": true,
+		"::1": true,
+		"LOCALHOST.": true,
+		"example.com": false,
+		"http://[::1]:8080": true,
+		"http://127.0.0.1:8080": true,
+		"https://wt.example.com": false,
+		"passport.localhost": true,
+	} {
+		if got := localHost(value); got != want {
+			t.Errorf("localHost(%q) = %v, want %v", value, got, want)
+		}
+	}
+}
+
 func TestPrepareManifestAppliesAppDomain(t *testing.T) {
 	cfg := &deployConfig{
 		appDomain: "example.com",

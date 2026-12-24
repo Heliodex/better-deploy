@@ -43,19 +43,6 @@ const (
 	defaultRoutePath = "/"
 )
 
-// localHost reports whether a supervisor URL or app host is a loopback development name.
-func localHost(value string) bool {
-	host := value
-
-	if parsed, err := url.Parse(baseURL(value)); err == nil && parsed.Hostname() != "" {
-		host = parsed.Hostname()
-	}
-
-	host = strings.Trim(strings.ToLower(host), "[]")
-
-	return host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1" || host == "::1"
-}
-
 // printReport marshals a typed report for --json without re-encoding an API body.
 func printReport(value any) {
 	data, err := json.Marshal(value)

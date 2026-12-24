@@ -34,19 +34,6 @@ func TestCheckDeployRouteSkipsLocal(t *testing.T) {
 	}
 }
 
-func TestLocalHost(t *testing.T) {
-	for value, want := range map[string]bool{
-		"example.com": false,
-		"http://127.0.0.1:8080": true,
-		"https://wt.example.com": false,
-		"passport.localhost": true,
-	} {
-		if got := localHost(value); got != want {
-			t.Errorf("localHost(%q) = %v, want %v", value, got, want)
-		}
-	}
-}
-
 func TestRunRouteCheck(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
