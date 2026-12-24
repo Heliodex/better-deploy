@@ -542,10 +542,9 @@ func (s *storageServer) sessionQuery(w http.ResponseWriter, r *http.Request, app
 
 	defer cancel()
 
-	result := storageResult{
-		Columns: []string{},
-		Rows: [][]any{},
-	}
+	var result storageResult
+
+	budget := maxStorageResult
 
 	err = s.withSession(id, app, func(session *storageSession) error {
 		start := len(session.collector.rows)
@@ -559,7 +558,7 @@ func (s *storageServer) sessionQuery(w http.ResponseWriter, r *http.Request, app
 
 		defer rows.Close()
 
-		result.Columns, result.Rows, result.Truncated, err = readStorageRows(rows, maxRows)
+		result, err = readStorageRows(rows, maxRows, &budget)
 		if err != nil {
 			session.collector.rows = session.collector.rows[:start]
 

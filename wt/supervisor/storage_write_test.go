@@ -62,3 +62,28 @@ func TestTransactionLogsReturningWrites(t *testing.T) {
 		t.Fatalf("%d storage events, want 1", len(replay))
 	}
 }
+
+func TestMultiStatementWritesAreAtomic(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text unique)`}); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+
+	for _, path := range []string{"/v1/exec", "/v1/write"} {
+		if status, body := storagePost(t, s, "demo", path, map[string]any{"sql": `insert into items values ('one'); insert into items values ('one')`}); status != http.StatusConflict {
+			t.Fatalf("%s: %d %s", path, status, body)
+		}
+
+		result, err := s.databaseRows(t.Context(), "demo", "items", 10, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if result.Total != 0 {
+			t.Fatalf("%s kept %d rows from a failed request", path, result.Total)
+		}
+	}
+}

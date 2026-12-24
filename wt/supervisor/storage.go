@@ -96,6 +96,8 @@ const (
 	maxStorageStatements = 64
 	maxStorageColumns = 256
 	maxStorageResult = 8 << 20
+	// storageValueOverhead is the quotes and separator each value adds to a JSON response.
+	storageValueOverhead = 3
 	maxStorageSessions = 8
 	maxStorageReadConns = 4
 	storageTimeout = 5 * time.Second

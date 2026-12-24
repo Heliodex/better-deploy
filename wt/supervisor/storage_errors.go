@@ -109,8 +109,10 @@ func storageErrorDetails(err error) (int, storageErrorResponse) {
 
 	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
 		code := sqliteErr.Code()
-		if code == sqlite3.SQLITE_ERROR && strings.Contains(strings.ToLower(sqliteErr.Error()), "not authorized to use function") {
-			// SQLite refuses a disabled function such as load_extension before the authoriser runs, and reports SQLITE_ERROR.
+		message := strings.ToLower(sqliteErr.Error())
+
+		// SQLite refuses a disabled function such as load_extension, or VACUUM inside a transaction, without asking the authoriser, and reports SQLITE_ERROR.
+		if code == sqlite3.SQLITE_ERROR && (strings.Contains(message, "not authorized to use function") || strings.Contains(message, "cannot vacuum from within a transaction")) {
 			return http.StatusForbidden, storageErrorResponse{
 				Error: errorMessage(err),
 				Code: "denied",

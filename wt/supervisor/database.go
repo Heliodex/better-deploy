@@ -131,18 +131,16 @@ func (s *storageServer) databaseRows(ctx context.Context, app, table string, lim
 
 		defer rows.Close()
 
-		columns, encoded, truncated, err := readStorageRows(rows, limit)
+		budget := maxStorageResult
+
+		page, err := readStorageRows(rows, limit, &budget)
 		if err != nil {
 			return err
 		}
 
-		result.Columns = columns
-		result.Rows = encoded
-		result.Truncated = truncated
-
-		if offset+len(result.Rows) < result.Total {
-			result.Truncated = true
-		}
+		result.Columns = page.Columns
+		result.Rows = page.Rows
+		result.Truncated = page.Truncated || offset+len(page.Rows) < result.Total
 
 		return nil
 	})

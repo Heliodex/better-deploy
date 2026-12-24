@@ -40,15 +40,15 @@ func readStorageJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
-// readStorageRows scans and encodes a query result, stopping at maxRows or the result size limit.
-func readStorageRows(rows *sql.Rows, maxRows int) (columns []string, encoded [][]any, truncated bool, err error) {
-	columns, err = rows.Columns()
+// readStorageRows scans and encodes a query result, stopping at maxRows or when the remaining response budget is spent. The rows it returns are deducted from the budget.
+func readStorageRows(rows *sql.Rows, maxRows int, budget *int) (storageResult, error) {
+	columns, err := rows.Columns()
 	if err != nil {
-		return nil, nil, false, err
+		return storageResult{}, err
 	}
 
 	if len(columns) > maxStorageColumns {
-		return nil, nil, false, errors.New("query returns too many columns")
+		return storageResult{}, errors.New("query returns too many columns")
 	}
 
 	values := make([]any, len(columns))
@@ -58,42 +58,47 @@ func readStorageRows(rows *sql.Rows, maxRows int) (columns []string, encoded [][
 		dest[i] = &values[i]
 	}
 
-	for total := 0; rows.Next(); {
-		if len(encoded) >= maxRows {
-			truncated = true
+	result := storageResult{
+		Columns: columns,
+	}
+
+	for rows.Next() {
+		if len(result.Rows) >= maxRows {
+			result.Truncated = true
 			break
 		}
 
 		if err := rows.Scan(dest...); err != nil {
-			return nil, nil, false, err
+			return storageResult{}, err
 		}
 
-		var size int
+		// Count each value's quotes and separator too, so a wide result of empty strings is not free.
+		size := storageValueOverhead * len(values)
 
 		for _, value := range values {
 			size += storageValueSize(value)
 		}
 
-		if total+size > maxStorageResult {
-			truncated = true
+		if size > *budget {
+			result.Truncated = true
 			break
 		}
 
-		total += size
+		*budget -= size
 		row := make([]any, len(values))
 
 		for i, value := range values {
 			row[i] = encodeStorageValue(value)
 		}
 
-		encoded = append(encoded, row)
+		result.Rows = append(result.Rows, row)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, nil, false, err
+		return storageResult{}, err
 	}
 
-	return columns, encoded, truncated, nil
+	return result, nil
 }
 
 // acquireQuery takes one of the global storage slots, returning false when the service is saturated.
@@ -118,7 +123,7 @@ func (s *storageServer) acquireQuery(w http.ResponseWriter, r *http.Request) boo
 	}
 }
 
-// exec runs one write statement and records its touched rows in the change log.
+// exec runs one write request in a transaction, so several statements in one string apply together, and records the touched rows in the change log.
 func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string) {
 	var req storageRequest
 	if !readStorageJSON(w, r, &req) {
@@ -140,60 +145,18 @@ func (s *storageServer) exec(w http.ResponseWriter, r *http.Request, app string)
 
 	defer cancel()
 
-	var (
-		result storageResult
-		collector *rowChangeCollector
-	)
+	statement := storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+	}
 
-	err = s.withWriteConn(ctx, app, func(conn *sql.Conn, changes *rowChangeCollector) error {
-		collector = changes
-
-		unregister, err := requireStorageAuthoriser(conn, false)
-		if err != nil {
-			return err
-		}
-
-		defer func() {
-			_ = unregister()
-		}()
-
-		res, err := conn.ExecContext(ctx, req.SQL, params...)
-		if err != nil {
-			return err
-		}
-
-		result.RowsAffected, _ = res.RowsAffected()
-		result.LastInsertID, _ = res.LastInsertId()
-
-		return nil
-	})
+	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxStorageRows)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
 
-	var (
-		rows []rowChange
-		truncated bool
-	)
-
-	if collector != nil {
-		rows = collector.rows
-		truncated = collector.omitted > 0
-	}
-
-	s.logChanges(app, []storageChange{
-		{
-			Time: time.Now().UTC(),
-			RequestID: r.Header.Get(requestIDHeader),
-			SQL: req.SQL,
-			Params: req.Params,
-			RowsAffected: result.RowsAffected,
-			Rows: rows,
-			RowsTruncated: truncated,
-		},
-	})
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, run.result)
 }
 
 func (s *storageServer) handle(w http.ResponseWriter, r *http.Request) {
@@ -289,10 +252,9 @@ func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string
 
 	defer cancel()
 
-	result := storageResult{
-		Columns: []string{},
-		Rows: [][]any{},
-	}
+	var result storageResult
+
+	budget := maxStorageResult
 
 	err = s.withReadConn(ctx, app, func(conn *sql.Conn) error {
 		unregister, err := requireStorageAuthoriser(conn, true)
@@ -311,7 +273,7 @@ func (s *storageServer) query(w http.ResponseWriter, r *http.Request, app string
 
 		defer rows.Close()
 
-		result.Columns, result.Rows, result.Truncated, err = readStorageRows(rows, maxRows)
+		result, err = readStorageRows(rows, maxRows, &budget)
 
 		return err
 	})
@@ -350,68 +312,19 @@ func (s *storageServer) writeReturning(w http.ResponseWriter, r *http.Request, a
 
 	defer cancel()
 
-	var collector *rowChangeCollector
-
-	result := storageResult{
-		Columns: []string{},
-		Rows: [][]any{},
+	statement := storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+		Query: true,
 	}
 
-	err = s.withWriteConn(ctx, app, func(conn *sql.Conn, changes *rowChangeCollector) error {
-		collector = changes
-
-		unregister, err := requireStorageAuthoriser(conn, false)
-		if err != nil {
-			return err
-		}
-
-		defer func() {
-			_ = unregister()
-		}()
-
-		rows, err := conn.QueryContext(ctx, req.SQL, params...)
-		if err != nil {
-			return err
-		}
-
-		result.Columns, result.Rows, result.Truncated, err = readStorageRows(rows, maxRows)
-		closeErr := rows.Close() //nolint:sqlclosecheck // Rows are closed explicitly so the close error can be returned.
-
-		if err != nil {
-			return err
-		}
-
-		if closeErr != nil {
-			return closeErr
-		}
-
-		return conn.QueryRowContext(ctx, "select changes()").Scan(&result.RowsAffected)
-	})
+	run, err := s.executeSingle(ctx, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
 
-	var (
-		rows []rowChange
-		truncated bool
-	)
+	run.result.RowsAffected = run.affected
 
-	if collector != nil {
-		rows = collector.rows
-		truncated = collector.omitted > 0
-	}
-
-	s.logChanges(app, []storageChange{
-		{
-			Time: time.Now().UTC(),
-			RequestID: r.Header.Get(requestIDHeader),
-			SQL: req.SQL,
-			Params: req.Params,
-			RowsAffected: result.RowsAffected,
-			Rows: rows,
-			RowsTruncated: truncated,
-		},
-	})
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, run.result)
 }

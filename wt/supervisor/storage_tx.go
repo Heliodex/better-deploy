@@ -61,8 +61,8 @@ func (run storageRun) wrote() bool {
 	return run.end > run.start || run.omitted > 0
 }
 
-// executeStatement runs one statement inside the transaction and records the rows it changed.
-func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatement, params []any, maxRows int, collector *rowChangeCollector) (storageRun, error) {
+// executeStatement runs one statement inside the transaction and records the rows it changed. Statements that share a response share its budget.
+func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatement, params []any, maxRows int, budget *int, collector *rowChangeCollector) (storageRun, error) {
 	run := storageRun{
 		start: len(collector.rows),
 	}
@@ -88,7 +88,7 @@ func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatemen
 		return storageRun{}, err
 	}
 
-	run.result.Columns, run.result.Rows, run.result.Truncated, err = readStorageRows(rows, maxRows)
+	run.result, err = readStorageRows(rows, maxRows, budget)
 	closeErr := rows.Close() //nolint:sqlclosecheck // Rows are closed explicitly so the close error can be returned.
 
 	if err != nil {
@@ -109,10 +109,8 @@ func executeStatement(ctx context.Context, tx *sql.Tx, statement storageStatemen
 	return run, tx.QueryRowContext(ctx, "select changes()").Scan(&run.affected)
 }
 
-// executeTransaction runs every statement in one transaction and returns the per-statement results and change-log entries.
-func (s *storageServer) executeTransaction(ctx context.Context, app, requestID string, statements []storageStatement, params [][]any) ([]storageResult, []storageChange, error) {
-	runs := make([]storageRun, len(statements))
-
+// writeTransaction runs fn in one transaction under the app's write authoriser and commits it. The returned collector has its columns resolved.
+func (s *storageServer) writeTransaction(ctx context.Context, app string, fn func(*sql.Tx, *rowChangeCollector) error) (*rowChangeCollector, error) {
 	var collector *rowChangeCollector
 
 	err := s.withWriteConn(ctx, app, func(conn *sql.Conn, changes *rowChangeCollector) error {
@@ -136,11 +134,8 @@ func (s *storageServer) executeTransaction(ctx context.Context, app, requestID s
 			_ = unregister()
 		}()
 
-		for i, statement := range statements {
-			runs[i], err = executeStatement(ctx, tx, statement, params[i], maxStorageRows, changes)
-			if err != nil {
-				return fmt.Errorf("statement %d: %w", i+1, err)
-			}
+		if err := fn(tx, changes); err != nil {
+			return err
 		}
 
 		if err := unregister(); err != nil {
@@ -148,6 +143,46 @@ func (s *storageServer) executeTransaction(ctx context.Context, app, requestID s
 		}
 
 		return tx.Commit()
+	})
+
+	return collector, err
+}
+
+// executeSingle runs and logs one write request in its own transaction.
+func (s *storageServer) executeSingle(ctx context.Context, app, requestID string, statement storageStatement, params []any, maxRows int) (storageRun, error) {
+	var run storageRun
+
+	budget := maxStorageResult
+
+	collector, err := s.writeTransaction(ctx, app, func(tx *sql.Tx, changes *rowChangeCollector) (err error) {
+		run, err = executeStatement(ctx, tx, statement, params, maxRows, &budget, changes)
+
+		return
+	})
+	if err != nil {
+		return storageRun{}, err
+	}
+
+	s.logChanges(app, []storageChange{run.change(statement, requestID, collector)})
+
+	return run, nil
+}
+
+// executeTransaction runs every statement in one transaction and returns the per-statement results and change-log entries.
+func (s *storageServer) executeTransaction(ctx context.Context, app, requestID string, statements []storageStatement, params [][]any) ([]storageResult, []storageChange, error) {
+	runs := make([]storageRun, len(statements))
+	budget := maxStorageResult
+
+	collector, err := s.writeTransaction(ctx, app, func(tx *sql.Tx, changes *rowChangeCollector) (err error) {
+		for i, statement := range statements {
+			budget = maxStorageResult
+			runs[i], err = executeStatement(ctx, tx, statement, params[i], maxStorageRows, &budget, changes)
+			if err != nil {
+				return fmt.Errorf("statement %d: %w", i+1, err)
+			}
+		}
+
+		return nil
 	})
 	if err != nil {
 		return nil, nil, err
