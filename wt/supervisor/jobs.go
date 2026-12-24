@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"os"
@@ -182,9 +183,10 @@ func (m *jobManager) stop(app string) {
 
 // saveLocked writes the queue atomically; the caller holds the lock.
 func (s *jobStore) saveLocked() error {
+	// An app-controlled status line in lastError may hold invalid UTF-8, which must not make the queue unsavable.
 	data, err := json.Marshal(jobFile{
 		Jobs: s.jobs,
-	})
+	}, jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return err
 	}

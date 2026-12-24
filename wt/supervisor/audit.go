@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -170,7 +171,7 @@ func (a *auditStore) append(entry auditEntry) error {
 		return nil
 	}
 
-	data, err := json.Marshal(entry)
+	data, err := json.Marshal(entry, jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return err
 	}

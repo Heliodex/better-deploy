@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -120,7 +121,7 @@ func (s *supervisor) handleLogExport(w http.ResponseWriter, r *http.Request, a *
 		w.Header().Set("Content-Disposition", `attachment; filename="`+a.name+`.log.jsonl"`)
 
 		for _, entry := range entries {
-			data, err := json.Marshal(entry)
+			data, err := json.Marshal(entry, jsontext.AllowInvalidUTF8(true))
 			if err != nil {
 				continue
 			}
@@ -161,7 +162,7 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 	}
 
 	send := func(message logStreamMessage) bool {
-		data, err := json.Marshal(message)
+		data, err := json.Marshal(message, jsontext.AllowInvalidUTF8(true))
 		if err != nil {
 			return false
 		}

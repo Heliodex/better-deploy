@@ -259,7 +259,7 @@ func (s *storageServer) publishStorageChange(app string, change storageChange) {
 		event.Ops = append(event.Ops, row.Op)
 	}
 
-	data, err := json.Marshal(event)
+	data, err := json.Marshal(event, jsontext.AllowInvalidUTF8(true))
 	if err != nil {
 		return
 	}
@@ -408,7 +408,7 @@ func (c *rowChangeCollector) resolveColumns(ctx context.Context, conn *sql.Conn)
 
 // trimChange keeps a single statement from filling the log with a huge parameter blob.
 func trimChange(change storageChange) storageChange {
-	line, err := json.Marshal(change)
+	line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
 	if err != nil || len(line) <= maxChangeEntrySize {
 		return change
 	}
@@ -417,7 +417,7 @@ func trimChange(change storageChange) storageChange {
 		change.Params = []jsontext.Value{jsontext.Value([]byte(`"<params omitted: too large>"`))}
 	}
 
-	line, err = json.Marshal(change)
+	line, err = json.Marshal(change, jsontext.AllowInvalidUTF8(true))
 
 	if err != nil || len(line) <= maxChangeEntrySize {
 		return change
@@ -465,7 +465,7 @@ func (s *storageServer) logChanges(app string, changes []storageChange) {
 
 		change = trimChange(change)
 
-		line, err := json.Marshal(change)
+		line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
 		if err != nil {
 			continue
 		}
