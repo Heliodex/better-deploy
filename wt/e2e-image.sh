@@ -12,9 +12,14 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/wt-image-e2e.XXXXXX")
 container=
 
 cleanup() {
+	status=$?
 	if [ -n "$container" ]; then
+		if [ "$status" -ne 0 ]; then
+			podman logs --tail 100 "$container" >&2 || true
+		fi
 		podman rm -f "$container" >/dev/null 2>&1 || true
 	fi
+	rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -22,9 +27,9 @@ echo "e2e-image: building $image"
 podman build -f "$root/wt/Containerfile" -t "$image" "$root"
 
 echo "e2e-image: starting the container"
-container=$(podman run -d --rm -p "127.0.0.1:$port:8080" \
+container=$(podman run -d --rm -p "127.0.0.1:$port:8080" --user 10001:10001 \
 	--read-only --cap-drop=ALL --security-opt no-new-privileges:true \
-	--tmpfs /var/lib/wt:rw,size=512m \
+	--tmpfs /var/lib/wt:rw,size=512m,mode=1777 \
 	-e "WT_TOKEN=$token" "$image")
 i=0
 until curl -fsS "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; do
@@ -38,8 +43,7 @@ done
 
 echo "e2e-image: building and deploying hello for musl"
 (cd "$root/wt/deploy" && go build -o "$work/wt-deploy" .)
-"$work/wt-deploy" bundle --dir "$root/wt/example/hello" --out "$work/hello.tar.gz" --wasmtime "$wasmtime" --target x86_64-unknown-linux-musl
-curl -fsS -H "Authorization: Bearer $token" -X POST -F "artifact=@$work/hello.tar.gz" "http://127.0.0.1:$port/apps/hello" >/dev/null
+"$work/wt-deploy" deploy --dir "$root/wt/example/hello" --host "http://127.0.0.1:$port" --token "$token" --app-host hello.localhost --wasmtime "$wasmtime" --target x86_64-unknown-linux-musl
 curl -fsS -H "Host: hello.localhost" "http://127.0.0.1:$port/" | grep -q "hello from wt"
 
 echo "e2e-image: ok"
