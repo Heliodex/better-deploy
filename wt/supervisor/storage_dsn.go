@@ -52,18 +52,21 @@ func (s *storageServer) setQuota(app string, bytes int64) {
 		bytes = 0
 	}
 
+	// Most calls repeat the current quota on a deploy. They must not wait for a running migration or backup.
+	s.mu.Lock()
+
+	old, ok := s.quotas[app]
+
+	s.mu.Unlock()
+
+	if ok && old == bytes {
+		return
+	}
+
 	s.opMu.Lock()
 	s.mu.Lock()
 	if s.quotas == nil {
 		s.quotas = map[string]int64{}
-	}
-
-	old, ok := s.quotas[app]
-	if ok && old == bytes {
-		s.mu.Unlock()
-		s.opMu.Unlock()
-
-		return
 	}
 
 	s.quotas[app] = bytes
