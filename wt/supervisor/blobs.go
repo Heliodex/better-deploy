@@ -376,8 +376,8 @@ func (b *blobStore) remove(app, digest string) error {
 	return nil
 }
 
-// gc removes blobs older than cutoff that are not in keep. The caller is responsible for protecting referenced digests.
-func (b *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}) ([]string, error) {
+// gc removes blobs older than cutoff that are not in keep and returns their digests. With dryRun it only lists them. The caller is responsible for protecting referenced digests.
+func (b *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}, dryRun bool) ([]string, error) {
 	infos, err := b.list(app)
 	if err != nil {
 		return nil, err
@@ -390,12 +390,15 @@ func (b *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}) (
 			continue
 		}
 
-		if err := b.remove(app, info.Digest); err != nil {
+		if !dryRun {
+			err := b.remove(app, info.Digest)
 			if errors.Is(err, errBlobNotFound) {
 				continue
 			}
 
-			return deleted, err
+			if err != nil {
+				return deleted, err
+			}
 		}
 
 		deleted = append(deleted, info.Digest)
