@@ -94,15 +94,11 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-// adminHandler serves admin/API routes on the separate admin listener.
+// adminHandler serves admin/API routes on the separate admin listener and never proxies app hosts.
 func (s *supervisor) adminHandler() http.Handler {
 	return s.adminHostGuard(s.adminCSRFGuard(s.adminRoutes()))
 }
 
-// adminMux holds the supervisor's own routes and never proxies app hosts.
-func (s *supervisor) adminMux() http.Handler {
-	return s.adminHostGuard(s.adminCSRFGuard(s.adminRoutes()))
-}
 
 // appForHost finds an exact host first, then a single-label wildcard such as *.apps.example.com.
 func (s *supervisor) appForHost(host string) *app {
