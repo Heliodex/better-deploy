@@ -34,8 +34,9 @@ type (
 
 // baseURL adds https when host has no scheme and strips a trailing slash.
 func baseURL(host string) string {
+	host = strings.TrimSuffix(host, "/")
 	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
-		return strings.TrimSuffix(host, "/")
+		return host
 	}
 
 	return "https://" + host
