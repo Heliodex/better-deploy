@@ -155,30 +155,8 @@ func (s *storageServer) databaseRows(ctx context.Context, app, table string, lim
 func (s *storageServer) databaseStats(ctx context.Context, app string) ([]databaseTableStats, error) {
 	stats := []databaseTableStats{}
 	err := s.withConn(ctx, app, func(conn *sql.Conn) error {
-		rows, err := conn.QueryContext(ctx, `select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name`, storageMigrationsTable)
+		names, err := userTables(ctx, conn)
 		if err != nil {
-			return err
-		}
-
-		var names []string
-
-		for rows.Next() {
-			var name string
-
-			if err := rows.Scan(&name); err != nil {
-				closeErr := rows.Close() //nolint:sqlclosecheck // Rows are closed explicitly so the close error can be returned.
-
-				return errors.Join(err, closeErr)
-			}
-
-			names = append(names, name)
-		}
-
-		if err := rows.Close(); err != nil {
-			return err
-		}
-
-		if err := rows.Err(); err != nil {
 			return err
 		}
 
@@ -203,26 +181,12 @@ func (s *storageServer) databaseStats(ctx context.Context, app string) ([]databa
 
 // databaseTables lists the app's user tables, excluding SQLite's internal tables and migration bookkeeping.
 func (s *storageServer) databaseTables(ctx context.Context, app string) ([]string, error) {
-	tables := []string{}
-	err := s.withConn(ctx, app, func(conn *sql.Conn) error {
-		rows, err := conn.QueryContext(ctx, `select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name`, storageMigrationsTable)
-		if err != nil {
-			return err
-		}
+	var tables []string
 
-		defer rows.Close()
+	err := s.withConn(ctx, app, func(conn *sql.Conn) (err error) {
+		tables, err = userTables(ctx, conn)
 
-		for rows.Next() {
-			var name string
-
-			if err := rows.Scan(&name); err != nil {
-				return err
-			}
-
-			tables = append(tables, name)
-		}
-
-		return rows.Err()
+		return
 	})
 
 	return tables, err
