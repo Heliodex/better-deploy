@@ -26,8 +26,8 @@ type (
 
 	storageSessionWrite struct {
 		statement storageStatement
-		result storageResult
-		start, end int
+		requestID string
+		run storageRun
 	}
 
 	// storageSession pins one connection and an open transaction across several requests, so apps can read, decide and write atomically.
@@ -38,6 +38,9 @@ type (
 		collector *rowChangeCollector
 		hook, authoriser bool
 		writes []storageSessionWrite
+		// writeBytes counts the statements kept in writes. Once it reaches the change log's own size, logFull is set and the last entry stands for every later write.
+		writeBytes int
+		logFull bool
 		mu sync.Mutex
 		closed bool
 		expiresAt time.Time // protected by storageServer.sessionMu
@@ -173,22 +176,47 @@ func (session *storageSession) changes() []storageChange {
 	out := make([]storageChange, 0, len(session.writes))
 
 	for _, write := range session.writes {
-		var rows []rowChange
-		if write.start <= write.end && write.end <= len(session.collector.rows) {
-			rows = session.collector.rows[write.start:write.end]
-		}
-
-		out = append(out, storageChange{
-			Time: time.Now().UTC(),
-			SQL: write.statement.SQL,
-			Params: write.statement.Params,
-			RowsAffected: write.result.RowsAffected,
-			Rows: rows,
-			RowsTruncated: session.collector.omitted > 0,
-		})
+		out = append(out, write.run.change(write.statement, write.requestID, session.collector))
 	}
 
 	return out
+}
+
+// record keeps a write for the change log until commit, within a fixed amount of memory however long the session lives.
+func (session *storageSession) record(statement storageStatement, requestID string, run storageRun) {
+	if session.logFull {
+		last := &session.writes[len(session.writes)-1].run
+		last.affected += run.affected
+		last.end = run.end
+		last.omitted += run.omitted
+
+		return
+	}
+
+	size := len(statement.SQL) + storageWriteOverhead
+
+	for _, param := range statement.Params {
+		size += len(param)
+	}
+
+	if size > maxChangeEntrySize {
+		statement.Params = omittedChangeParams()
+		size = len(statement.SQL) + storageWriteOverhead
+	}
+
+	if session.writeBytes+size > maxChangeLogBytes {
+		session.logFull = true
+		statement = storageStatement{
+			SQL: "-- later statements omitted: session is too large",
+		}
+	}
+
+	session.writeBytes += size
+	session.writes = append(session.writes, storageSessionWrite{
+		statement: statement,
+		requestID: requestID,
+		run: run,
+	})
 }
 
 // finishSession commits or rolls back the pinned transaction, logs committed writes and releases the connection.
@@ -458,6 +486,32 @@ func (s *storageServer) closeSessionRequest(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// sessionStatement runs one statement inside the session transaction and records it for the change log if it wrote anything.
+func (s *storageServer) sessionStatement(ctx context.Context, id, app, requestID string, statement storageStatement, params []any, maxRows int) (storageResult, error) {
+	var run storageRun
+
+	budget := maxStorageResult
+
+	err := s.withSession(id, app, func(session *storageSession) (err error) {
+		start := len(session.collector.rows)
+
+		run, err = executeStatement(ctx, session.tx, statement, params, maxRows, &budget, session.collector)
+		if err != nil {
+			session.collector.rows = session.collector.rows[:start]
+
+			return
+		}
+
+		if !statement.Query || run.wrote() {
+			session.record(statement, requestID, run)
+		}
+
+		return
+	})
+
+	return run.result, err
+}
+
 // sessionExec runs a write inside the session transaction and records it for the change log.
 func (s *storageServer) sessionExec(w http.ResponseWriter, r *http.Request, app, id string) {
 	var req storageRequest
@@ -480,33 +534,12 @@ func (s *storageServer) sessionExec(w http.ResponseWriter, r *http.Request, app,
 
 	defer cancel()
 
-	var result storageResult
+	statement := storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+	}
 
-	err = s.withSession(id, app, func(session *storageSession) error {
-		start := len(session.collector.rows)
-
-		res, err := session.tx.ExecContext(ctx, req.SQL, params...)
-		if err != nil {
-			session.collector.rows = session.collector.rows[:start]
-
-			return err
-		}
-
-		end := len(session.collector.rows)
-		result.RowsAffected, _ = res.RowsAffected()
-		result.LastInsertID, _ = res.LastInsertId()
-		session.writes = append(session.writes, storageSessionWrite{
-			statement: storageStatement{
-				SQL: req.SQL,
-				Params: req.Params,
-			},
-			result: result,
-			start: start,
-			end: end,
-		})
-
-		return nil
-	})
+	result, err := s.sessionStatement(ctx, id, app, r.Header.Get(requestIDHeader), statement, params, maxStorageRows)
 	if err != nil {
 		writeSessionError(w, err)
 		return
@@ -542,43 +575,13 @@ func (s *storageServer) sessionQuery(w http.ResponseWriter, r *http.Request, app
 
 	defer cancel()
 
-	var result storageResult
+	statement := storageStatement{
+		SQL: req.SQL,
+		Params: req.Params,
+		Query: true,
+	}
 
-	budget := maxStorageResult
-
-	err = s.withSession(id, app, func(session *storageSession) error {
-		start := len(session.collector.rows)
-
-		rows, err := session.tx.QueryContext(ctx, req.SQL, params...)
-		if err != nil {
-			session.collector.rows = session.collector.rows[:start]
-
-			return err
-		}
-
-		defer rows.Close()
-
-		result, err = readStorageRows(rows, maxRows, &budget)
-		if err != nil {
-			session.collector.rows = session.collector.rows[:start]
-
-			return err
-		}
-
-		if end := len(session.collector.rows); end > start {
-			session.writes = append(session.writes, storageSessionWrite{
-				statement: storageStatement{
-					SQL: req.SQL,
-					Params: req.Params,
-					Query: true,
-				},
-				start: start,
-				end: end,
-			})
-		}
-
-		return nil
-	})
+	result, err := s.sessionStatement(ctx, id, app, r.Header.Get(requestIDHeader), statement, params, maxRows)
 	if err != nil {
 		writeSessionError(w, err)
 		return

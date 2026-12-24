@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json/v2"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +103,76 @@ func TestTransactionSharesResponseBudget(t *testing.T) {
 
 	if len(body) > maxStorageResult+maxStorageSQL {
 		t.Fatalf("response is %d bytes, limit %d", len(body), maxStorageResult)
+	}
+}
+
+func TestSessionBoundsRecordedWrites(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+
+	status, body := storagePost(t, s, "demo", "/v1/sessions", map[string]any{})
+	if status != http.StatusOK {
+		t.Fatalf("open: %d %s", status, body)
+	}
+
+	var opened storageSessionResponse
+
+	if err := json.Unmarshal([]byte(body), &opened); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(sql string, params ...any) {
+		t.Helper()
+
+		if status, body := storagePost(t, s, "demo", "/v1/sessions/"+opened.ID+"/exec", map[string]any{"sql": sql, "params": params}); status != http.StatusOK {
+			t.Fatalf("exec: %d %s", status, body)
+		}
+	}
+
+	large, medium := strings.Repeat("x", 900<<10), strings.Repeat("y", 100<<10)
+
+	for range 5 {
+		run(`delete from items where value = ?`, large)
+	}
+
+	for range 40 {
+		run(`delete from items where value = ?`, medium)
+	}
+
+	run(`insert into items values ('one')`)
+	run(`insert into items values ('two')`)
+
+	var size int
+
+	s.sessionMu.Lock()
+
+	for _, write := range s.sessions[opened.ID].writes {
+		for _, param := range write.statement.Params {
+			size += len(param)
+		}
+	}
+
+	s.sessionMu.Unlock()
+
+	if size > maxChangeLogBytes {
+		t.Fatalf("session kept %d bytes of parameters", size)
+	}
+
+	if status, body := storagePost(t, s, "demo", "/v1/sessions/"+opened.ID+"/commit", map[string]any{}); status != http.StatusOK {
+		t.Fatalf("commit: %d %s", status, body)
+	}
+
+	changes, err := s.recentChanges("demo", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(changes) != 1 || changes[0].RowsAffected != 2 || len(changes[0].Rows) != 2 {
+		t.Fatalf("overflow entry = %+v", changes)
 	}
 }

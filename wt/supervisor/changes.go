@@ -406,6 +406,11 @@ func (c *rowChangeCollector) resolveColumns(ctx context.Context, conn *sql.Conn)
 	}
 }
 
+// omittedChangeParams stands in for parameters too large for the change log.
+func omittedChangeParams() []jsontext.Value {
+	return []jsontext.Value{jsontext.Value(`"<params omitted: too large>"`)}
+}
+
 // trimChange keeps a single statement from filling the log with a huge parameter blob.
 func trimChange(change storageChange) storageChange {
 	line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
@@ -414,7 +419,7 @@ func trimChange(change storageChange) storageChange {
 	}
 
 	if len(change.Params) > 0 {
-		change.Params = []jsontext.Value{jsontext.Value([]byte(`"<params omitted: too large>"`))}
+		change.Params = omittedChangeParams()
 	}
 
 	line, err = json.Marshal(change, jsontext.AllowInvalidUTF8(true))

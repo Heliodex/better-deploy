@@ -99,6 +99,8 @@ const (
 	// storageValueOverhead is the quotes and separator each value adds to a JSON response.
 	storageValueOverhead = 3
 	maxStorageSessions = 8
+	// storageWriteOverhead approximates what a recorded session write costs beyond its SQL and parameters.
+	storageWriteOverhead = 256
 	maxStorageReadConns = 4
 	storageTimeout = 5 * time.Second
 	storageSessionLease = 30 * time.Second
