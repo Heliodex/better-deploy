@@ -87,3 +87,19 @@ func TestMultiStatementWritesAreAtomic(t *testing.T) {
 		}
 	}
 }
+
+func TestTransactionSharesResponseBudget(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorage(t)
+	statement := map[string]any{"query": true, "sql": `with recursive n(i) as (select 1 union all select i + 1 from n where i < 7) select hex(zeroblob(500000)) from n`}
+
+	status, body := storagePost(t, s, "demo", "/v1/transaction", map[string]any{"statements": []any{statement, statement, statement}})
+	if status != http.StatusOK {
+		t.Fatalf("%d %s", status, body)
+	}
+
+	if len(body) > maxStorageResult+maxStorageSQL {
+		t.Fatalf("response is %d bytes, limit %d", len(body), maxStorageResult)
+	}
+}

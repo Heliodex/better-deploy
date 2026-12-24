@@ -175,7 +175,6 @@ func (s *storageServer) executeTransaction(ctx context.Context, app, requestID s
 
 	collector, err := s.writeTransaction(ctx, app, func(tx *sql.Tx, changes *rowChangeCollector) (err error) {
 		for i, statement := range statements {
-			budget = maxStorageResult
 			runs[i], err = executeStatement(ctx, tx, statement, params[i], maxStorageRows, &budget, changes)
 			if err != nil {
 				return fmt.Errorf("statement %d: %w", i+1, err)
