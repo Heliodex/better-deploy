@@ -240,6 +240,9 @@ func TestJobQueueRunsAndPersists(t *testing.T) {
 		t.Fatal("target did not receive the job")
 	}
 
+	waitJob(t, store, duplicate.ID, jobStatusSucceeded)
+	waitJob(t, store, keyed.ID, jobStatusSucceeded)
+
 	data, err := os.ReadFile(filepath.Join(manager.dir, "demo.json"))
 	if err != nil {
 		t.Fatal(err)
