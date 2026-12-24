@@ -99,6 +99,30 @@ func deploymentMetadata(previous deploymentInfo, id string, now time.Time, recor
 	return previous
 }
 
+// installRecord moves a staged entry to dst. An existing run is filled in place with its metadata last, so status and log readers never find it missing.
+func installRecord(temp, dst string) error {
+	if !existsPath(dst) {
+		return os.Rename(temp, dst)
+	}
+
+	entries, err := os.ReadDir(temp)
+	if err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		if entry.Name() == deploymentMetaName {
+			continue
+		}
+
+		if err := os.Rename(filepath.Join(temp, entry.Name()), filepath.Join(dst, entry.Name())); err != nil {
+			return err
+		}
+	}
+
+	return os.Rename(filepath.Join(temp, deploymentMetaName), filepath.Join(dst, deploymentMetaName))
+}
+
 // recordAt materialises a successful bundle into an existing deployment id, keeping its log and queue timestamps.
 func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, source string) (deploymentInfo, error) {
 	if err := validDeploymentID(id); err != nil {
@@ -114,7 +138,7 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 
 	artifact, _ := readArtifact(source)
 
-	record, static, total, err := m.stageDeployment(app, id, source, temp)
+	record, static, total, err := m.stageDeployment(app, source, temp)
 	if err != nil {
 		return deploymentInfo{}, err
 	}
@@ -126,7 +150,7 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 		return deploymentInfo{}, err
 	}
 
-	if err := replaceDir(temp, filepath.Join(m.appDir(app), id)); err != nil {
+	if err := installRecord(temp, filepath.Join(m.appDir(app), id)); err != nil {
 		return deploymentInfo{}, err
 	}
 

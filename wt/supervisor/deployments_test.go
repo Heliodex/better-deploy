@@ -769,3 +769,44 @@ func TestRecoverRunsFailsInterruptedDeployments(t *testing.T) {
 		t.Errorf("finished run = %+v, %v, want it unchanged", info, err)
 	}
 }
+
+// TestRecordAtKeepsEntryReadable checks that a finished run is filled in place, so a client polling its status never sees it missing.
+func TestRecordAtKeepsEntryReadable(t *testing.T) {
+	m := newDeploymentManager(t.TempDir())
+	source := writeDeploymentSource(t, "demo.localhost")
+
+	run, err := m.createRun("demo", "digest")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(m.appDir("demo"), run.ID)
+
+	before, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m.appendLog("demo", run.ID, []byte("started\n"))
+
+	if _, err := m.recordAt("demo", run.ID, run, source); err != nil {
+		t.Fatal(err)
+	}
+
+	after, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !os.SameFile(before, after) {
+		t.Error("recording replaced the run's directory")
+	}
+
+	if _, err := m.bundle("demo", run.ID); err != nil {
+		t.Errorf("bundle = %v", err)
+	}
+
+	if data, err := m.readLog("demo", run.ID); err != nil || string(data) != "started\n" {
+		t.Errorf("log = %q, %v", data, err)
+	}
+}
