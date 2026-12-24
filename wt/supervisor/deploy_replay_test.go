@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -165,4 +167,61 @@ func TestDeploymentReplayPersists(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %o, want 600", info.Mode().Perm())
 	}
+}
+
+// TestDeployReplayStoresOnlyAcceptedRuns lets a client retry the same key after a rejected upload.
+func TestDeployReplayStoresOnlyAcceptedRuns(t *testing.T) {
+	s := testSupervisor()
+	s.deployments = newDeploymentManager(t.TempDir())
+
+	for status, want := range map[int]bool{
+		http.StatusAccepted: true,
+		http.StatusOK: false,
+		http.StatusBadRequest: false,
+		http.StatusInsufficientStorage: false,
+	} {
+		key := fmt.Sprintf("key-%d", status)
+
+		s.storeDeployReplay("demo", key, &deployRecorder{
+			ResponseWriter: httptest.NewRecorder(),
+			status: status,
+		})
+
+		if _, ok := s.replayDeploy("demo", key, time.Now()); ok != want {
+			t.Errorf("status %d replayed = %t, want %t", status, ok, want)
+		}
+	}
+}
+
+// TestSimultaneousIdempotentDeploysRunOnce checks that a retry racing the original request replays it.
+func TestSimultaneousIdempotentDeploysRunOnce(t *testing.T) {
+	s, _ := newRunnerDeploySupervisor(t)
+	archive := writeTarGz(t, map[string]string{
+		"app.json": `{"name":"demo","host":"demo.localhost","health":"/"}`,
+		"main.wasm": "wasm",
+	})
+	results := make([]*httptest.ResponseRecorder, 4)
+
+	var wg sync.WaitGroup
+
+	for i := range results {
+		wg.Go(func() {
+			results[i] = deployQueued(t, s, "demo", archive, "", map[string]string{"Idempotency-Key": "key"})
+		})
+	}
+
+	wg.Wait()
+	t.Cleanup(func() {
+		s.stop(s.lookup("demo"))
+	})
+
+	id := deploymentID(t, results[0])
+
+	for _, rec := range results {
+		if got := deploymentID(t, rec); got != id {
+			t.Errorf("deployment id = %s, want %s", got, id)
+		}
+	}
+
+	waitDeployment(t, s, "demo", id)
 }

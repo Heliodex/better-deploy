@@ -698,19 +698,15 @@ func (s *supervisor) stageDeploy(w http.ResponseWriter, r *http.Request, name st
 	return staged, true
 }
 
-// storeDeployReplay saves the response beside the deployment history. A failed write is logged; the deploy itself already succeeded.
+// storeDeployReplay saves the response of an accepted run beside the deployment history. Rejections and dry runs are not kept, so the same key can be retried.
+// A failed write is logged; the deploy itself was already accepted.
 func (s *supervisor) storeDeployReplay(name, key string, recorder *deployRecorder) {
-	if key == "" || s.deployments == nil {
+	if key == "" || s.deployments == nil || recorder.status != http.StatusAccepted {
 		return
 	}
 
-	status := recorder.status
-	if status == 0 {
-		status = http.StatusOK
-	}
-
 	entry := deployReplayEntry{
-		Status: status,
+		Status: recorder.status,
 		Header: recorder.Header().Clone(),
 		Body: append([]byte(nil), recorder.body.Bytes()...),
 		At: time.Now().UTC(),

@@ -180,6 +180,7 @@ type (
 		mu sync.RWMutex
 		apps, hosts map[string]*app
 		deployLocks appLocks
+		replayLocks appLocks
 		deployRunsMu sync.Mutex
 		deployRuns map[string]*deploymentRun
 		artifactCacheMu, loginMu sync.Mutex

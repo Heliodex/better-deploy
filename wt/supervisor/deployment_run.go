@@ -378,6 +378,15 @@ func (s *supervisor) handleDeploymentCreate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Keyed requests for one app are serialised, so a retry sent while the original is still uploading replays its response.
+	if idempotencyKey != "" {
+		lock := s.replayLocks.get(name)
+
+		lock.Lock()
+
+		defer lock.Unlock()
+	}
+
 	if entry, ok := s.replayDeploy(name, idempotencyKey, time.Now()); ok {
 		s.replayDeployResponse(w, entry)
 		return
