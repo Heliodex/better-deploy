@@ -4,9 +4,11 @@ package outbox
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,6 +258,31 @@ func TestDeliverDueSchedulesRetryAfterSend(t *testing.T) {
 
 	if want := now.Add(DefaultRetry[0]); !stored.NextAttemptAt.Equal(want) {
 		t.Errorf("next attempt = %s, want %s", stored.NextAttemptAt, want)
+	}
+}
+
+func TestDeliverDueStoresTruncatedNonASCIIError(t *testing.T) {
+	box, client, _ := testOutbox(t)
+	box.Sender = &recordingSender{
+		errs: []error{errors.New("a" + strings.Repeat("é", maxLastErrorChars))},
+	}
+
+	record, err := box.Enqueue(t.Context(), client, testMessage(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := box.DeliverDue(t.Context(), client, 1); err != nil {
+		t.Fatal(err)
+	}
+
+	stored, err := box.Get(t.Context(), client, record.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "a" + strings.Repeat("é", maxLastErrorChars/2-1); stored.Status != StatusPending || stored.LastError != want {
+		t.Errorf("stored = %s with a %d byte error", stored.Status, len(stored.LastError))
 	}
 }
 

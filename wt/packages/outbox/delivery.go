@@ -193,13 +193,9 @@ func sendErrText(status int, err error) string {
 	return fmt.Sprintf("HTTP %d", status)
 }
 
-// truncate bounds the stored error text.
+// truncate bounds the stored error text. It drops invalid UTF-8, such as a character split by the cut, because storage rejects it.
 func truncate(value string) string {
-	if len(value) <= maxLastErrorChars {
-		return value
-	}
-
-	return value[:maxLastErrorChars]
+	return strings.ToValidUTF8(value[:min(len(value), maxLastErrorChars)], "")
 }
 
 // markAttempt records the outcome of one attempt and counts it. When the lease ran out and another worker has claimed the message since, that worker's outcome stands and nothing is counted.
