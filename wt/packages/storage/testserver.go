@@ -28,7 +28,7 @@ import (
 type (
 	// testExecer is shared by *sql.DB and *sql.Tx.
 	testExecer interface {
-		ExecContext(context.Context, string, ...any) (sql.Result, error)
+		ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	}
 
 	testKVItem struct {
@@ -53,7 +53,7 @@ type (
 
 	// testQueryer is shared by *sql.Conn, *sql.DB and *sql.Tx.
 	testQueryer interface {
-		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+		QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	}
 
 	testRequest struct {
@@ -92,6 +92,30 @@ type (
 
 var testServerSequence atomic.Uint64
 
+// NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
+func NewTestServer() (*TestServer, error) {
+	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// A single connection keeps an in-memory database visible to sessions and serialises test traffic.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	server := &TestServer{
+		Token: "test-token",
+		db: db,
+		sessions: map[string]*sql.Tx{},
+		checksums: map[int]string{},
+		kv: map[string]testKVItem{},
+	}
+	server.Server = httptest.NewServer(http.HandlerFunc(server.handle))
+
+	return server, nil
+}
+
 // Close stops the HTTP server and rolls back any open sessions.
 func (s *TestServer) Close() {
 	s.Server.Close()
@@ -121,11 +145,15 @@ func (s *TestServer) NewClient(httpClient *http.Client) *Client {
 }
 
 // testMigrationChecksum hashes a migration's statements so a re-sent version can be compared with the one applied.
-func testMigrationChecksum(request testMigration) string {
-	data, _ := json.Marshal(request.Statements)
+func testMigrationChecksum(request testMigration) (string, error) {
+	data, err := json.Marshal(request.Statements)
+	if err != nil {
+		return "", err
+	}
+
 	sum := sha256.Sum256(data)
 
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // testParams decodes JSON parameters for database/sql, keeping integers exact.
@@ -261,13 +289,26 @@ func testQuery(ctx context.Context, q testQueryer, request testRequest) (testRes
 	}, nil
 }
 
-// writeStorageTestError writes one storage error response.
-func writeStorageTestError(w http.ResponseWriter, status int, message, code string) {
+// writeStorageTestJSON writes one storage response.
+func writeStorageTestJSON(w http.ResponseWriter, status int, value any) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 
-	data, _ := json.Marshal(map[string]string{"code": code, "error": message})
 	_, _ = w.Write(append(data, '\n'))
+}
+
+// writeStorageTestError writes one storage error response.
+func writeStorageTestError(w http.ResponseWriter, status int, message, code string) {
+	writeStorageTestJSON(w, status, errorResponse{
+		Error: message,
+		Code: code,
+	})
 }
 
 // readStorageTestJSON decodes a bounded JSON body and writes a 400 on failure.
@@ -286,15 +327,6 @@ func readStorageTestJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	}
 
 	return true
-}
-
-// writeStorageTestJSON writes one storage success response.
-func writeStorageTestJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-
-	data, _ := json.Marshal(value)
-	_, _ = w.Write(append(data, '\n'))
 }
 
 // handleKV serves the key-value endpoints from a map with the supervisor's TTL and fixed-window semantics.
@@ -496,7 +528,11 @@ func (s *TestServer) handleMigration(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	checksum := testMigrationChecksum(request)
+	checksum, err := testMigrationChecksum(request)
+	if err != nil {
+		writeStorageTestSQLError(w, err)
+		return
+	}
 
 	s.mu.Lock()
 
@@ -668,7 +704,7 @@ func (s *TestServer) handleTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 // respondExec writes one exec response.
-func (s *TestServer) respondExec(w http.ResponseWriter, ctx context.Context, q testExecer, statement testStatement) {
+func (s *TestServer) respondExec(ctx context.Context, w http.ResponseWriter, q testExecer, statement testStatement) {
 	response, err := testExec(ctx, q, statement)
 	if err != nil {
 		writeStorageTestSQLError(w, err)
@@ -679,7 +715,7 @@ func (s *TestServer) respondExec(w http.ResponseWriter, ctx context.Context, q t
 }
 
 // respondWrite writes one returning-write response.
-func (s *TestServer) respondWrite(w http.ResponseWriter, ctx context.Context, request testRequest) {
+func (s *TestServer) respondWrite(ctx context.Context, w http.ResponseWriter, request testRequest) {
 	response, err := testQuery(ctx, s.db, request)
 	if err != nil {
 		writeStorageTestSQLError(w, err)
@@ -739,14 +775,14 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		s.respondWrite(w, r.Context(), request)
+		s.respondWrite(r.Context(), w, request)
 	case r.URL.Path == "/v1/exec":
 		var request testRequest
 		if !readStorageTestJSON(w, r, &request) {
 			return
 		}
 
-		s.respondExec(w, r.Context(), s.db, testStatement{
+		s.respondExec(r.Context(), w, s.db, testStatement{
 			SQL: request.SQL,
 			Params: request.Params,
 		})
@@ -765,28 +801,4 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-// NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
-func NewTestServer() (*TestServer, error) {
-	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
-
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	// A single connection keeps an in-memory database visible to sessions and serialises test traffic.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-
-	server := &TestServer{
-		Token: "test-token",
-		db: db,
-		sessions: map[string]*sql.Tx{},
-		checksums: map[int]string{},
-		kv: map[string]testKVItem{},
-	}
-	server.Server = httptest.NewServer(http.HandlerFunc(server.handle))
-
-	return server, nil
 }
