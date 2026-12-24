@@ -19,6 +19,7 @@ type (
 	inputHashFunc func(dir string, m manifest, command string) (string, int, error)
 
 	// phaseInputs is one build phase's command and the input hash and file count measured for its cache.
+	// It is measured before the phase runs, so an edit saved during a build makes the next one stale. A build that rewrites its own inputs costs one more rebuild.
 	phaseInputs struct {
 		cmd, hash string
 		files int
@@ -112,21 +113,6 @@ func measurePhase(dir string, m manifest, cmd string, hashFn inputHashFunc) (pha
 	return in, nil
 }
 
-// remeasure hashes the inputs again after a phase ran, because the build may have written files the hash covers.
-// If that fails, the measurement from before the build stands.
-func (in phaseInputs) remeasure(dir string, m manifest, hashFn inputHashFunc) phaseInputs {
-	hash, files, err := hashFn(dir, m, in.cmd)
-	if err != nil {
-		return in
-	}
-
-	return phaseInputs{
-		cmd: in.cmd,
-		hash: hash,
-		files: files,
-	}
-}
-
 // runBuildPhase runs one named app.json build phase with the app directory as its working directory.
 func runBuildPhase(cfg *deployConfig, phase, command string) error {
 	if cfg.skipBuild {
@@ -150,7 +136,7 @@ func runBuildPhase(cfg *deployConfig, phase, command string) error {
 }
 
 // buildComponent runs the component command, compiles the result and records the new digest and input hash.
-func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildComponent(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "component", in.cmd); err != nil {
 		return err
 	}
@@ -168,7 +154,6 @@ func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 
 	status.Runtime = runtimeWasm
 	cache.Runtime = runtimeWasm
-	in = in.remeasure(cfg.dir, m, componentInputHash)
 	cache.ComponentHash = in.hash
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
 
@@ -178,7 +163,7 @@ func buildComponent(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 }
 
 // buildNative runs the native build command and records the binary digest and input hash.
-func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildNative(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "native", in.cmd); err != nil {
 		return err
 	}
@@ -193,7 +178,6 @@ func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *build
 		cache.WasmDigest = digest
 	}
 
-	in = in.remeasure(cfg.dir, m, componentInputHash)
 	cache.ComponentHash = in.hash
 	cache.Runtime = runtimeNative
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -204,13 +188,12 @@ func buildNative(cfg *deployConfig, m manifest, cache *buildCache, status *build
 }
 
 // buildStatic runs the static command, then records its new input hash and warns if the output directory is missing.
-func buildStatic(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs) error {
+func buildStatic(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs) error {
 	if err := runBuildPhase(cfg, "static", in.cmd); err != nil {
 		return err
 	}
 
 	status.StaticBuilt = true
-	in = in.remeasure(cfg.dir, m, staticInputHash)
 	cache.StaticHash = in.hash
 	status.StaticHash, status.StaticFiles = in.hash, in.files
 
@@ -229,7 +212,7 @@ func buildStatic(cfg *deployConfig, m manifest, cache *buildCache, status *build
 func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
 	if m.Runtime == runtimeNative {
 		if stale || !fileExists(filepath.Join(cfg.dir, "main")) {
-			return buildNative(cfg, m, cache, status, in)
+			return buildNative(cfg, cache, status, in)
 		}
 
 		status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -245,7 +228,7 @@ func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status 
 	}
 
 	if stale {
-		return buildComponent(cfg, m, cache, status, in)
+		return buildComponent(cfg, cache, status, in)
 	}
 
 	status.ComponentHash, status.ComponentFiles = in.hash, in.files
@@ -268,7 +251,7 @@ func runComponentPhase(cfg *deployConfig, m manifest, cache *buildCache, status 
 }
 
 // runStaticPhase builds the static output when stale and otherwise marks it reused. A phase without a command does nothing.
-func runStaticPhase(cfg *deployConfig, m manifest, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
+func runStaticPhase(cfg *deployConfig, cache *buildCache, status *buildStatus, in phaseInputs, stale bool) error {
 	if in.cmd == "" {
 		return nil
 	}
@@ -279,7 +262,7 @@ func runStaticPhase(cfg *deployConfig, m manifest, cache *buildCache, status *bu
 		return nil
 	}
 
-	return buildStatic(cfg, m, cache, status, in)
+	return buildStatic(cfg, cache, status, in)
 }
 
 // prepareBuilds runs each stale phase, updates the cache after each success and reports what was reused.
@@ -380,7 +363,7 @@ func prepareBuilds(cfg *deployConfig, m manifest) (buildStatus, error) {
 		return status, err
 	}
 
-	if err := runStaticPhase(cfg, m, &cache, &status, static, staticStale); err != nil {
+	if err := runStaticPhase(cfg, &cache, &status, static, staticStale); err != nil {
 		return status, err
 	}
 

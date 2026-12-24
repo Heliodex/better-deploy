@@ -224,6 +224,40 @@ func TestComponentInputHashTracksSDKAndNotFrontend(t *testing.T) {
 	}
 }
 
+func TestPrepareBuildsRebuildsEditsSavedDuringBuild(t *testing.T) {
+	dir := t.TempDir()
+
+	writeTestFile(t, filepath.Join(dir, "main.go"), "one")
+
+	cfg := &deployConfig{
+		dir: dir,
+	}
+	m := manifest{
+		Name: testAppName,
+		Runtime: runtimeNative,
+		BuildNative: "cp main.go main; if [ ! -f edited ]; then touch edited; printf two > main.go; fi",
+	}
+
+	for range 2 {
+		if _, err := prepareBuilds(cfg, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := readTestFile(t, filepath.Join(dir, "main")); got != "two" {
+		t.Errorf("main = %q, want the edit saved during the first build", got)
+	}
+
+	status, err := prepareBuilds(cfg, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !status.ComponentReused {
+		t.Errorf("prepareBuilds() = %+v, want the settled build reused", status)
+	}
+}
+
 func TestPrepareBuildsRecompilesWithoutArtifact(t *testing.T) {
 	dir := t.TempDir()
 
