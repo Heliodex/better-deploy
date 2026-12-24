@@ -118,3 +118,19 @@ func TestIdentityFailedSaveKeepsState(t *testing.T) {
 		t.Errorf("old password after failed saves: %v", err)
 	}
 }
+
+func TestIdentityRejectsControlCharacters(t *testing.T) {
+	store, _, user := testIdentityStore(t)
+
+	if _, err := store.updateUser(user.ID, "Ada\nLovelace", nil, nil); err == nil {
+		t.Error("a name with a newline was accepted")
+	}
+
+	if _, err := store.updateUser(user.ID, "Ada", []string{"admins\x00"}, nil); err == nil {
+		t.Error("a group with a NUL was accepted")
+	}
+
+	if _, err := store.createUser("a\x7fb@example.com", "Ada", "correct horse battery", nil); err == nil {
+		t.Error("an email with a control character was accepted")
+	}
+}

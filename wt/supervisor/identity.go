@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type (
@@ -437,7 +438,7 @@ func normaliseIdentityEmail(value string) (string, error) {
 		return "", errIdentityEmail
 	}
 
-	if local, domain, _ := strings.Cut(value, "@"); local == "" || domain == "" || strings.ContainsAny(value, " \t\r\n") || !strings.Contains(domain, ".") {
+	if local, domain, _ := strings.Cut(value, "@"); local == "" || domain == "" || strings.Contains(value, " ") || strings.ContainsFunc(value, unicode.IsControl) || !strings.Contains(domain, ".") {
 		return "", errIdentityEmail
 	}
 
@@ -490,7 +491,7 @@ func normaliseIdentityGroups(groups []string) ([]string, error) {
 			continue
 		}
 
-		if len(group) > identityGroupBytes || strings.ContainsAny(group, ",\t\r\n") {
+		if len(group) > identityGroupBytes || strings.Contains(group, ",") || strings.ContainsFunc(group, unicode.IsControl) {
 			return nil, errIdentityGroups
 		}
 
@@ -507,11 +508,11 @@ func normaliseIdentityGroups(groups []string) ([]string, error) {
 	return out, nil
 }
 
-// normaliseIdentityName trims and bounds a display name.
+// normaliseIdentityName trims and bounds a display name. Names travel in request headers, so control characters are rejected.
 func normaliseIdentityName(value string) (string, error) {
 	value = strings.TrimSpace(value)
 
-	if value == "" || len(value) > identityNameMax {
+	if value == "" || len(value) > identityNameMax || strings.ContainsFunc(value, unicode.IsControl) {
 		return "", errIdentityName
 	}
 
