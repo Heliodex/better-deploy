@@ -38,7 +38,7 @@ func TestStartDevSupervisorRejectsBusyPort(t *testing.T) {
 	defer listener.Close()
 
 	go func() {
-		_ = http.Serve(listener, http.NotFoundHandler()) //nolint:gosec // A loopback test server needs no timeouts.
+		_ = http.Serve(listener, http.NotFoundHandler())
 	}()
 
 	if err := testDevSupervisor(t, "exit 1", listener.Addr().String()); err == nil || !strings.Contains(err.Error(), "address already in use") {
