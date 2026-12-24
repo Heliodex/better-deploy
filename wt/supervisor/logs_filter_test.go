@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -70,5 +72,39 @@ func TestLogFilterAndExport(t *testing.T) {
 
 	if !strings.Contains(rec.Header().Get("Content-Disposition"), "demo.log.jsonl") {
 		t.Errorf("Content-Disposition = %q", rec.Header().Get("Content-Disposition"))
+	}
+}
+
+func TestLogRecoversAfterFailedRotation(t *testing.T) {
+	t.Parallel()
+
+	logs, err := newAppLog(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer logs.close()
+
+	// A directory in the backup's place makes the rename fail.
+	if err := os.MkdirAll(filepath.Join(logs.backupPath(), "blocker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	logs.size = maxLogBytes
+
+	if _, err := logs.Write([]byte("lost\n")); err == nil {
+		t.Fatal("rotation onto a directory succeeded")
+	}
+
+	if err := os.RemoveAll(logs.backupPath()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := logs.Write([]byte("kept\n")); err != nil {
+		t.Fatalf("write after the backup path recovered: %v", err)
+	}
+
+	if entries, err := logs.tail(1); err != nil || len(entries) != 1 || entries[0].Message != "kept" {
+		t.Fatalf("entries %v, err %v", entries, err)
 	}
 }

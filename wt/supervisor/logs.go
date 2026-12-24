@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -249,19 +250,20 @@ func newAppLog(dir string) (*appLog, error) {
 	return out, nil
 }
 
-// rotateLogFile closes the current file, moves it to backup and opens a fresh one.
+// rotateLogFile moves the current file to backup and opens a fresh one. The old handle is closed last, so after a failure the caller can keep it and try again on the next line.
 func rotateLogFile(file *os.File, path, backup string) (*os.File, int64, error) {
-	if err := file.Close(); err != nil {
-		return nil, 0, err
-	}
-
-	_ = os.Remove(backup)
-
 	if err := os.Rename(path, backup); err != nil && !os.IsNotExist(err) {
 		return nil, 0, err
 	}
 
-	return openLogFile(path)
+	next, size, err := openLogFile(path)
+	if err != nil {
+		return nil, 0, errors.Join(err, os.Rename(backup, path))
+	}
+
+	_ = file.Close()
+
+	return next, size, nil
 }
 
 // splitLevelPrefix pulls an app's "<LEVEL> " prefix off a line. Anything unrecognized is part of the message and the level is info.
