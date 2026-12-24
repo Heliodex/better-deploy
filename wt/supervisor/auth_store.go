@@ -214,7 +214,7 @@ func tokenFilePath(cfg config) string {
 		return cfg.authFile
 	}
 
-	return filepath.Join(cfg.stateDir, ".auth", "tokens.json")
+	return filepath.Join(cfg.stateDir, authDirName, "tokens.json")
 }
 
 // tokenHash is the SHA-256 hex digest stored in the auth file.
@@ -381,8 +381,11 @@ func newAuthStore(path string) (*authStore, error) {
 		return nil, fmt.Errorf("auth dir: %w", err)
 	}
 
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("auth dir: %w", err)
+	// A configured auth file may live in a shared directory such as /etc, whose mode is not ours to change.
+	if filepath.Base(dir) == authDirName {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("auth dir: %w", err)
+		}
 	}
 
 	store := &authStore{
