@@ -135,6 +135,30 @@ func (s *storageServer) databasePath(app string) string {
 	return filepath.Join(s.dir, app, "storage.db")
 }
 
+// openPoolLocked creates the app's database file if needed and opens a connection pool on it. The caller holds mu.
+func (s *storageServer) openPoolLocked(app string, readOnly bool, maxConns int) (*sql.DB, error) {
+	dir := filepath.Join(s.dir, app)
+
+	if err := ensurePrivateStorageDir(dir); err != nil {
+		return nil, fmt.Errorf("app storage dir: %w", err)
+	}
+
+	path := s.databasePath(app)
+	if err := secureStorageDatabase(path, true); err != nil {
+		return nil, fmt.Errorf("secure storage database: %w", err)
+	}
+
+	db, err := sql.Open("sqlite", storageDSN(path, readOnly, s.quotas[app], s.tempDir))
+	if err != nil {
+		return nil, fmt.Errorf("open storage: %w", err)
+	}
+
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
+
+	return db, nil
+}
+
 func (s *storageServer) dbFor(app string) (*sql.DB, error) {
 	s.mu.Lock()
 
@@ -144,26 +168,11 @@ func (s *storageServer) dbFor(app string) (*sql.DB, error) {
 		return db, nil
 	}
 
-	dir := filepath.Join(s.dir, app)
-
-	if err := ensurePrivateStorageDir(dir); err != nil {
-		return nil, fmt.Errorf("app storage dir: %w", err)
-	}
-
-	path := filepath.Join(dir, "storage.db")
-	if err := secureStorageDatabase(path, true); err != nil {
-		return nil, fmt.Errorf("secure storage database: %w", err)
-	}
-
-	db, err := sql.Open("sqlite", storageDSN(path, false, s.quotas[app], s.tempDir))
-	if err != nil {
-		return nil, fmt.Errorf("open storage: %w", err)
-	}
 	// WAL allows concurrent readers; SQLite still serialises writers. Sessions pin connections, so leave half the pool for ordinary queries.
-	db.SetMaxOpenConns(2 * maxStorageSessions)
-	db.SetMaxIdleConns(2 * maxStorageSessions)
-	db.SetConnMaxLifetime(0)
-	db.SetConnMaxIdleTime(0)
+	db, err := s.openPoolLocked(app, false, 2*maxStorageSessions)
+	if err != nil {
+		return nil, err
+	}
 
 	s.dbs[app] = db
 
@@ -187,26 +196,10 @@ func (s *storageServer) readDBFor(app string) (*sql.DB, error) {
 		return db, nil
 	}
 
-	dir := filepath.Join(s.dir, app)
-
-	if err := ensurePrivateStorageDir(dir); err != nil {
-		return nil, fmt.Errorf("app storage dir: %w", err)
-	}
-
-	path := filepath.Join(dir, "storage.db")
-	if err := secureStorageDatabase(path, true); err != nil {
-		return nil, fmt.Errorf("secure storage database: %w", err)
-	}
-
-	db, err := sql.Open("sqlite", storageDSN(path, true, s.quotas[app], s.tempDir))
+	db, err := s.openPoolLocked(app, true, maxStorageReadConns)
 	if err != nil {
-		return nil, fmt.Errorf("open read storage: %w", err)
+		return nil, err
 	}
-
-	db.SetMaxOpenConns(maxStorageReadConns)
-	db.SetMaxIdleConns(maxStorageReadConns)
-	db.SetConnMaxLifetime(0)
-	db.SetConnMaxIdleTime(0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 
@@ -275,8 +268,6 @@ func (s *storageServer) restoreFrom(ctx context.Context, app, src string) error 
 		})
 	})
 }
-
-// readStorageJSON reads a bounded JSON request body and writes the matching error when it cannot.
 
 // withConn runs fn on the cached write pool under the app's shared lock.
 func (s *storageServer) withConn(ctx context.Context, app string, fn func(*sql.Conn) error) error {
