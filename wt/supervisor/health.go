@@ -36,6 +36,10 @@ var healthClient = &http.Client{
 		DisableKeepAlives: true,
 	},
 	Timeout: healthCheckTimeout,
+	// A redirect would let an app point the supervisor's own requests past its firewall rules.
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
 }
 
 // healthDue reports whether this app is due for a probe and advances its next probe time.

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -443,5 +445,25 @@ func TestRecordHealthTransitions(t *testing.T) {
 
 	if !a.healthOK || !a.ready || a.healthFailures != 0 || a.lastError != "" || !a.lastHealthy.Equal(now.UTC()) {
 		t.Errorf("after recovery: healthy = %v, ready = %v, failures = %d, error = %q, lastHealthy = %s", a.healthOK, a.ready, a.healthFailures, a.lastError, a.lastHealthy)
+	}
+}
+
+func TestProbeHealthDoesNotFollowRedirects(t *testing.T) {
+	var followed atomic.Bool
+
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		followed.Store(true)
+	}))
+	defer target.Close()
+
+	app := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+	defer app.Close()
+
+	if err := probeHealth(app.Listener.Addr().(*net.TCPAddr).Port, "/"); err == nil {
+		t.Error("a redirect counted as healthy")
+	}
+
+	if followed.Load() {
+		t.Error("the probe followed a redirect")
 	}
 }
