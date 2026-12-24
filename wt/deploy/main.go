@@ -35,37 +35,6 @@ const (
 	runtimeWasm = "wasm"
 )
 
-// applyConfigFile reloads the profile from the file named by --config. It fills any host, token or app domain that the flags left empty.
-func applyConfigFile(path string, profileSet, appDomainSet bool, profileFlag, host, token, appDomain *string) (fileProfile, error) {
-	fileCfg, err := loadFileConfig(path)
-	if err != nil {
-		return fileProfile{}, err
-	}
-
-	if !profileSet {
-		*profileFlag = activeProfileName("", fileCfg)
-	}
-
-	profile, err := resolveProfile(fileCfg, *profileFlag)
-	if err != nil {
-		return fileProfile{}, err
-	}
-
-	if *host == "" {
-		*host = profile.Host
-	}
-
-	if *token == "" {
-		*token = profile.Token
-	}
-
-	if !appDomainSet {
-		*appDomain = profile.AppDomain
-	}
-
-	return profile, nil
-}
-
 func env(key string) string {
 	return os.Getenv(key)
 }
@@ -208,7 +177,6 @@ func resolveConfig(args []string) (*deployConfig, error) {
 	runtimeName := flags.String("runtime", "", "runtime backend: wasm or native (default app.json runtime or wasm)")
 	appDomain := flags.String("app-domain", profile.AppDomain, "app host suffix for <app>.localhost hosts")
 	appHost := flags.String("app-host", fileCfg.AppHost, "override the app host in the uploaded app.json")
-	config := flags.String("config", configPath, "config file (default ~/.config/wt/config.json)")
 	jsonOut := flags.Bool("json", false, "print only the raw API response")
 	forceBuild := flags.Bool("force-build", false, "rebuild the component and static phases even when their inputs are unchanged")
 	skipRouteCheck := flags.Bool("skip-route-check", false, "do not verify that the app host is already routed")
@@ -219,18 +187,18 @@ func resolveConfig(args []string) (*deployConfig, error) {
 	envVars := deployEnvFlag(flags)
 	skipCompile := flags.Bool("skip-compile", false, "do not compile; include main.cwasm only if it already exists")
 
+	flags.String("config", configPath, "config file (default ~/.config/wt/config.json)")
+
 	if err := flags.Parse(args); err != nil {
 		return nil, err
 	}
 
-	var appDomainSet, profileSet bool
+	var appDomainSet bool
 
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "target":
 			targetConfigured = true
-		case "profile":
-			profileSet = true
 		case "app-domain":
 			appDomainSet = true
 		}
@@ -242,13 +210,6 @@ func resolveConfig(args []string) (*deployConfig, error) {
 
 	if flags.NArg() > 0 {
 		return nil, fmt.Errorf("unexpected argument %q", flags.Arg(0))
-	}
-
-	if *config != configPath {
-		profile, err = applyConfigFile(*config, profileSet, appDomainSet, profileFlag, host, token, appDomain)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	if *host == "" {
