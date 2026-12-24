@@ -66,7 +66,7 @@ func (s *supervisor) handleAppBlobGC(w http.ResponseWriter, r *http.Request, nam
 	keep := map[string]struct{}{}
 
 	for _, digest := range request.Keep {
-		digest = strings.TrimSpace(digest)
+		digest = strings.ToLower(strings.TrimSpace(digest))
 
 		if digest == "" {
 			continue
