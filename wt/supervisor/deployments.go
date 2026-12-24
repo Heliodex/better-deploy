@@ -148,14 +148,7 @@ func (m *deploymentManager) createRun(app, digest string) (deploymentInfo, error
 		Status: deploymentStatusQueued,
 	}
 
-	data, err := json.Marshal(info)
-	if err != nil {
-		_ = os.RemoveAll(dir)
-
-		return deploymentInfo{}, err
-	}
-
-	if err := os.WriteFile(filepath.Join(dir, deploymentMetaName), append(data, '\n'), 0o644); err != nil {
+	if err := writeDeploymentMeta(dir, info); err != nil {
 		_ = os.RemoveAll(dir)
 
 		return deploymentInfo{}, err
@@ -401,14 +394,8 @@ func (m *deploymentManager) gcBlobs(app string) error {
 	referenced := map[string]struct{}{}
 
 	for _, id := range ids {
-		data, err := os.ReadFile(filepath.Join(m.appDir(app), id, deploymentMetaName))
+		info, err := m.info(app, id)
 		if err != nil {
-			continue
-		}
-
-		var info deploymentInfo
-
-		if err := json.Unmarshal(data, &info); err != nil {
 			continue
 		}
 
@@ -503,14 +490,8 @@ func (m *deploymentManager) list(app string) ([]deploymentInfo, error) {
 	out := make([]deploymentInfo, 0, len(ids))
 
 	for _, id := range ids {
-		data, err := os.ReadFile(filepath.Join(m.appDir(app), id, deploymentMetaName))
+		info, err := m.info(app, id)
 		if err != nil {
-			continue
-		}
-
-		var info deploymentInfo
-
-		if err := json.Unmarshal(data, &info); err != nil {
 			continue
 		}
 

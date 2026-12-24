@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json/v2"
 	"log"
 	"os"
 	"path/filepath"
@@ -42,12 +41,7 @@ func (m *deploymentManager) recordFailure(app, digest, message string) (deployme
 		Error: failureText(message),
 	}
 
-	meta, err := json.Marshal(recorded)
-	if err != nil {
-		return deploymentInfo{}, err
-	}
-
-	if err := os.WriteFile(filepath.Join(temp, deploymentMetaName), append(meta, '\n'), 0o644); err != nil {
+	if err := writeDeploymentMeta(temp, recorded); err != nil {
 		return deploymentInfo{}, err
 	}
 
