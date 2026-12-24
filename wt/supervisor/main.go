@@ -388,11 +388,11 @@ func (s *supervisor) handleAppDatabase(w http.ResponseWriter, r *http.Request, n
 func (s *supervisor) info(a *app) appInfo {
 	info := appInfo{
 		Name: a.name,
-		Port: a.port,
 	}
 
 	a.mu.Lock()
 
+	info.Port = a.port
 	info.Host = a.cfg.Host
 	info.StartedAt = a.started
 	info.DiskLimitBytes = int64(a.cfg.DiskMB) << 20
