@@ -344,8 +344,8 @@ func TestValidHostLabels(t *testing.T) {
 		"a1.example.com",
 		strings.Repeat("a", 63) + ".example.com",
 	} {
-		if !validHost(host) {
-			t.Errorf("validHost(%q) = false, want true", host)
+		if err := validateAppHost(host, ""); err != nil {
+			t.Errorf("validateAppHost(%q) = %v, want it accepted", host, err)
 		}
 	}
 
@@ -362,16 +362,16 @@ func TestValidHostLabels(t *testing.T) {
 		"a/b",
 		strings.Repeat("a", 64) + ".example.com",
 	} {
-		if validHost(host) {
-			t.Errorf("validHost(%q) = true, want false", host)
+		if err := validateAppHost(host, ""); err == nil {
+			t.Errorf("validateAppHost(%q) was accepted", host)
 		}
 	}
 }
 
 func TestValidHostPattern(t *testing.T) {
 	for _, pattern := range []string{"*.apps.example.com", "*.example.com", "demo.example.com"} {
-		if !validHostPattern(pattern) {
-			t.Errorf("validHostPattern(%q) = false, want true", pattern)
+		if err := validateAppHost(pattern, ""); err != nil {
+			t.Errorf("validateAppHost(%q) = %v, want it accepted", pattern, err)
 		}
 	}
 
@@ -384,8 +384,8 @@ func TestValidHostPattern(t *testing.T) {
 		"*.127.0.0.1",
 		"*.bad_host.example.com",
 	} {
-		if validHostPattern(pattern) {
-			t.Errorf("validHostPattern(%q) = true, want false", pattern)
+		if err := validateAppHost(pattern, ""); err == nil {
+			t.Errorf("validateAppHost(%q) was accepted", pattern)
 		}
 	}
 }

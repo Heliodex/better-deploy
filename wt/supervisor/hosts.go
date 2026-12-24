@@ -186,11 +186,7 @@ func (s *supervisor) hostConflictError(cfg appConfig, except string) error {
 
 // setAppHostsLocked replaces an app's routes. Two apps can pass hostConflictError at the same time, so a host that another app claimed first stays with it. The caller holds s.mu.
 func (s *supervisor) setAppHostsLocked(a *app, old, next appConfig) {
-	for _, host := range appHosts(old) {
-		if s.hosts[host] == a {
-			delete(s.hosts, host)
-		}
-	}
+	s.removeAppHostsLocked(a, old)
 
 	for _, host := range appHosts(next) {
 		if owner := s.hosts[host]; owner != nil && owner.name != a.name {
@@ -227,20 +223,6 @@ func validDNSName(host string) bool {
 	}
 
 	return true
-}
-
-// validHost validates an exact app host. Reserved loopback and IP names are rejected so an app cannot shadow the admin listener.
-func validHost(host string) bool {
-	return validDNSName(host) && !isReservedHostName(host)
-}
-
-// validHostPattern validates an exact host or a single-label wildcard such as *.apps.example.com. A wildcard needs a dotted suffix, so *.com and bare *.localhost are not accepted.
-func validHostPattern(host string) bool {
-	if suffix, ok := strings.CutPrefix(host, "*."); ok {
-		return strings.Contains(suffix, ".") && validDNSName(suffix) && net.ParseIP(suffix) == nil
-	}
-
-	return validHost(host)
 }
 
 // validateAppHost rejects malformed hosts and exact matches for the supervisor domain root. Wildcards may cover that root's children.
