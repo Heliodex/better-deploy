@@ -217,7 +217,7 @@ This is deliberately a single-operator model: there are no owners, namespaces or
 
 ## End-user identity
 
-Platform users are separate from operator tokens. An app opts in with `"identity": "platform"` in `app.json`; it then gets a login, logout, `GET /v1/me` and password-change surface on its own host, while other apps stay anonymous. The supervisor keeps users and sessions under `WT_STATE_DIR/.identity` (`0700`, `0600`) and stores only PBKDF2-SHA256 password hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` `wt_user` cookie with a 30-day lifetime; logout and password change require the `X-CSRF-Token` returned by login or `me`.
+Platform users are separate from operator tokens. An app opts in with `"identity": "platform"` in `app.json`; it then gets a login, logout, `GET /v1/me` and password-change surface on its own host, while other apps stay anonymous. The supervisor keeps users and sessions under `WT_STATE_DIR/.identity` (`0700`, `0600`) and stores only PBKDF2-SHA256 password hashes. Sessions are random tokens in an `HttpOnly`, `SameSite=Lax` `wt_user` cookie with a 30-day lifetime, and a user keeps at most 100 of them, with the oldest dropped first; logout and password change require the `X-CSRF-Token` returned by login or `me`.
 
 ```text
 POST /identity/users                     admin: {"email","name","password","groups"}

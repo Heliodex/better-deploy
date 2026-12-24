@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,7 @@ func (s *identityStore) saveSessionsLocked() error {
 	return writeFileAtomicMode(s.sessionsPath(), append(data, '\n'), 0o600)
 }
 
-// loadSessions loads unexpired sessions and drops entries for missing users.
+// loadSessions loads unexpired sessions and drops entries for missing users. A file over the cap loses its oldest sessions rather than stopping the supervisor.
 func (s *identityStore) loadSessions() error {
 	data, err := os.ReadFile(s.sessionsPath())
 	if os.IsNotExist(err) {
@@ -77,10 +78,6 @@ func (s *identityStore) loadSessions() error {
 		return fmt.Errorf("sessions file: unsupported version %d", file.Version)
 	}
 
-	if len(file.Sessions) > identityMaxSessions {
-		return fmt.Errorf("sessions file: more than %d sessions", identityMaxSessions)
-	}
-
 	now := time.Now()
 
 	var changed bool
@@ -102,6 +99,12 @@ func (s *identityStore) loadSessions() error {
 		}
 
 		s.sessions[session.TokenHash] = session
+	}
+
+	if len(s.sessions) > identityMaxSessions {
+		s.trimSessionsLocked(slices.Collect(maps.Values(s.sessions)), identityMaxSessions)
+
+		changed = true
 	}
 
 	if changed {

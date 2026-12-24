@@ -74,6 +74,7 @@ const (
 	identityGroupBytes = 64
 	identityMaxUsers = 10_000
 	identityMaxSessions = 100_000
+	identityMaxUserSessions = 100
 	identityVersion = 1
 	identitySecretEnv = "WT_IDENTITY_SECRET" //nolint:gosec // Environment variable name, not a credential.
 	identityUserIDHeader = "X-WT-User-Id"
@@ -195,6 +196,43 @@ func (s *identityStore) deleteUser(id string) error {
 	return nil
 }
 
+// trimSessionsLocked drops the oldest of the given sessions until at most keep remain. The caller holds the lock.
+func (s *identityStore) trimSessionsLocked(sessions []*identitySession, keep int) {
+	if len(sessions) <= keep {
+		return
+	}
+
+	slices.SortFunc(sessions, func(a, b *identitySession) int {
+		return a.CreatedAt.Compare(b.CreatedAt)
+	})
+
+	for _, session := range sessions[:len(sessions)-keep] {
+		delete(s.sessions, session.TokenHash)
+	}
+}
+
+// makeSessionRoomLocked drops expired sessions, then the oldest ones, so one more fits within the per-user and total caps. The caller holds the lock.
+func (s *identityStore) makeSessionRoomLocked(userID string, now time.Time) {
+	var owned []*identitySession
+
+	for hash, session := range s.sessions {
+		if session.ExpiresAt.Before(now) {
+			delete(s.sessions, hash)
+			continue
+		}
+
+		if session.UserID == userID {
+			owned = append(owned, session)
+		}
+	}
+
+	s.trimSessionsLocked(owned, identityMaxUserSessions-1)
+
+	if len(s.sessions) >= identityMaxSessions {
+		s.trimSessionsLocked(slices.Collect(maps.Values(s.sessions)), identityMaxSessions-1)
+	}
+}
+
 // newSession returns the raw token and CSRF value for a user whose password was just checked; only the token hash is stored.
 func (s *identityStore) newSession(user identityUser) (string, *identitySession, error) {
 	token, err := newIdentityToken(32)
@@ -227,19 +265,14 @@ func (s *identityStore) newSession(user identityUser) (string, *identitySession,
 		return "", nil, errIdentityNoUser
 	}
 
-	// Keep the store bounded by dropping expired sessions whenever a new one is created.
-	if len(s.sessions) >= identityMaxSessions {
-		for hash, existing := range s.sessions {
-			if existing.ExpiresAt.Before(now) {
-				delete(s.sessions, hash)
-			}
-		}
-	}
+	previous := maps.Clone(s.sessions)
+
+	s.makeSessionRoomLocked(user.ID, now)
 
 	s.sessions[session.TokenHash] = session
 
 	if err := s.saveSessionsLocked(); err != nil {
-		delete(s.sessions, session.TokenHash)
+		s.sessions = previous
 		return "", nil, err
 	}
 
