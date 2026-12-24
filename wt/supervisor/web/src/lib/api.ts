@@ -237,7 +237,7 @@ const deploymentInfoSchema = object({
 	rebuildable: boolean(),
 	runtime: optional(string()),
 	size: pipe(number(), minValue(0)),
-	status: optional(picklist(["success", "failed"])),
+	status: optional(picklist(["queued", "running", "success", "failed", "canceled"])),
 	target: optional(string()),
 })
 

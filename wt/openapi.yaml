@@ -1677,8 +1677,11 @@ components:
           minimum: 0
         status:
           enum:
+            - queued
+            - running
             - success
             - failed
+            - canceled
           type: string
         target:
           type: string
