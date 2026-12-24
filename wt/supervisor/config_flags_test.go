@@ -44,3 +44,18 @@ func TestUsageHidesToken(t *testing.T) {
 		t.Errorf("token = %q, want the environment value", cfg.token)
 	}
 }
+
+func TestZeroTempBudgetIsUnlimited(t *testing.T) {
+	for value, want := range map[string]int64{
+		"": defaultStorageTempBudgetMB,
+		"0": 0,
+		"64": 64,
+		"-1": defaultStorageTempBudgetMB,
+	} {
+		t.Setenv("WT_STORAGE_TEMP_BUDGET_MB", value)
+
+		if _, got, _ := parseTestFlags(t); got != want {
+			t.Errorf("WT_STORAGE_TEMP_BUDGET_MB=%q gives %d, want %d", value, got, want)
+		}
+	}
+}

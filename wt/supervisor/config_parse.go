@@ -85,7 +85,15 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 
 	flag.DurationVar(&cfg.storageMigrationTimeout, "storage-migration-timeout", cfg.storageMigrationTimeout, "timeout for one migration, between 1s and 1h (default 5m)")
 	bindString("WT_STORAGE_TMP_DIR", "storage-tmp-dir", "directory for SQLite temp files (default WT_STATE_DIR/.tmp)", &cfg.storageTmpDir, "")
-	bindInt64("WT_STORAGE_TEMP_BUDGET_MB", "storage-temp-budget-mb", "global SQLite temp directory budget in MiB (0 = unlimited)", storageTempBudgetMB, defaultStorageTempBudgetMB)
+
+	tempBudgetMB := int64(defaultStorageTempBudgetMB)
+
+	// envInt64 treats 0 as invalid, but here it means unlimited.
+	if env("WT_STORAGE_TEMP_BUDGET_MB", "") == "0" {
+		tempBudgetMB = 0
+	}
+
+	bindInt64("WT_STORAGE_TEMP_BUDGET_MB", "storage-temp-budget-mb", "global SQLite temp directory budget in MiB (0 = unlimited)", storageTempBudgetMB, tempBudgetMB)
 }
 
 // resolveConfigPaths turns the configured directories into absolute paths and creates them.
