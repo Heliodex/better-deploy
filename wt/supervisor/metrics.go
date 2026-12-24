@@ -60,11 +60,22 @@ func (m *metrics) beginRequest(app string) {
 	m.mu.Unlock()
 }
 
+// metricMethod keeps the method label to a fixed set, because clients can send any token as a method.
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace:
+		return method
+	}
+
+	return "OTHER"
+}
+
 func (m *metrics) endRequest(app, method string, status int, duration time.Duration) {
 	if m == nil {
 		return
 	}
 
+	method = metricMethod(method)
 	statusText := strconv.Itoa(status)
 
 	m.mu.Lock()
