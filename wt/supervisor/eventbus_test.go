@@ -245,3 +245,43 @@ func TestEventBusDisconnectsSlowSubscriber(t *testing.T) {
 		t.Fatalf("gap = %v, replay = %v", gap, replay)
 	}
 }
+
+func TestStreamsRejectInvalidParametersBeforeStarting(t *testing.T) {
+	t.Parallel()
+
+	s := testSupervisor()
+	s.bus = newEventBus()
+	a := &app{
+		name: "demo",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/logs" {
+			s.handleLogStream(w, r, a)
+			return
+		}
+
+		s.handleAppEvents(w, r, a)
+	}))
+
+	defer server.Close()
+
+	for _, target := range []string{"/v1/events?since=x", "/v1/events?topic=a%0Ab", "/logs?level=loud"} {
+		req, err := http.NewRequest(http.MethodGet, server.URL+target, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Authorization", "Bearer secret")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusBadRequest || strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+			t.Errorf("%s = %d %s", target, resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+	}
+}

@@ -81,12 +81,6 @@ func (s *supervisor) handleAppEvents(w http.ResponseWriter, r *http.Request, a *
 		return
 	}
 
-	stream, ok := newSSEStream(w, "no-cache")
-	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming unsupported")
-		return
-	}
-
 	topic := strings.TrimSpace(r.URL.Query().Get("topic"))
 	if len(topic) > eventMaxTopic || strings.ContainsAny(topic, "\x00\r\n") {
 		writeError(w, http.StatusBadRequest, "invalid topic")
@@ -107,6 +101,12 @@ func (s *supervisor) handleAppEvents(w http.ResponseWriter, r *http.Request, a *
 		if parsed, err := strconv.ParseInt(value, 10, 64); err == nil && parsed >= 0 {
 			since = &parsed
 		}
+	}
+
+	stream, ok := newSSEStream(w, "no-cache")
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
 	}
 
 	sub, replay, oldest, gap := s.bus.subscribe(a.name, topic, since)

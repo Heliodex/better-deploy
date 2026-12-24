@@ -155,22 +155,7 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 		return
 	}
 
-	stream, ok := newSSEStream(w, "no-cache")
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-
-	send := func(message logStreamMessage) bool {
-		data, err := json.Marshal(message, jsontext.AllowInvalidUTF8(true))
-		if err != nil {
-			return false
-		}
-
-		return stream.data(data)
-	}
 	filter, ok := logFilterParam(w, r)
-
 	if !ok {
 		return
 	}
@@ -184,13 +169,28 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 
 		backlog, err = a.logs.tailFiltered(tail, filter)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 
 		messages = a.logs.subscribe()
 
 		defer a.logs.unsubscribe(messages)
+	}
+
+	stream, ok := newSSEStream(w, "no-cache")
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	send := func(message logStreamMessage) bool {
+		data, err := json.Marshal(message, jsontext.AllowInvalidUTF8(true))
+		if err != nil {
+			return false
+		}
+
+		return stream.data(data)
 	}
 
 	if !send(logStreamMessage{
