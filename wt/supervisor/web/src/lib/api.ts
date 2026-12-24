@@ -36,6 +36,7 @@ const appInfoSchema = object({
 	pid: optional(pipe(number(), integer())),
 	port: pipe(number(), integer(), minValue(0)),
 	ready: optional(boolean()),
+	runtime: optional(picklist(["wasm", "native"])),
 	sampledAt: pipe(string(), minLength(1)),
 	startedAt: pipe(string(), minLength(1)),
 	status: picklist(["running", "stopped", "unhealthy", "restarting"]),

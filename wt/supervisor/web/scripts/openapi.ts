@@ -27,7 +27,8 @@ for (const [name, schema] of Object.entries(responseContracts)) {
 
 const output = `${Bun.YAML.stringify(document, null, 2)}\n`
 if (check) {
-	if (output !== raw) throw new Error("openapi.yaml is stale; run bun run contract")
+	// Compare the parsed documents, because quoting differs between Bun versions.
+	if (!Bun.deepEquals(document, Bun.YAML.parse(raw))) throw new Error("openapi.yaml is stale; run bun run contract")
 
 	console.log("openapi.yaml matches the panel schemas")
 } else {
