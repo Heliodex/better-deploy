@@ -4,8 +4,10 @@ package main
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +21,13 @@ type (
 
 	durationStat struct {
 		count, nanos uint64
+	}
+
+	// metricKey is one series of a labelled family.
+	metricKey interface {
+		comparable
+
+		labels() string
 	}
 
 	outcomeKey struct {
@@ -199,6 +208,17 @@ func prometheusLabel(value string) string {
 	return value
 }
 
+// promLabels renders name and value pairs as Prometheus labels.
+func promLabels(pairs ...string) string {
+	labels := make([]string, 0, len(pairs)/2)
+
+	for pair := range slices.Chunk(pairs, 2) {
+		labels = append(labels, pair[0]+`="`+prometheusLabel(pair[1])+`"`)
+	}
+
+	return strings.Join(labels, ",")
+}
+
 // writeMetric appends one metric sample with optional labels.
 func writeMetric(builder *strings.Builder, name, labels, value string) {
 	builder.WriteString(name)
@@ -224,7 +244,7 @@ func (m *metrics) renderApps(builder *strings.Builder, s *supervisor) {
 	for _, a := range s.allApps() {
 		cpu, memory, _ := a.resourceStats()
 		_, ready := a.servingState()
-		labels := fmt.Sprintf(`app="%s"`, prometheusLabel(a.name))
+		labels := promLabels("app", a.name)
 
 		writeMetric(builder, "wt_app_cpu_percent", labels, fmt.Sprintf("%.3f", cpu))
 		writeMetric(builder, "wt_app_memory_bytes", labels, strconv.FormatInt(memory, 10))
@@ -240,154 +260,68 @@ func (m *metrics) renderApps(builder *strings.Builder, s *supervisor) {
 	}
 }
 
+func (k durationMetricKey) labels() string {
+	return promLabels("app", k.app, "method", k.method)
+}
+
+func (k outcomeKey) labels() string {
+	return promLabels("app", k.app, "action", k.action, "result", k.result)
+}
+
+func (k requestMetricKey) labels() string {
+	return promLabels("app", k.app, "method", k.method, "status", k.status)
+}
+
+func (k storageDurationKey) labels() string {
+	return promLabels("app", k.app, "pool", k.pool)
+}
+
+func (k storageMetricKey) labels() string {
+	return promLabels("app", k.app, "pool", k.pool, "result", k.result)
+}
+
+// sortedSeries yields a family's label sets in order with their values.
+func sortedSeries[K metricKey, V any](values map[K]V) iter.Seq2[string, V] {
+	return func(yield func(string, V) bool) {
+		series := make(map[string]V, len(values))
+
+		for key, value := range values {
+			series[key.labels()] = value
+		}
+
+		for _, labels := range slices.Sorted(maps.Keys(series)) {
+			if !yield(labels, series[labels]) {
+				return
+			}
+		}
+	}
+}
+
+// writeCounters writes one counter family; the caller holds m.mu.
+func writeCounters[K metricKey](builder *strings.Builder, name, help string, values map[K]uint64) {
+	fmt.Fprintf(builder, "# HELP %s %s\n# TYPE %s counter\n", name, help, name)
+
+	for labels, value := range sortedSeries(values) {
+		writeMetric(builder, name, labels, strconv.FormatUint(value, 10))
+	}
+}
+
+// writeDurations writes one summary family; the caller holds m.mu.
+func writeDurations[K metricKey](builder *strings.Builder, name, help string, values map[K]durationStat) {
+	fmt.Fprintf(builder, "# HELP %s %s\n# TYPE %s summary\n", name, help, name)
+
+	for labels, stat := range sortedSeries(values) {
+		writeMetric(builder, name+"_sum", labels, fmt.Sprintf("%.6f", float64(stat.nanos)/float64(time.Second)))
+		writeMetric(builder, name+"_count", labels, strconv.FormatUint(stat.count, 10))
+	}
+}
+
 // renderInflight writes the current in-flight gauge; the caller holds m.mu.
 func (m *metrics) renderInflight(builder *strings.Builder) {
 	builder.WriteString("# HELP wt_inflight_requests Requests currently being proxied.\n# TYPE wt_inflight_requests gauge\n")
 
-	inflightKeys := make([]string, 0, len(m.inflight))
-
-	for app := range m.inflight {
-		inflightKeys = append(inflightKeys, app)
-	}
-
-	sort.Strings(inflightKeys)
-
-	for _, app := range inflightKeys {
-		writeMetric(builder, "wt_inflight_requests", fmt.Sprintf(`app="%s"`, prometheusLabel(app)), strconv.FormatInt(m.inflight[app], 10))
-	}
-}
-
-// renderRequests writes request counters; the caller holds m.mu.
-//
-//nolint:dupl // Request and storage renderers use different key types.
-func (m *metrics) renderRequests(builder *strings.Builder) {
-	builder.WriteString("# HELP wt_requests_total Proxied requests by app, method and status.\n# TYPE wt_requests_total counter\n")
-
-	requestKeys := make([]requestMetricKey, 0, len(m.requests))
-
-	for key := range m.requests {
-		requestKeys = append(requestKeys, key)
-	}
-
-	sort.Slice(requestKeys, func(i, j int) bool {
-		if requestKeys[i].app != requestKeys[j].app {
-			return requestKeys[i].app < requestKeys[j].app
-		}
-
-		if requestKeys[i].method != requestKeys[j].method {
-			return requestKeys[i].method < requestKeys[j].method
-		}
-
-		return requestKeys[i].status < requestKeys[j].status
-	})
-
-	for _, key := range requestKeys {
-		writeMetric(builder, "wt_requests_total", fmt.Sprintf(`app="%s",method="%s",status="%s"`, prometheusLabel(key.app), prometheusLabel(key.method), prometheusLabel(key.status)), strconv.FormatUint(m.requests[key], 10))
-	}
-}
-
-// renderStorage writes storage operation counters; the caller holds m.mu.
-//
-//nolint:dupl // Request and storage renderers use different key types.
-func (m *metrics) renderStorage(builder *strings.Builder) {
-	builder.WriteString("# HELP wt_storage_operations_total Storage operations by app, pool and result.\n# TYPE wt_storage_operations_total counter\n")
-
-	storageKeys := make([]storageMetricKey, 0, len(m.storage))
-
-	for key := range m.storage {
-		storageKeys = append(storageKeys, key)
-	}
-
-	sort.Slice(storageKeys, func(i, j int) bool {
-		if storageKeys[i].app != storageKeys[j].app {
-			return storageKeys[i].app < storageKeys[j].app
-		}
-
-		if storageKeys[i].pool != storageKeys[j].pool {
-			return storageKeys[i].pool < storageKeys[j].pool
-		}
-
-		return storageKeys[i].result < storageKeys[j].result
-	})
-
-	for _, key := range storageKeys {
-		writeMetric(builder, "wt_storage_operations_total", fmt.Sprintf(`app="%s",pool="%s",result="%s"`, prometheusLabel(key.app), prometheusLabel(key.pool), prometheusLabel(key.result)), strconv.FormatUint(m.storage[key], 10))
-	}
-}
-
-// writeDurationSummary writes one summary family with its series sorted by less; the caller holds m.mu.
-func writeDurationSummary[K comparable](builder *strings.Builder, name, help string, stats map[K]durationStat, less func(a, b K) bool, labels func(key K) string) {
-	fmt.Fprintf(builder, "# HELP %s %s\n# TYPE %s summary\n", name, help, name)
-
-	keys := make([]K, 0, len(stats))
-
-	for key := range stats {
-		keys = append(keys, key)
-	}
-
-	sort.Slice(keys, func(i, j int) bool {
-		return less(keys[i], keys[j])
-	})
-
-	for _, key := range keys {
-		stat := stats[key]
-		seriesLabels := labels(key)
-
-		writeMetric(builder, name+"_sum", seriesLabels, fmt.Sprintf("%.6f", float64(stat.nanos)/float64(time.Second)))
-		writeMetric(builder, name+"_count", seriesLabels, strconv.FormatUint(stat.count, 10))
-	}
-}
-
-// renderDurations writes request duration summaries; the caller holds m.mu.
-func (m *metrics) renderDurations(builder *strings.Builder) {
-	writeDurationSummary(builder, "wt_request_duration_seconds", "Proxied request duration.", m.durations, func(a, b durationMetricKey) bool {
-		if a.app != b.app {
-			return a.app < b.app
-		}
-
-		return a.method < b.method
-	}, func(key durationMetricKey) string {
-		return fmt.Sprintf(`app="%s",method="%s"`, prometheusLabel(key.app), prometheusLabel(key.method))
-	})
-}
-
-// renderStorageDurations writes storage duration summaries; the caller holds m.mu.
-func (m *metrics) renderStorageDurations(builder *strings.Builder) {
-	writeDurationSummary(builder, "wt_storage_operation_duration_seconds", "Storage operation duration.", m.storageDur, func(a, b storageDurationKey) bool {
-		if a.app != b.app {
-			return a.app < b.app
-		}
-
-		return a.pool < b.pool
-	}, func(key storageDurationKey) string {
-		return fmt.Sprintf(`app="%s",pool="%s"`, prometheusLabel(key.app), prometheusLabel(key.pool))
-	})
-}
-
-// writeOutcomes writes one counter family from an outcome map.
-func writeOutcomes(builder *strings.Builder, name, help string, values map[outcomeKey]uint64) {
-	fmt.Fprintf(builder, "# HELP %s %s\n# TYPE %s counter\n", name, help, name)
-
-	keys := make([]outcomeKey, 0, len(values))
-
-	for key := range values {
-		keys = append(keys, key)
-	}
-
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].app != keys[j].app {
-			return keys[i].app < keys[j].app
-		}
-
-		if keys[i].action != keys[j].action {
-			return keys[i].action < keys[j].action
-		}
-
-		return keys[i].result < keys[j].result
-	})
-
-	for _, key := range keys {
-		writeMetric(builder, name, fmt.Sprintf(`app="%s",action="%s",result="%s"`, prometheusLabel(key.app), prometheusLabel(key.action), prometheusLabel(key.result)), strconv.FormatUint(values[key], 10))
+	for _, app := range slices.Sorted(maps.Keys(m.inflight)) {
+		writeMetric(builder, "wt_inflight_requests", promLabels("app", app), strconv.FormatInt(m.inflight[app], 10))
 	}
 }
 
@@ -396,14 +330,14 @@ func (m *metrics) render(s *supervisor) string {
 	var builder strings.Builder
 
 	m.mu.Lock()
-	m.renderRequests(&builder)
-	m.renderDurations(&builder)
+	writeCounters(&builder, "wt_requests_total", "Proxied requests by app, method and status.", m.requests)
+	writeDurations(&builder, "wt_request_duration_seconds", "Proxied request duration.", m.durations)
 	m.renderInflight(&builder)
-	m.renderStorage(&builder)
-	m.renderStorageDurations(&builder)
-	writeOutcomes(&builder, "wt_deploy_total", "Deploy and rollback outcomes.", m.deploys)
-	writeOutcomes(&builder, "wt_backup_total", "Backup actions by outcome.", m.backups)
-	writeOutcomes(&builder, "wt_jobs_total", "Job outcomes.", m.jobs)
+	writeCounters(&builder, "wt_storage_operations_total", "Storage operations by app, pool and result.", m.storage)
+	writeDurations(&builder, "wt_storage_operation_duration_seconds", "Storage operation duration.", m.storageDur)
+	writeCounters(&builder, "wt_deploy_total", "Deploy and rollback outcomes.", m.deploys)
+	writeCounters(&builder, "wt_backup_total", "Backup actions by outcome.", m.backups)
+	writeCounters(&builder, "wt_jobs_total", "Job outcomes.", m.jobs)
 	m.mu.Unlock()
 	m.renderApps(&builder, s)
 
