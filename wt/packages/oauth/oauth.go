@@ -416,10 +416,7 @@ func (c *Client) Exchange(ctx context.Context, code, redirectURI, verifier strin
 		"redirect_uri": {redirectURI},
 	}
 
-	var (
-		username string
-		password string
-	)
+	var username, password string
 
 	if c.cfg.ClientSecret != "" {
 		username, password = c.cfg.ClientID, c.cfg.ClientSecret
