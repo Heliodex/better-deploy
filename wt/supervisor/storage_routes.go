@@ -57,8 +57,8 @@ func readStorageBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(storageBodyTimeout))
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStorageBody))
 
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStorageBody))
 	if err == nil {
 		_ = controller.SetReadDeadline(time.Time{})
 

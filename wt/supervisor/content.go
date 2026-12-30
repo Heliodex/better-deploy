@@ -116,8 +116,8 @@ func (c *contentStore) putFile(source string) (string, int64, bool, error) {
 	}
 
 	name := temp.Name()
-	src, err := os.Open(source)
 
+	src, err := os.Open(source)
 	if err != nil {
 		_ = temp.Close()
 		_ = os.Remove(name)

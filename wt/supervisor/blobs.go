@@ -239,8 +239,8 @@ func (s *supervisor) blobOverQuota(a *app) bool {
 // verifyBlobURL checks the expiry, action and HMAC signature of a signed blob URL.
 func (s *supervisor) verifyBlobURL(r *http.Request, a *app, method, digest string, maxBytes int64, contentType string) error {
 	value := r.URL.Query().Get("exp")
-	expires, err := strconv.ParseInt(value, 10, 64)
 
+	expires, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		return errBlobInvalid
 	}
@@ -511,8 +511,8 @@ func (s *supervisor) handleBlobUpload(w http.ResponseWriter, r *http.Request, a 
 	}
 
 	expires := time.Now().Add(time.Hour)
-	url, err := s.blobs.downloadURL(a.name, info.Digest, expires)
 
+	url, err := s.blobs.downloadURL(a.name, info.Digest, expires)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -50,10 +50,10 @@ func (o Outbox) lease() time.Duration {
 // claimRecord moves a pending message to sending under a lease. It reports false when another worker claimed it first.
 func (o Outbox) claimRecord(ctx context.Context, client *storage.Client, table string, record Record) (bool, error) {
 	now := o.now()
+
 	claim, err := client.Exec(ctx, fmt.Sprintf(`update %s
 		set status = 'sending', attempts = attempts + 1, lease_until = ?
 		where id = ? and status = 'pending' and attempts = ? and next_attempt_at <= ?`, table), now.Add(o.lease()).Format(timeFormat), record.ID, record.Attempts, now.Format(timeFormat))
-
 	if err != nil {
 		return false, err
 	}

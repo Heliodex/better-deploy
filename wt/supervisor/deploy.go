@@ -284,8 +284,8 @@ func extractTarGz(src, dst string) error {
 
 func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archiveCleanup func(), appsDir string) (dir string, cleanup func(), ok bool) {
 	cleanup = archiveCleanup
-	uploadDir, err := os.MkdirTemp(appsDir, "."+name+".upload-")
 
+	uploadDir, err := os.MkdirTemp(appsDir, "."+name+".upload-")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "create upload directory")
 		return "", cleanup, false
@@ -307,8 +307,8 @@ func extractBundleArchive(w http.ResponseWriter, name, archiveName string, archi
 
 func receiveBundleArchive(w http.ResponseWriter, file io.Reader, appsDir string) (archiveName string, cleanup func(), ok bool) {
 	cleanup = func() {}
-	archive, err := os.CreateTemp(appsDir, ".upload-*.tar.gz")
 
+	archive, err := os.CreateTemp(appsDir, ".upload-*.tar.gz")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "create temp file")
 		return "", cleanup, false
@@ -573,7 +573,6 @@ func (s *supervisor) receiveBundle(w http.ResponseWriter, r *http.Request, name 
 	}
 
 	cfg, err = readAppConfig(dir, name, s.cfg.domain, s.cfg.tenantMode)
-
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return "", appConfig{}, cleanup, false

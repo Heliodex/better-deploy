@@ -46,8 +46,8 @@ func callSchedule(ctx context.Context, client *http.Client, method, target, labe
 		Name: label,
 		LastRun: time.Now().UTC(),
 	}
-	request, err := http.NewRequestWithContext(ctx, method, target, nil)
 
+	request, err := http.NewRequestWithContext(ctx, method, target, nil)
 	if err != nil {
 		run.Error = err.Error()
 

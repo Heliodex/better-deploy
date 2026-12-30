@@ -516,10 +516,10 @@ func loadIndex(ctx context.Context, q, tag string, page int) (indexData, error) 
 
 	offset := (page - 1) * pageSize
 	listArgs := slices.Concat(args, []any{pageSize, offset})
+
 	rows, err := store.Query(ctx, `select `+linkColumns+` from links l `+linkFilter+`
 		order by l.created_at desc, l.id desc
 		limit ? offset ?`, listArgs...)
-
 	if err != nil {
 		return indexData{}, err
 	}

@@ -12,8 +12,8 @@ import (
 // The namespace root has no dynamic loader, so a cgo or otherwise dynamically linked binary cannot start there.
 func ensureNativeArtifact(dir string) error {
 	path := filepath.Join(dir, "main")
-	info, err := os.Stat(path)
 
+	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("native app: read main: %w", err)
 	}

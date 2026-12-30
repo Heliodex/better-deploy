@@ -469,8 +469,8 @@ func (s *storageServer) logChanges(app string, changes []storageChange) {
 		}
 
 		change = trimChange(change)
-		line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
 
+		line, err := json.Marshal(change, jsontext.AllowInvalidUTF8(true))
 		if err != nil {
 			continue
 		}

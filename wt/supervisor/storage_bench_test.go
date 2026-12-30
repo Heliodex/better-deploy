@@ -99,8 +99,8 @@ func BenchmarkSQLiteQueryConfiguredConn(b *testing.B) {
 	seedStorageDB(b, db)
 
 	ctx := context.Background()
-	conn, err := db.Conn(ctx)
 
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		b.Fatal(err)
 	}

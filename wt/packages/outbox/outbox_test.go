@@ -143,8 +143,8 @@ func testOutbox(t *testing.T) (*Outbox, *storage.Client, *time.Time) {
 			return now
 		},
 	}
-	schema, err := box.Schema()
 
+	schema, err := box.Schema()
 	if err != nil {
 		t.Fatal(err)
 	}

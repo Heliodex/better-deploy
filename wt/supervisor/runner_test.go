@@ -334,8 +334,8 @@ func startTestRunner(t *testing.T) (*runnerClient, *os.File, string) {
 
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "runner.sock")
-	read, write, err := os.Pipe()
 
+	read, write, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,8 +351,8 @@ func startTestRunner(t *testing.T) (*runnerClient, *os.File, string) {
 	}
 
 	_ = read.Close()
-	client, _, _, err := dialRunner(socket, 5*time.Second)
 
+	client, _, _, err := dialRunner(socket, 5*time.Second)
 	if err != nil {
 		_ = write.Close()
 		_ = cmd.Process.Kill()

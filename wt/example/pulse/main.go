@@ -268,8 +268,8 @@ func probe(ctx context.Context, target string) check {
 	entry := check{
 		CheckedAt: time.Now().UTC().Format(app.TimestampFormat),
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		entry.Error = "invalid request"
 

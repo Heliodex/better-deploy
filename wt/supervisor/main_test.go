@@ -62,8 +62,8 @@ func TestDrainApp(t *testing.T) {
 // TestExtractTarGzRejectsOverflowingSize covers a declared size that would wrap the running total past the limit.
 func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "bomb.tar.gz")
-	file, err := os.Create(archive)
 
+	file, err := os.Create(archive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,8 +169,8 @@ func TestHandleProxyLogsRequest(t *testing.T) {
 	}
 
 	s := testSupervisor()
-	logs, err := newAppLog(t.TempDir())
 
+	logs, err := newAppLog(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,6 @@ func TestMain(m *testing.M) {
 		err = http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		}))
-
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

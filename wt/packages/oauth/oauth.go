@@ -105,8 +105,8 @@ func (c *Client) Config() Config {
 // requestAuth is request with optional HTTP Basic client authentication.
 func (c *Client) requestAuth(ctx context.Context, method, target string, body io.Reader, contentType, username, password string) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
-	req, err := http.NewRequestWithContext(ctx, method, target, body)
 
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		cancel()
 		return nil, err

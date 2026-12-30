@@ -468,8 +468,8 @@ func archiveData(src, dst string) error {
 
 	gz := gzip.NewWriter(file)
 	tw := tar.NewWriter(gz)
-	err = walkData(tw, src)
 
+	err = walkData(tw, src)
 	if err == nil {
 		err = tw.Close()
 	}

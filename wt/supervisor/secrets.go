@@ -291,8 +291,8 @@ func newSecretStore(dir string) (*secretStore, error) {
 		current: map[string]map[string]string{},
 		history: map[string]map[string]struct{}{},
 	}
-	entries, err := os.ReadDir(dir)
 
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read secret dir: %w", err)
 	}
@@ -314,8 +314,8 @@ func newSecretStore(dir string) (*secretStore, error) {
 		}
 
 		path := filepath.Join(dir, name)
-		data, err := os.ReadFile(path)
 
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("read secrets for %s: %w", app, err)
 		}

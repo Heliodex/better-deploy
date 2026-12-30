@@ -106,8 +106,8 @@ func staticTestBinary(t *testing.T) string {
 
 func TestEnsureNativeArtifact(t *testing.T) {
 	dir := t.TempDir()
-	self, err := os.ReadFile(staticTestBinary(t))
 
+	self, err := os.ReadFile(staticTestBinary(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,8 +174,8 @@ func TestNativeNamespacePlan(t *testing.T) {
 			wasmtime: "wasmtime",
 		},
 	}
-	plan, err := s.buildNamespacePlan(a, filepath.Join(state, ".ns", "demo"), false)
 
+	plan, err := s.buildNamespacePlan(a, filepath.Join(state, ".ns", "demo"), false)
 	if err != nil {
 		t.Fatal(err)
 	}

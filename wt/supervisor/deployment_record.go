@@ -131,8 +131,8 @@ func (m *deploymentManager) recordAt(app, id string, previous deploymentInfo, so
 	defer os.RemoveAll(temp)
 
 	artifact, _ := readArtifact(source)
-	record, static, total, err := m.stageDeployment(app, source, temp)
 
+	record, static, total, err := m.stageDeployment(app, source, temp)
 	if err != nil {
 		return deploymentInfo{}, err
 	}

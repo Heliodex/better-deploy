@@ -148,8 +148,8 @@ func recoverRollbacks(stateDir string, backups *backupManager) error {
 		}
 
 		path := filepath.Join(dir, entry.Name())
-		data, err := os.ReadFile(path)
 
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}

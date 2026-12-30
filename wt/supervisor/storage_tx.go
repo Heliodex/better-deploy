@@ -115,8 +115,8 @@ func (s *storageServer) writeTransaction(ctx context.Context, app string, fn fun
 
 	err := s.withWriteConn(ctx, app, func(conn *sql.Conn, changes *rowChangeCollector) error {
 		collector = changes
-		tx, err := conn.BeginTx(ctx, nil)
 
+		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}

@@ -155,7 +155,6 @@ func (a *blobApp) handleListFiles(w http.ResponseWriter, r *http.Request) {
 		}
 
 		item, err = a.record(item)
-
 		if err != nil {
 			app.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -222,7 +221,6 @@ func (a *blobApp) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	var remaining int
 
 	err = a.store.QueryRow(r.Context(), `select count(*) from files where digest = ?`, digest).Scan(&remaining)
-
 	if err != nil {
 		app.Errorf("count files using blob %s: %v", digest, err)
 	}

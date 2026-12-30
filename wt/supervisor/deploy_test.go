@@ -93,8 +93,8 @@ func deployQueued(t *testing.T, s *supervisor, name, archive, query string, head
 	var body bytes.Buffer
 
 	form := multipart.NewWriter(&body)
-	part, err := form.CreateFormFile("artifact", "app.tar.gz")
 
+	part, err := form.CreateFormFile("artifact", "app.tar.gz")
 	if err != nil {
 		t.Fatal(err)
 	}

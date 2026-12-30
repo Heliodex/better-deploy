@@ -329,8 +329,8 @@ func writeStorageTestError(w http.ResponseWriter, status int, message, code stri
 // readStorageTestJSON decodes a bounded JSON body and writes a 400 on failure.
 func readStorageTestJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
-	data, err := io.ReadAll(r.Body)
 
+	data, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeStorageTestError(w, http.StatusBadRequest, err.Error(), "invalid")
 		return false
@@ -499,7 +499,6 @@ func (s *TestServer) handleBatch(w http.ResponseWriter, r *http.Request) {
 
 	for i, statement := range request.Statements {
 		results[i], err = testExec(r.Context(), tx, statement)
-
 		if err != nil {
 			_ = tx.Rollback()
 
@@ -783,8 +782,8 @@ func (s *TestServer) handle(w http.ResponseWriter, r *http.Request) {
 // NewTestServer starts an isolated in-memory storage service. Call Close when the test finishes.
 func NewTestServer() (*TestServer, error) {
 	dsn := fmt.Sprintf("file:storage-test-%d?mode=memory&cache=shared&_pragma=foreign_keys(1)", testServerSequence.Add(1))
-	db, err := sql.Open("sqlite", dsn)
 
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}

@@ -177,8 +177,8 @@ func (s *supervisor) pruneArtifactCache(keep string) {
 	}
 
 	dir := filepath.Join(s.artifactCacheDir(), "cwasm")
-	entries, err := os.ReadDir(dir)
 
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
@@ -384,8 +384,8 @@ func (s *supervisor) importCachedArtifact(src string, key artifactKey) (string, 
 // wasmFileInfo hashes main.wasm and reports its size.
 func wasmFileInfo(dir string) (string, int64, error) {
 	path := filepath.Join(dir, "main.wasm")
-	info, err := os.Stat(path)
 
+	info, err := os.Stat(path)
 	if err != nil {
 		return "", 0, err
 	}

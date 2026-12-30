@@ -333,7 +333,6 @@ func TestResetNamespaceRoots(t *testing.T) {
 	}
 
 	info, err = os.Stat(filepath.Join(dir, ".ns"))
-
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,8 +81,8 @@ func (s *supervisor) handleAppBlobGC(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	cutoff := time.Now().Add(-duration)
-	deleted, err := s.blobs.gc(name, cutoff, keep, request.DryRun)
 
+	deleted, err := s.blobs.gc(name, cutoff, keep, request.DryRun)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

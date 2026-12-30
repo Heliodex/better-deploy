@@ -158,8 +158,8 @@ func (m *backupManager) importSnapshot(app, src string) (backupInfo, error) {
 
 	now := time.Now().UTC()
 	name, now := m.backupName(app, now)
-	path, dataPath, err := m.placeImportedSnapshot(app, name, database, archive)
 
+	path, dataPath, err := m.placeImportedSnapshot(app, name, database, archive)
 	if err != nil {
 		return backupInfo{}, err
 	}
