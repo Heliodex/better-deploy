@@ -125,7 +125,7 @@ func (a *app) statusLocked() string {
 }
 
 // handleHealthz is the liveness probe: it stays 200 while the process can serve HTTP at all.
-func (s *supervisor) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+func (*supervisor) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 

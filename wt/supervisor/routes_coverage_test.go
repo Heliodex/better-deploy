@@ -165,8 +165,8 @@ func TestOpenAPIDocumentsRoutes(t *testing.T) {
 	for line := range strings.SplitSeq(string(data), "\n") {
 		trimmed := strings.TrimSpace(line)
 
-		if strings.HasPrefix(line, "  /") || strings.HasPrefix(line, "  \"/") {
-			raw := strings.Trim(strings.TrimSuffix(trimmed, ":"), "\"")
+		if strings.HasPrefix(line, "  /") || strings.HasPrefix(line, `  "/`) {
+			raw := strings.Trim(strings.TrimSuffix(trimmed, ":"), `"`)
 			path = normaliseRoutePath(raw)
 
 			continue

@@ -271,10 +271,26 @@ func TestServePrecompressedStatic(t *testing.T) {
 	for _, test := range []struct {
 		accept, body, encoding string
 	}{
-		{"br, gzip", "br-app", "br"},
-		{"gzip", "gz-app", "gzip"},
-		{"gzip;q=0, br;q=1", "br-app", "br"},
-		{"identity", "console.log('app')", ""},
+		{
+			accept: "br, gzip",
+			body: "br-app",
+			encoding: "br",
+		},
+		{
+			accept: "gzip",
+			body: "gz-app",
+			encoding: "gzip",
+		},
+		{
+			accept: "gzip;q=0, br;q=1",
+			body: "br-app",
+			encoding: "br",
+		},
+		{
+			accept: "identity",
+			body: "console.log('app')",
+			encoding: "",
+		},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "http://demo.localhost/_app/immutable/app.js", nil)
 
@@ -305,17 +321,83 @@ func TestServeStaticFiles(t *testing.T) {
 		path, accept, body, cache string
 		served bool
 	}{
-		{"/", "text/html", "<html>spa</html>", "no-cache", true},
-		{"/_app/immutable/app.js", "*/*", "console.log('app')", "public, max-age=31536000, immutable", true},
-		{"/assets/logo.svg", "image/svg+xml", "<svg></svg>", "no-cache", true},
-		{"/auth/callback/", "text/html", "<html>callback</html>", "no-cache", true},
-		{"/auth/callback/", "*/*", "<html>callback</html>", "no-cache", true},
-		{"/about", "text/html", "<html>about</html>", "no-cache", true},
-		{"/about/", "text/html", "<html>about</html>", "no-cache", true},
-		{"/about", "*/*", "<html>about</html>", "no-cache", true},
-		{"/about.html", "text/html", "<html>about</html>", "no-cache", true},
-		{"/missing", "text/html", "<html>spa</html>", "no-cache", true},
-		{"/api/notes", "*/*", "", "", false},
+		{
+			path: "/",
+			accept: "text/html",
+			body: "<html>spa</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/_app/immutable/app.js",
+			accept: "*/*",
+			body: "console.log('app')",
+			cache: "public, max-age=31536000, immutable",
+			served: true,
+		},
+		{
+			path: "/assets/logo.svg",
+			accept: "image/svg+xml",
+			body: "<svg></svg>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/auth/callback/",
+			accept: "text/html",
+			body: "<html>callback</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/auth/callback/",
+			accept: "*/*",
+			body: "<html>callback</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/about",
+			accept: "text/html",
+			body: "<html>about</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/about/",
+			accept: "text/html",
+			body: "<html>about</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/about",
+			accept: "*/*",
+			body: "<html>about</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/about.html",
+			accept: "text/html",
+			body: "<html>about</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/missing",
+			accept: "text/html",
+			body: "<html>spa</html>",
+			cache: "no-cache",
+			served: true,
+		},
+		{
+			path: "/api/notes",
+			accept: "*/*",
+			body: "",
+			cache: "",
+			served: false,
+		},
 	}
 
 	for _, tc := range cases {
@@ -363,10 +445,30 @@ func TestServeStaticRespectsServerPages(t *testing.T) {
 		path, accept, body string
 		served bool
 	}{
-		{"/", "text/html", "", false},
-		{"/about", "*/*", "<html>about</html>", true},
-		{"/home", "text/html", "", false},
-		{"/_app/immutable/app.js", "*/*", "console.log('app')", true},
+		{
+			path: "/",
+			accept: "text/html",
+			body: "",
+			served: false,
+		},
+		{
+			path: "/about",
+			accept: "*/*",
+			body: "<html>about</html>",
+			served: true,
+		},
+		{
+			path: "/home",
+			accept: "text/html",
+			body: "",
+			served: false,
+		},
+		{
+			path: "/_app/immutable/app.js",
+			accept: "*/*",
+			body: "console.log('app')",
+			served: true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -406,14 +508,54 @@ func TestServeStaticRespectsServerPaths(t *testing.T) {
 		path, accept, body string
 		served bool
 	}{
-		{"/auth/login", "text/html", "", false},
-		{"/auth/login", "*/*", "", false},
-		{"/auth/callback/", "text/html", "<html>callback</html>", true},
-		{"/admin/page", "text/html", "<html>admin</html>", true},
-		{"/admin/page/", "text/html", "<html>admin</html>", true},
-		{"/admin/missing", "text/html", "", false},
-		{"/assets/logo.svg", "image/svg+xml", "<svg></svg>", true},
-		{"/authentic", "text/html", "<html>spa</html>", true},
+		{
+			path: "/auth/login",
+			accept: "text/html",
+			body: "",
+			served: false,
+		},
+		{
+			path: "/auth/login",
+			accept: "*/*",
+			body: "",
+			served: false,
+		},
+		{
+			path: "/auth/callback/",
+			accept: "text/html",
+			body: "<html>callback</html>",
+			served: true,
+		},
+		{
+			path: "/admin/page",
+			accept: "text/html",
+			body: "<html>admin</html>",
+			served: true,
+		},
+		{
+			path: "/admin/page/",
+			accept: "text/html",
+			body: "<html>admin</html>",
+			served: true,
+		},
+		{
+			path: "/admin/missing",
+			accept: "text/html",
+			body: "",
+			served: false,
+		},
+		{
+			path: "/assets/logo.svg",
+			accept: "image/svg+xml",
+			body: "<svg></svg>",
+			served: true,
+		},
+		{
+			path: "/authentic",
+			accept: "text/html",
+			body: "<html>spa</html>",
+			served: true,
+		},
 	}
 
 	for _, tc := range cases {

@@ -129,16 +129,16 @@ func TestDevWorkDirIsolatesPorts(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "app.json"), `{"name":"demo"}`)
 
 	first := devWorkDir(&devConfig{
-		port: 8080,
+		port: 8_080,
 	}, []string{dir})
 	if second := devWorkDir(&devConfig{
-		port: 8090,
+		port: 8_090,
 	}, []string{dir}); first == second {
 		t.Errorf("same work dir %q for two ports", first)
 	}
 
 	if devWorkDir(&devConfig{
-		port: 8080,
+		port: 8_080,
 	}, []string{dir}) != first {
 		t.Error("same port should reuse its state dir")
 	}
@@ -148,17 +148,17 @@ func TestDevWorkDirIsolatesWorkspaces(t *testing.T) {
 	root := t.TempDir()
 	dirs := []string{"a", "b"}
 	first := devWorkDir(&devConfig{
-		port: 8080,
+		port: 8_080,
 		workspace: filepath.Join(root, "one", "apps"),
 	}, dirs)
 
 	for _, cfg := range []*devConfig{
 		{
-			port: 8090,
+			port: 8_090,
 			workspace: filepath.Join(root, "one", "apps"),
 		},
 		{
-			port: 8080,
+			port: 8_080,
 			workspace: filepath.Join(root, "two", "apps"),
 		},
 	} {
@@ -197,7 +197,7 @@ func TestNormaliseDevConfig(t *testing.T) {
 			Web: "/tmp/web",
 		},
 		"large port": {
-			Port: 70000,
+			Port: 70_000,
 		},
 		"parent proxy": {
 			Proxy: []string{"/../api"},
@@ -271,7 +271,7 @@ func TestViteDevConfigCanDisableSupervisorProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(webDir, "package.json"), []byte(`{}`), privateFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "package.json"), []byte("{}"), privateFileMode); err != nil {
 		t.Fatal(err)
 	}
 
@@ -279,7 +279,7 @@ func TestViteDevConfigCanDisableSupervisorProxy(t *testing.T) {
 		Name: testAppName,
 		Dev: &appDevConfig{
 			SupervisorProxy: []string{},
-			Port: 5199,
+			Port: 5_199,
 		},
 	}
 
@@ -292,7 +292,7 @@ func TestViteDevConfigCanDisableSupervisorProxy(t *testing.T) {
 		t.Fatalf("resolveViteDev = %v, %t, %v", vite, ok, err)
 	}
 
-	if err := writeViteDevConfig(vite, 18080); err != nil {
+	if err := writeViteDevConfig(vite, 18_080); err != nil {
 		t.Fatal(err)
 	}
 
@@ -334,7 +334,7 @@ func TestViteDevConfigIncludesProxy(t *testing.T) {
 		Name: testAppName,
 		Dev: &appDevConfig{
 			Proxy: []string{"/api", "/v1"},
-			Port: 5199,
+			Port: 5_199,
 		},
 	}
 
@@ -347,11 +347,11 @@ func TestViteDevConfigIncludesProxy(t *testing.T) {
 		t.Fatalf("resolveViteDev = %v, %t, %v", vite, ok, err)
 	}
 
-	if vite.webDir != webDir || vite.port != 5199 || vite.command != "bun run dev" {
+	if vite.webDir != webDir || vite.port != 5_199 || vite.command != "bun run dev" {
 		t.Errorf("vite = %+v", vite)
 	}
 
-	if err := writeViteDevConfig(vite, 18080); err != nil {
+	if err := writeViteDevConfig(vite, 18_080); err != nil {
 		t.Fatal(err)
 	}
 
@@ -392,7 +392,7 @@ func TestViteDevConfigWithoutBase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(filepath.Join(webDir, "package.json"), []byte(`{}`), privateFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(webDir, "package.json"), []byte("{}"), privateFileMode); err != nil {
 		t.Fatal(err)
 	}
 
@@ -403,7 +403,7 @@ func TestViteDevConfigWithoutBase(t *testing.T) {
 		t.Fatalf("resolveViteDev = %v, %t, %v", vite, ok, err)
 	}
 
-	if err := writeViteDevConfig(vite, 18080); err != nil {
+	if err := writeViteDevConfig(vite, 18_080); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,31 +17,31 @@ type Tx struct {
 var errTxDone = errors.New("storage: transaction is closed")
 
 // Commit writes the session's changes and releases its connection.
-func (tx *Tx) Commit(ctx context.Context) error {
-	if tx.done {
+func (t *Tx) Commit(ctx context.Context) error {
+	if t.done {
 		return errTxDone
 	}
 
 	var resp sessionCloseResponse
 
-	if err := tx.client.post(ctx, "/v1/sessions/"+tx.id+"/commit", struct{}{}, &resp); err != nil {
+	if err := t.client.post(ctx, "/v1/sessions/"+t.id+"/commit", struct{}{}, &resp); err != nil {
 		return err
 	}
 
-	tx.done = true
+	t.done = true
 
 	return nil
 }
 
 // Exec runs one statement inside the session and returns its write counts.
-func (tx *Tx) Exec(ctx context.Context, query string, args ...any) (Result, error) {
-	if tx.done {
+func (t *Tx) Exec(ctx context.Context, query string, args ...any) (Result, error) {
+	if t.done {
 		return Result{}, errTxDone
 	}
 
 	var resp response
 
-	if err := tx.client.post(ctx, "/v1/sessions/"+tx.id+"/exec", request{
+	if err := t.client.post(ctx, "/v1/sessions/"+t.id+"/exec", request{
 		SQL: query,
 		Params: encodeParams(args),
 	}, &resp); err != nil {
@@ -55,8 +55,8 @@ func (tx *Tx) Exec(ctx context.Context, query string, args ...any) (Result, erro
 }
 
 // ExpiresAt is when the server will roll back an idle session.
-func (tx *Tx) ExpiresAt() time.Time {
-	return tx.expiresAt
+func (t *Tx) ExpiresAt() time.Time {
+	return t.expiresAt
 }
 
 // BeginTx opens a transaction session. Call Commit or Rollback, or use WithTx to run a callback and commit it.
@@ -79,14 +79,14 @@ func (c *Client) BeginTx(ctx context.Context) (*Tx, error) {
 }
 
 // Query runs one statement inside the session and returns its rows.
-func (tx *Tx) Query(ctx context.Context, query string, args ...any) (*Rows, error) {
-	if tx.done {
+func (t *Tx) Query(ctx context.Context, query string, args ...any) (*Rows, error) {
+	if t.done {
 		return nil, errTxDone
 	}
 
 	var resp response
 
-	if err := tx.client.post(ctx, "/v1/sessions/"+tx.id+"/query", request{
+	if err := t.client.post(ctx, "/v1/sessions/"+t.id+"/query", request{
 		SQL: query,
 		Params: encodeParams(args),
 	}, &resp); err != nil {
@@ -106,8 +106,8 @@ func (tx *Tx) Query(ctx context.Context, query string, args ...any) (*Rows, erro
 }
 
 // QueryRow runs a query expected to return at most one row.
-func (tx *Tx) QueryRow(ctx context.Context, query string, args ...any) *Row {
-	rows, err := tx.Query(ctx, query, args...)
+func (t *Tx) QueryRow(ctx context.Context, query string, args ...any) *Row {
+	rows, err := t.Query(ctx, query, args...)
 	if err != nil {
 		return &Row{
 			rows: &Rows{
@@ -122,16 +122,16 @@ func (tx *Tx) QueryRow(ctx context.Context, query string, args ...any) *Row {
 }
 
 // Rollback discards the session's changes and releases its connection.
-func (tx *Tx) Rollback(ctx context.Context) error {
-	if tx.done {
+func (t *Tx) Rollback(ctx context.Context) error {
+	if t.done {
 		return nil
 	}
 
-	tx.done = true
+	t.done = true
 
 	var resp sessionCloseResponse
 
-	return tx.client.post(ctx, "/v1/sessions/"+tx.id+"/rollback", struct{}{}, &resp)
+	return t.client.post(ctx, "/v1/sessions/"+t.id+"/rollback", struct{}{}, &resp)
 }
 
 // WithTx runs fn in one storage session and commits if it returns nil. A returned error rolls the transaction back.

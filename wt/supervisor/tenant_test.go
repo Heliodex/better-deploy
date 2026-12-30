@@ -75,9 +75,18 @@ func TestParseAdminListen(t *testing.T) {
 	cases := map[string]struct {
 		network, address string
 	}{
-		"127.0.0.1:8081": {"tcp", "127.0.0.1:8081"},
-		"tcp:127.0.0.1:8081": {"tcp", "127.0.0.1:8081"},
-		"unix:/tmp/wt.sock": {"unix", "/tmp/wt.sock"},
+		"127.0.0.1:8081": {
+			network: "tcp",
+			address: "127.0.0.1:8081",
+		},
+		"tcp:127.0.0.1:8081": {
+			network: "tcp",
+			address: "127.0.0.1:8081",
+		},
+		"unix:/tmp/wt.sock": {
+			network: "unix",
+			address: "/tmp/wt.sock",
+		},
 	}
 
 	for input, want := range cases {
@@ -110,17 +119,66 @@ func TestPublicAndAdminHandlersSeparateRoutes(t *testing.T) {
 		token bool
 		status int
 	}{
-		{"public apps hidden", public, http.MethodGet, "/apps", true, http.StatusNotFound},
-		{"public admin hidden", public, http.MethodGet, "/admin/", true, http.StatusNotFound},
-		{"public login hidden", public, http.MethodPost, "/login", false, http.StatusNotFound},
-		{"public health", public, http.MethodGet, "/healthz", false, http.StatusOK},
-		{"admin apps", admin, http.MethodGet, "/apps", true, http.StatusOK},
-		{"admin apps unauthenticated", admin, http.MethodGet, "/apps", false, http.StatusUnauthorized},
-		{"admin health", admin, http.MethodGet, "/healthz", false, http.StatusOK},
+		{
+			name: "public apps hidden",
+			handler: public,
+			method: http.MethodGet,
+			target: "/apps",
+			token: true,
+			status: http.StatusNotFound,
+		},
+		{
+			name: "public admin hidden",
+			handler: public,
+			method: http.MethodGet,
+			target: "/admin/",
+			token: true,
+			status: http.StatusNotFound,
+		},
+		{
+			name: "public login hidden",
+			handler: public,
+			method: http.MethodPost,
+			target: "/login",
+			token: false,
+			status: http.StatusNotFound,
+		},
+		{
+			name: "public health",
+			handler: public,
+			method: http.MethodGet,
+			target: "/healthz",
+			token: false,
+			status: http.StatusOK,
+		},
+		{
+			name: "admin apps",
+			handler: admin,
+			method: http.MethodGet,
+			target: "/apps",
+			token: true,
+			status: http.StatusOK,
+		},
+		{
+			name: "admin apps unauthenticated",
+			handler: admin,
+			method: http.MethodGet,
+			target: "/apps",
+			token: false,
+			status: http.StatusUnauthorized,
+		},
+		{
+			name: "admin health",
+			handler: admin,
+			method: http.MethodGet,
+			target: "/healthz",
+			token: false,
+			status: http.StatusOK,
+		},
 	}
 
 	for _, tc := range cases {
-		req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(`{}`))
+		req := httptest.NewRequest(tc.method, tc.target, strings.NewReader("{}"))
 
 		if tc.token {
 			req.Header.Set("Authorization", "Bearer secret")
@@ -150,7 +208,7 @@ func TestPublicHandlerProxiesAppHosts(t *testing.T) {
 	s.publicHandler().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "app" {
-		t.Errorf("public app host = %d %q, want 200 \"app\"", rec.Code, rec.Body.String())
+		t.Errorf(`public app host = %d %q, want 200 "app"`, rec.Code, rec.Body.String())
 	}
 }
 
@@ -179,7 +237,7 @@ func TestUntrustedEmptyTokenCannotReachAdmin(t *testing.T) {
 		t.Errorf("GET /admin/ with no token = %d, want the public panel shell", rec.Code)
 	}
 
-	req = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{}`))
+	req = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("{}"))
 	rec = httptest.NewRecorder()
 
 	s.adminHandler().ServeHTTP(rec, req)

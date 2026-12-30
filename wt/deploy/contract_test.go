@@ -11,7 +11,7 @@ import (
 func writeFakeClientCommand(t *testing.T, dir, name, record string, emit bool) {
 	t.Helper()
 
-	script := "#!/bin/sh\n" + "{\n" + "  echo \"cwd=$PWD\"\n" + "  for arg in \"$@\"; do echo \"arg=$arg\"; done\n" + "  echo \"out=${WT_CLIENT_OUT:-}\"\n" + "} >> \"" + record + "\"\n"
+	script := "#!/bin/sh\n" + "{\n" + "  echo \"cwd=$PWD\"\n" + "  for arg in \"$@\"; do echo \"arg=$arg\"; done\n" + "  echo \"out=${WT_CLIENT_OUT:-}\"\n" + `} >> "` + record + "\"\n"
 
 	if emit {
 		script += "printf '// generated\\n' > \"$WT_CLIENT_OUT\"\n"

@@ -45,7 +45,7 @@ func formatProxyDuration(d time.Duration) string {
 	}
 
 	if d < time.Second {
-		return fmt.Sprintf("%.1fms", float64(d.Microseconds())/1000)
+		return fmt.Sprintf("%.1fms", float64(d.Microseconds())/1_000)
 	}
 
 	return fmt.Sprintf("%.2fs", d.Seconds())
@@ -193,7 +193,7 @@ func (s *supervisor) newProxy(a *app) *httputil.ReverseProxy {
 }
 
 // proxyRequest forwards the request within the app's concurrency and timeout limits.
-func (s *supervisor) proxyRequest(w http.ResponseWriter, r *http.Request, a *app) bool {
+func (*supervisor) proxyRequest(w http.ResponseWriter, r *http.Request, a *app) bool {
 	a.mu.Lock()
 
 	proxy := a.proxy
@@ -278,7 +278,7 @@ func (s *supervisor) logAccess(a *app, r *http.Request, started time.Time, reque
 }
 
 // startAccess ensures the request has an ID header and returns it.
-func (s *supervisor) startAccess(w http.ResponseWriter, r *http.Request) string {
+func (*supervisor) startAccess(w http.ResponseWriter, r *http.Request) string {
 	requestID := r.Header.Get(requestIDHeader)
 	if requestID == "" {
 		requestID = newRequestID()
@@ -320,7 +320,6 @@ func (s *supervisor) serveApp(w http.ResponseWriter, r *http.Request, a *app) {
 	}
 
 	static, ready := a.servingState()
-
 	// An idle-stopped app still serves its static bundle without starting a process. Component traffic wakes it first.
 	if !static && a.idleState() {
 		if a.serveStatic(wrapped, r) {

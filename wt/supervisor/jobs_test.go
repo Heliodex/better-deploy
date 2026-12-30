@@ -380,7 +380,7 @@ func TestJobQueueRunsAndPersists(t *testing.T) {
 
 	select {
 	case got := <-received:
-		if got != "POST yes {\"value\":\"one\"}" {
+		if got != `POST yes {"value":"one"}` {
 			t.Errorf("target got %q", got)
 		}
 	case <-time.After(time.Second):
@@ -407,7 +407,6 @@ func TestJobQueueRunsAndPersists(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("jobs file mode = %o, want 600", info.Mode().Perm())
 	}
-
 	// A fresh manager reloads terminal jobs and pending work.
 	manager.stop("demo")
 

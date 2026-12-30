@@ -17,21 +17,21 @@ func containsCommand(commands []string, want string) bool {
 	return slices.Contains(commands, want)
 }
 
-func (f *fakeRunner) joined() []string {
-	out := make([]string, len(f.commands))
+func (r *fakeRunner) joined() []string {
+	out := make([]string, len(r.commands))
 
-	for i, args := range f.commands {
+	for i, args := range r.commands {
 		out[i] = strings.Join(args, " ")
 	}
 
 	return out
 }
 
-func (f *fakeRunner) run(args ...string) error {
-	f.commands = append(f.commands, append([]string(nil), args...))
+func (r *fakeRunner) run(args ...string) error {
+	r.commands = append(r.commands, append([]string(nil), args...))
 
-	if f.fail != nil {
-		return f.fail(args)
+	if r.fail != nil {
+		return r.fail(args)
 	}
 
 	return nil
@@ -47,14 +47,14 @@ func TestEgressAdoptKeepsOldChainOnFailure(t *testing.T) {
 			return nil
 		},
 	}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
 	if err := manager.adopt([]egressLaunch{
 		{
 			app: "demo",
 			id: "demo-1",
-			uid: 20001,
-			port: 8081,
+			uid: 20_001,
+			port: 8_081,
 		},
 	}); err == nil {
 		t.Fatal("expected an error when the rules cannot be rebuilt")
@@ -67,19 +67,19 @@ func TestEgressAdoptKeepsOldChainOnFailure(t *testing.T) {
 
 func TestEgressAdoptNeverUnfiltersAdoptedApps(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
 	if err := manager.adopt([]egressLaunch{
 		{
 			app: "demo",
 			id: "demo-1",
-			uid: 20001,
-			port: 8081,
+			uid: 20_001,
+			port: 8_081,
 		},
 		{
 			app: "gone",
 			id: "gone-1",
-			uid: 20002,
+			uid: 20_002,
 			rejectAll: true,
 		},
 	}); err != nil {
@@ -111,7 +111,7 @@ func TestEgressAdoptNeverUnfiltersAdoptedApps(t *testing.T) {
 
 	runner.commands = nil
 
-	if err := manager.add("other", "other-1", 20003, 8082); err != nil {
+	if err := manager.add("other", "other-1", 20_003, 8_082); err != nil {
 		t.Fatal(err)
 	}
 
@@ -122,14 +122,14 @@ func TestEgressAdoptNeverUnfiltersAdoptedApps(t *testing.T) {
 
 func TestEgressAllowsConfiguredIPv6CIDR(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081, egressRule{
+	if err := manager.add("demo", "demo-1", 20_001, 8_081, egressRule{
 		CIDR: "203.0.113.0/24",
 		Port: 443,
 	}, egressRule{
 		CIDR: "2001:db8::/32",
-		Port: 8443,
+		Port: 8_443,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,11 +167,11 @@ func TestEgressAllowsConfiguredIPv6CIDR(t *testing.T) {
 
 func TestEgressAllowsInternalFetchAndConfiguredCIDR(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	manager.setInternal("127.0.0.1", 9500)
+	manager.setInternal("127.0.0.1", 9_500)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081, egressRule{
+	if err := manager.add("demo", "demo-1", 20_001, 8_081, egressRule{
 		CIDR: "203.0.113.0/24",
 		Port: 443,
 	}); err != nil {
@@ -196,7 +196,7 @@ func TestEgressAllowsInternalFetchAndConfiguredCIDR(t *testing.T) {
 
 func TestEgressFailsClosedWhenIPv6ChainCannotBeCreated(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 	manager.run6 = func(args ...string) error {
 		if len(args) > 1 && args[0] == "-w" && (args[1] == "-N" || args[1] == "-F") {
 			return errors.New("ip6tables: not found")
@@ -205,7 +205,7 @@ func TestEgressFailsClosedWhenIPv6ChainCannotBeCreated(t *testing.T) {
 		return nil
 	}
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err == nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err == nil {
 		t.Fatal("expected an error when the IPv6 chain cannot be created")
 	}
 
@@ -224,9 +224,9 @@ func TestEgressFailsClosedWhenIPv6RulesFail(t *testing.T) {
 			return nil
 		},
 	}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err == nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err == nil {
 		t.Fatal("expected an error when the IPv6 rule cannot be installed")
 	}
 
@@ -245,9 +245,9 @@ func TestEgressFailsClosedWithoutIptables(t *testing.T) {
 			return errors.New("iptables: not found")
 		},
 	}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err == nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err == nil {
 		t.Fatal("expected an error when iptables is unavailable")
 	}
 
@@ -258,10 +258,10 @@ func TestEgressFailsClosedWithoutIptables(t *testing.T) {
 
 func TestEgressIPv6OptOut(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 	manager.ipv6 = false
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err != nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err != nil {
 		t.Fatal(err)
 	}
 
@@ -274,10 +274,10 @@ func TestEgressIPv6OptOut(t *testing.T) {
 
 func TestEgressRejectsIPv6RulesWhenIPv6IsDisabled(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 	manager.ipv6 = false
 
-	if err := manager.add("demo", "demo-1", 20001, 8081, egressRule{
+	if err := manager.add("demo", "demo-1", 20_001, 8_081, egressRule{
 		CIDR: "2001:db8::/32",
 		Port: 443,
 	}); err == nil {
@@ -290,26 +290,26 @@ func TestEgressRejectsIPv6RulesWhenIPv6IsDisabled(t *testing.T) {
 }
 
 func TestEgressRejectsMissingIdentity(t *testing.T) {
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, (&fakeRunner{}).run)
 
-	if err := manager.add("demo", "demo-1", 0, 8081); err == nil {
+	if err := manager.add("demo", "demo-1", 0, 8_081); err == nil {
 		t.Error("uid 0 should be rejected")
 	}
 
-	if err := manager.add("demo", "demo-1", 20001, 0); err == nil {
+	if err := manager.add("demo", "demo-1", 20_001, 0); err == nil {
 		t.Error("port 0 should be rejected")
 	}
 }
 
 func TestEgressReplacesRulesForANewPort(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err != nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := manager.add("demo", "demo-2", 20001, 8082); err != nil {
+	if err := manager.add("demo", "demo-2", 20_001, 8_082); err != nil {
 		t.Fatal(err)
 	}
 
@@ -343,9 +343,9 @@ func TestEgressReplacesRulesForANewPort(t *testing.T) {
 
 func TestEgressRuleLifecycle(t *testing.T) {
 	runner := &fakeRunner{}
-	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, runner.run)
+	manager := newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, runner.run)
 
-	if err := manager.add("demo", "demo-1", 20001, 8081); err != nil {
+	if err := manager.add("demo", "demo-1", 20_001, 8_081); err != nil {
 		t.Fatal(err)
 	}
 

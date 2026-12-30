@@ -24,11 +24,9 @@ type ErrorResponse struct {
 const (
 	// HealthPath is the reserved readiness path the supervisor probes.
 	HealthPath = "/healthz"
-
 	// MigratePath is the reserved endpoint the supervisor calls before it probes health.
 	// It runs the same migration as the first request, so a slow schema change does not race the supervisor's startup timeout or probe timeout.
 	MigratePath = "/_wt/migrate"
-
 	// TimestampFormat is the fixed-width UTC layout used for stored and served times. Text ordering then matches chronological ordering.
 	TimestampFormat = "2006-01-02T15:04:05.000000000Z07:00"
 )

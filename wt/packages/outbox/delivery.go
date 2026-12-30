@@ -23,7 +23,7 @@ const (
 	defaultTimeout = 15 * time.Second
 	defaultUserAgent = "wt-outbox"
 	deliveryIDHeader = "X-Webhook-Delivery-Id"
-	maxLastErrorChars = 1024
+	maxLastErrorChars = 1_024
 	maxResponseBody = 4 << 10
 	signatureHeader = "X-Webhook-Signature"
 	timestampHeader = "X-Webhook-Timestamp"
@@ -235,18 +235,18 @@ func (o Outbox) deliverClaimed(ctx context.Context, client *storage.Client, tabl
 	nowText := now.Format(timeFormat)
 
 	if status >= http.StatusOK && status < http.StatusMultipleChoices {
-		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Delivered, `status = 'delivered', delivered_at = ?, last_http_status = ?, last_error = ''`, nowText, status)
+		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Delivered, "status = 'delivered', delivered_at = ?, last_http_status = ?, last_error = ''", nowText, status)
 	}
 
 	errorText := truncate(sendErrText(status, sendErr))
 
 	if permanentFailure(status) || attempt >= o.attemptLimit(record) {
-		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Failed, `status = 'failed', next_attempt_at = ?, last_http_status = ?, last_error = ?`, nowText, status, errorText)
+		return markAttempt(ctx, client, table, record.ID, attempt, &summary.Failed, "status = 'failed', next_attempt_at = ?, last_http_status = ?, last_error = ?", nowText, status, errorText)
 	}
 
 	next := now.Add(o.retryDelay(attempt)).Format(timeFormat)
 
-	return markAttempt(ctx, client, table, record.ID, attempt, &summary.Retried, `status = 'pending', next_attempt_at = ?, last_http_status = ?, last_error = ?`, next, status, errorText)
+	return markAttempt(ctx, client, table, record.ID, attempt, &summary.Retried, "status = 'pending', next_attempt_at = ?, last_http_status = ?, last_error = ?", next, status, errorText)
 }
 
 // DeliverDue reaps expired leases, claims due messages and sends them. A non-2xx response is retried, except for

@@ -14,7 +14,7 @@ func TestAPIRequestSendsBearer(t *testing.T) {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 		}
 
-		_, _ = w.Write([]byte(`[]`))
+		_, _ = w.Write([]byte("[]"))
 	}))
 
 	defer server.Close()
@@ -27,7 +27,7 @@ func TestAPIRequestSendsBearer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if status != http.StatusOK || string(body) != `[]` {
+	if status != http.StatusOK || string(body) != "[]" {
 		t.Errorf("status %d body %q", status, body)
 	}
 }
@@ -45,12 +45,12 @@ func TestBaseURLTrimsTrailingSlash(t *testing.T) {
 }
 
 func TestCheckAPISummarizesHTMLErrors(t *testing.T) {
-	err := checkAPI(http.StatusServiceUnavailable, []byte(`<!doctype html><html><head><title>503 · Orchard</title></head><body>down</body></html>`))
+	err := checkAPI(http.StatusServiceUnavailable, []byte("<!doctype html><html><head><title>503 · Orchard</title></head><body>down</body></html>"))
 	if err == nil || err.Error() != "status 503: 503 · Orchard" {
 		t.Errorf("html error = %v, want the page title", err)
 	}
 
-	err = checkAPI(http.StatusBadGateway, []byte(`<html><body>no title here</body></html>`))
+	err = checkAPI(http.StatusBadGateway, []byte("<html><body>no title here</body></html>"))
 
 	if err == nil || err.Error() != "status 502: non-JSON error page (39 bytes)" {
 		t.Errorf("title-less error = %v, want a byte count", err)

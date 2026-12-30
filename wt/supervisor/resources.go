@@ -44,10 +44,8 @@ type (
 const (
 	// resourcePersistInterval is how often chart histories are written to disk. A crash loses at most this much history.
 	resourcePersistInterval = 10 * time.Second
-
 	// clockTicks is Linux USER_HZ, which is 100 on every architecture the supervisor supports.
 	clockTicks = 100
-
 	// resourceSampleInterval is how often the supervisor reads CPU and memory and how often open panels receive them.
 	resourceSampleInterval = time.Second
 	// resourceHistoryWindow is how much history the panel charts; at the sample interval this is 1800 points.
@@ -278,7 +276,7 @@ func (a *app) sampleResources(now time.Time) {
 }
 
 // handleResources returns the app's CPU and memory history for the charts.
-func (s *supervisor) handleResources(w http.ResponseWriter, _ *http.Request, a *app) {
+func (*supervisor) handleResources(w http.ResponseWriter, _ *http.Request, a *app) {
 	a.sampleResources(time.Now())
 	writeJSON(w, http.StatusOK, resourceHistoryResponse{
 		Samples: a.resourceHistory(),

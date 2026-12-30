@@ -86,9 +86,24 @@ func TestWildcardCannotCoverSupervisorHost(t *testing.T) {
 	for _, tc := range []struct {
 		wildcard, domain, listen, host string
 	}{
-		{"*.0.0.1", "localhost", "127.0.0.1:8080", "127.0.0.1:8080"},
-		{"*.example.com", "apps.example.com", "127.0.0.1:8080", "apps.example.com"},
-		{"*.example.org", "localhost", "wt.example.org:8080", "wt.example.org:8080"},
+		{
+			wildcard: "*.0.0.1",
+			domain: "localhost",
+			listen: "127.0.0.1:8080",
+			host: "127.0.0.1:8080",
+		},
+		{
+			wildcard: "*.example.com",
+			domain: "apps.example.com",
+			listen: "127.0.0.1:8080",
+			host: "apps.example.com",
+		},
+		{
+			wildcard: "*.example.org",
+			domain: "localhost",
+			listen: "wt.example.org:8080",
+			host: "wt.example.org:8080",
+		},
 	} {
 		s := testSupervisor()
 		s.cfg.domain = tc.domain

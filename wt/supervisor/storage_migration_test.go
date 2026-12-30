@@ -68,7 +68,7 @@ func TestStorageMigrationChecksums(t *testing.T) {
 	}
 	first := []map[string]any{
 		{
-			"sql": `create table checks (id integer primary key, value text)`,
+			"sql": "create table checks (id integer primary key, value text)",
 		},
 	}
 	status, result, _ := migrate(1, first)
@@ -90,7 +90,7 @@ func TestStorageMigrationChecksums(t *testing.T) {
 
 	status, _, failure := migrate(1, []map[string]any{
 		{
-			"sql": `create table edited (id integer primary key)`,
+			"sql": "create table edited (id integer primary key)",
 		},
 	})
 	if status != http.StatusConflict || failure.Code != "migration_checksum" || !strings.Contains(failure.Error, "version 1") || !strings.Contains(failure.Error, "put new statements in version 2") {
@@ -99,7 +99,7 @@ func TestStorageMigrationChecksums(t *testing.T) {
 
 	status, result, _ = migrate(2, []map[string]any{
 		{
-			"sql": `create table extra (id integer primary key)`,
+			"sql": "create table extra (id integer primary key)",
 		},
 	})
 
@@ -135,8 +135,8 @@ func TestStorageMigrationChecksums(t *testing.T) {
 	}
 
 	for _, statement := range []string{
-		`insert into wt_migrations (version, checksum, applied_at) values (9, 'x', 'now')`,
-		`drop table wt_migrations`,
+		"insert into wt_migrations (version, checksum, applied_at) values (9, 'x', 'now')",
+		"drop table wt_migrations",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusForbidden {
@@ -190,11 +190,11 @@ func TestStorageRejectsLegacyMigrationVersionWithoutChecksum(t *testing.T) {
 	ctx := context.Background()
 
 	if err := s.withConn(ctx, "legacy", func(conn *sql.Conn) error {
-		if _, err := conn.ExecContext(ctx, `create table legacy_items (id integer primary key)`); err != nil {
+		if _, err := conn.ExecContext(ctx, "create table legacy_items (id integer primary key)"); err != nil {
 			return err
 		}
 
-		_, err := conn.ExecContext(ctx, `pragma user_version = 2`)
+		_, err := conn.ExecContext(ctx, "pragma user_version = 2")
 
 		return err
 	}); err != nil {
@@ -228,7 +228,7 @@ func TestStorageRejectsLegacyMigrationVersionWithoutChecksum(t *testing.T) {
 	resp := storageSQL(t, s, token, "/v1/migrate", map[string]any{
 		"statements": []map[string]any{
 			{
-				"sql": `create table must_not_exist (id integer primary key)`,
+				"sql": "create table must_not_exist (id integer primary key)",
 			},
 		},
 		"version": 2,
@@ -246,7 +246,7 @@ func TestStorageRejectsLegacyMigrationVersionWithoutChecksum(t *testing.T) {
 	resp = storageSQL(t, s, token, "/v1/migrate", map[string]any{
 		"statements": []map[string]any{
 			{
-				"sql": `create table new_items (id integer primary key)`,
+				"sql": "create table new_items (id integer primary key)",
 			},
 		},
 		"version": 3,
@@ -276,22 +276,22 @@ func TestStorageSchemaDetailsAndStats(t *testing.T) {
 	token := s.tokenFor("relations")
 	statements := []map[string]any{
 		{
-			"sql": `create table parents (id integer primary key, name text not null)`,
+			"sql": "create table parents (id integer primary key, name text not null)",
 		},
 		{
-			"sql": `create table children (id integer primary key, parent_id integer not null references parents(id) on delete cascade, note text)`,
+			"sql": "create table children (id integer primary key, parent_id integer not null references parents(id) on delete cascade, note text)",
 		},
 		{
-			"sql": `create index children_parent on children(parent_id)`,
+			"sql": "create index children_parent on children(parent_id)",
 		},
 		{
-			"sql": `create unique index children_note_unique on children(note) where note is not null`,
+			"sql": "create unique index children_note_unique on children(note) where note is not null",
 		},
 		{
-			"sql": `create index children_lower_note on children(lower(note))`,
+			"sql": "create index children_lower_note on children(lower(note))",
 		},
 		{
-			"sql": `create view children_notes as select id, note from children`,
+			"sql": "create view children_notes as select id, note from children",
 		},
 	}
 	resp := storageSQL(t, s, token, "/v1/migrate", map[string]any{"statements": statements, "version": 1})
@@ -302,7 +302,7 @@ func TestStorageSchemaDetailsAndStats(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `insert into parents (id, name) values (1, 'one')`})
+	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "insert into parents (id, name) values (1, 'one')"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("insert parent: %d %s", resp.StatusCode, readBody(t, resp))
@@ -313,7 +313,7 @@ func TestStorageSchemaDetailsAndStats(t *testing.T) {
 	for i := range 7 {
 		resp = storageSQL(t, s, token, "/v1/exec", map[string]any{
 			"params": []any{i + 1, nil},
-			"sql": `insert into children (id, parent_id, note) values (?, 1, ?)`,
+			"sql": "insert into children (id, parent_id, note) values (?, 1, ?)",
 		})
 
 		if resp.StatusCode != http.StatusOK {

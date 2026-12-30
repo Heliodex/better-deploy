@@ -53,13 +53,11 @@ const (
 	JobCanceled = "canceled"
 	JobDead = "dead"
 	JobFailed = "failed"
-
 	// JobPending, JobRunning and JobSucceeded are the job status values returned by the supervisor.
 	JobPending = "pending"
 	JobRunning = "running"
 	JobSucceeded = "succeeded"
 	jobsPath = "/v1/jobs"
-
 	// maxJobsResponse fits the supervisor's page of 100 jobs, each of which arrived in a request of at most 128 KiB.
 	maxJobsResponse = 16 << 20
 )

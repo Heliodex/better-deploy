@@ -33,7 +33,7 @@ func deploymentKey(app, id string) string {
 	return app + "/" + id
 }
 
-func (w *deploymentLogWriter) Flush() {}
+func (*deploymentLogWriter) Flush() {}
 
 func (w *deploymentLogWriter) Header() http.Header {
 	if w.header == nil {
@@ -135,7 +135,6 @@ func (s *supervisor) finishDeploymentRun(app, id, status string, cause error) de
 // failDeployment ends a run that did not install and drops history over the limits. The caller holds the app lock.
 func (s *supervisor) failDeployment(name, id, status string, cause error) {
 	s.metrics.observeDeploy(name, status)
-
 	// Followers stop reading once the status is terminal, so the log line goes first.
 	s.deploymentLogf(name, id, "deployment %s %s: %v", id, status, cause)
 	s.finishDeploymentRun(name, id, status, cause)

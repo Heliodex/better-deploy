@@ -44,21 +44,21 @@ func decodeStorageStatements(statements []storageStatement, requireOne bool) ([]
 }
 
 // change turns the run into a change-log entry. It must run after the collector has resolved its columns.
-func (run storageRun) change(statement storageStatement, requestID string, collector *rowChangeCollector) storageChange {
+func (r storageRun) change(statement storageStatement, requestID string, collector *rowChangeCollector) storageChange {
 	return storageChange{
 		Time: time.Now().UTC(),
 		RequestID: requestID,
 		SQL: statement.SQL,
 		Params: statement.Params,
-		RowsAffected: run.affected,
-		Rows: collector.rows[run.start:run.end],
-		RowsTruncated: run.omitted > 0,
+		RowsAffected: r.affected,
+		Rows: collector.rows[r.start:r.end],
+		RowsTruncated: r.omitted > 0,
 	}
 }
 
 // wrote reports whether the statement changed any rows.
-func (run storageRun) wrote() bool {
-	return run.end > run.start || run.omitted > 0
+func (r storageRun) wrote() bool {
+	return r.end > r.start || r.omitted > 0
 }
 
 // executeStatement runs one statement inside the transaction and records the rows it changed. Statements that share a response share its budget.

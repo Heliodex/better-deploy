@@ -97,6 +97,6 @@ func Send(req *http.Request) (*http.Response, error) {
 }
 
 // RoundTrip executes a single HTTP transaction using wasi:http.
-func (r *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (*Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return Send(req)
 }

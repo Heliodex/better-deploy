@@ -135,7 +135,7 @@ func (s *supervisor) handleAppMaintenance(w http.ResponseWriter, r *http.Request
 }
 
 // serveMaintenance replaces every app-host response with a supervisor page while maintenance is enabled.
-func (s *supervisor) serveMaintenance(w http.ResponseWriter, r *http.Request, a *app) {
+func (*supervisor) serveMaintenance(w http.ResponseWriter, r *http.Request, a *app) {
 	w.Header().Set("Retry-After", strconv.Itoa(maintenanceRetrySeconds))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

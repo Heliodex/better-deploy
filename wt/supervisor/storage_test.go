@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
+	"modernc.org/sqlite/lib"
 )
 
 func TestStorageAuthoriserFailsClosed(t *testing.T) {
@@ -117,22 +117,102 @@ func TestStorageSQLiteErrorMapping(t *testing.T) {
 		code, status int
 		name, constraint string
 	}{
-		{sqlite3.SQLITE_CONSTRAINT_CHECK, http.StatusConflict, "constraint", "CHECK"},
-		{sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY, http.StatusConflict, "constraint", "FOREIGN KEY"},
-		{sqlite3.SQLITE_CONSTRAINT_NOTNULL, http.StatusConflict, "constraint", "NOT NULL"},
-		{sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, http.StatusConflict, "constraint", "PRIMARY KEY"},
-		{sqlite3.SQLITE_CONSTRAINT_TRIGGER, http.StatusConflict, "constraint", "TRIGGER"},
-		{sqlite3.SQLITE_CONSTRAINT_UNIQUE, http.StatusConflict, "constraint", "UNIQUE"},
-		{sqlite3.SQLITE_BUSY, http.StatusServiceUnavailable, "busy", ""},
-		{sqlite3.SQLITE_LOCKED, http.StatusServiceUnavailable, "busy", ""},
-		{sqlite3.SQLITE_FULL, http.StatusInsufficientStorage, "disk_full", ""},
-		{sqlite3.SQLITE_READONLY, http.StatusForbidden, "readonly", ""},
-		{sqlite3.SQLITE_AUTH, http.StatusForbidden, "denied", ""},
-		{sqlite3.SQLITE_PERM, http.StatusForbidden, "denied", ""},
-		{sqlite3.SQLITE_TOOBIG, http.StatusBadRequest, "invalid", ""},
-		{sqlite3.SQLITE_RANGE, http.StatusBadRequest, "invalid", ""},
-		{sqlite3.SQLITE_MISMATCH, http.StatusBadRequest, "invalid", ""},
-		{sqlite3.SQLITE_ERROR, http.StatusInternalServerError, "internal", ""},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_CHECK,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "CHECK",
+		},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "FOREIGN KEY",
+		},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_NOTNULL,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "NOT NULL",
+		},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "PRIMARY KEY",
+		},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_TRIGGER,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "TRIGGER",
+		},
+		{
+			code: sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+			status: http.StatusConflict,
+			name: "constraint",
+			constraint: "UNIQUE",
+		},
+		{
+			code: sqlite3.SQLITE_BUSY,
+			status: http.StatusServiceUnavailable,
+			name: "busy",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_LOCKED,
+			status: http.StatusServiceUnavailable,
+			name: "busy",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_FULL,
+			status: http.StatusInsufficientStorage,
+			name: "disk_full",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_READONLY,
+			status: http.StatusForbidden,
+			name: "readonly",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_AUTH,
+			status: http.StatusForbidden,
+			name: "denied",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_PERM,
+			status: http.StatusForbidden,
+			name: "denied",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_TOOBIG,
+			status: http.StatusBadRequest,
+			name: "invalid",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_RANGE,
+			status: http.StatusBadRequest,
+			name: "invalid",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_MISMATCH,
+			status: http.StatusBadRequest,
+			name: "invalid",
+			constraint: "",
+		},
+		{
+			code: sqlite3.SQLITE_ERROR,
+			status: http.StatusInternalServerError,
+			name: "internal",
+			constraint: "",
+		},
 	} {
 		if status, name, constraint := storageSQLiteError(tc.code); status != tc.status || name != tc.name || constraint != tc.constraint {
 			t.Errorf("code %d = (%d, %q, %q), want (%d, %q, %q)", tc.code, status, name, constraint, tc.status, tc.name, tc.constraint)
@@ -267,8 +347,8 @@ func TestStorageQueryIsReadOnly(t *testing.T) {
 	token := s.tokenFor("readonly")
 
 	for _, statement := range []string{
-		`create table items (id text primary key, value text not null)`,
-		`insert into items (id, value) values ('a', 'one')`,
+		"create table items (id text primary key, value text not null)",
+		"insert into items (id, value) values ('a', 'one')",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusOK {
@@ -279,15 +359,15 @@ func TestStorageQueryIsReadOnly(t *testing.T) {
 	}
 
 	for _, statement := range []string{
-		`insert into items (id, value) values ('b', 'two')`,
-		`insert into items (id, value) values ('b', 'two') returning id`,
-		`update items set value = 'changed'`,
-		`delete from items`,
-		`create table extra (id integer)`,
-		`alter table items add column extra text`,
-		`drop table items`,
-		`pragma user_version`,
-		`begin`,
+		"insert into items (id, value) values ('b', 'two')",
+		"insert into items (id, value) values ('b', 'two') returning id",
+		"update items set value = 'changed'",
+		"delete from items",
+		"create table extra (id integer)",
+		"alter table items add column extra text",
+		"drop table items",
+		"pragma user_version",
+		"begin",
 	} {
 		resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusForbidden {
@@ -303,11 +383,11 @@ func TestStorageQueryIsReadOnly(t *testing.T) {
 	}
 
 	for _, statement := range []string{
-		`select id, value from items`,
-		`with counted as (select count(*) as n from items) select n from counted`,
-		`explain select * from items`,
-		`select * from pragma_table_info('items')`,
-		`select 'attach', 'pragma', 'load_extension'`,
+		"select id, value from items",
+		"with counted as (select count(*) as n from items) select n from counted",
+		"explain select * from items",
+		"select * from pragma_table_info('items')",
+		"select 'attach', 'pragma', 'load_extension'",
 	} {
 		resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusOK {
@@ -328,7 +408,7 @@ func TestStorageQueryReadsFTS(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("fts")
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create virtual table docs using fts5(body)`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create virtual table docs using fts5(body)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Skipf("fts5 is unavailable: %d %s", resp.StatusCode, readBody(t, resp))
@@ -336,7 +416,7 @@ func TestStorageQueryReadsFTS(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `insert into docs (body) values ('hello storage')`})
+	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "insert into docs (body) values ('hello storage')"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("insert: %d %s", resp.StatusCode, readBody(t, resp))
@@ -344,7 +424,7 @@ func TestStorageQueryReadsFTS(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select body from docs where docs match 'hello'`})
+	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select body from docs where docs match 'hello'"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("fts query: %d %s", resp.StatusCode, readBody(t, resp))
@@ -366,9 +446,9 @@ func TestStorageSQL(t *testing.T) {
 	token := s.tokenFor("notes")
 
 	for _, statement := range []string{
-		`create table notes (id text primary key, body text not null, created_at text not null)`,
-		`insert into notes (id, body, created_at) values ('a', 'hello', '2026-01-01T00:00:00Z')`,
-		`insert into notes (id, body, created_at) values ('b', 'world', '2026-01-02T00:00:00Z')`,
+		"create table notes (id text primary key, body text not null, created_at text not null)",
+		"insert into notes (id, body, created_at) values ('a', 'hello', '2026-01-01T00:00:00Z')",
+		"insert into notes (id, body, created_at) values ('b', 'world', '2026-01-02T00:00:00Z')",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusOK {
@@ -378,7 +458,7 @@ func TestStorageSQL(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"max_rows": 10, "sql": `select id, body, created_at from notes order by created_at`})
+	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"max_rows": 10, "sql": "select id, body, created_at from notes order by created_at"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("query: %d %s", resp.StatusCode, readBody(t, resp))
 	}
@@ -396,7 +476,7 @@ func TestStorageSQL(t *testing.T) {
 		t.Error("unexpected truncation")
 	}
 
-	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"max_rows": 1, "sql": `select id from notes order by created_at`})
+	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"max_rows": 1, "sql": "select id from notes order by created_at"})
 	result = storageResultOf(t, resp)
 
 	if len(result.Rows) != 1 || !result.Truncated {
@@ -405,7 +485,7 @@ func TestStorageSQL(t *testing.T) {
 
 	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{
 		"params": []any{"c", "again", "2026-01-03T00:00:00Z"},
-		"sql": `insert into notes (id, body, created_at) values (?, ?, ?)`,
+		"sql": "insert into notes (id, body, created_at) values (?, ?, ?)",
 	})
 	result = storageResultOf(t, resp)
 
@@ -423,7 +503,7 @@ func TestStorageSQLAllowsStringsThatLookUnsafe(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("strings")
-	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select 'load_extension' as text`})
+	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select 'load_extension' as text"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("query: %d %s", resp.StatusCode, readBody(t, resp))
@@ -433,7 +513,7 @@ func TestStorageSQLAllowsStringsThatLookUnsafe(t *testing.T) {
 		t.Errorf("rows = %v", result.Rows)
 	}
 
-	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select 'begin' as text`})
+	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select 'begin' as text"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("begin string: %d %s", resp.StatusCode, readBody(t, resp))
@@ -453,12 +533,12 @@ func TestStorageSQLAppIsolation(t *testing.T) {
 	one := s.tokenFor("one")
 	two := s.tokenFor("two")
 
-	if resp := storageSQL(t, s, one, "/v1/exec", map[string]any{"sql": `create table private (value text not null)`}); resp.StatusCode != http.StatusOK {
+	if resp := storageSQL(t, s, one, "/v1/exec", map[string]any{"sql": "create table private (value text not null)"}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, readBody(t, resp))
 	}
 
 	resp := storageSQL(t, s, two, "/v1/query", map[string]any{
-		"sql": `select count(*) from sqlite_master where type = 'table' and name = 'private'`,
+		"sql": "select count(*) from sqlite_master where type = 'table' and name = 'private'",
 	})
 
 	if result := storageResultOf(t, resp); len(result.Rows) != 1 || result.Rows[0][0] != float64(0) {
@@ -476,14 +556,14 @@ func TestStorageSQLBatch(t *testing.T) {
 
 	token := s.tokenFor("batch")
 
-	if resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table items (value text not null)`}); resp.StatusCode != http.StatusOK {
+	if resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table items (value text not null)"}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, readBody(t, resp))
 	}
 
 	resp := storageSQL(t, s, token, "/v1/batch", map[string]any{
 		"statements": []any{
-			map[string]any{"params": []any{"one"}, "sql": `insert into items (value) values (?)`},
-			map[string]any{"params": []any{"two"}, "sql": `insert into items (value) values (?)`},
+			map[string]any{"params": []any{"one"}, "sql": "insert into items (value) values (?)"},
+			map[string]any{"params": []any{"two"}, "sql": "insert into items (value) values (?)"},
 		},
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -494,8 +574,8 @@ func TestStorageSQLBatch(t *testing.T) {
 
 	resp = storageSQL(t, s, token, "/v1/batch", map[string]any{
 		"statements": []any{
-			map[string]any{"params": []any{"three"}, "sql": `insert into items (value) values (?)`},
-			map[string]any{"params": []any{"four"}, "sql": `insert into missing (value) values (?)`},
+			map[string]any{"params": []any{"three"}, "sql": "insert into items (value) values (?)"},
+			map[string]any{"params": []any{"four"}, "sql": "insert into missing (value) values (?)"},
 		},
 	})
 
@@ -505,7 +585,7 @@ func TestStorageSQLBatch(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select count(*) from items`})
+	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select count(*) from items"})
 
 	if result := storageResultOf(t, resp); len(result.Rows) != 1 || result.Rows[0][0] != float64(2) {
 		t.Errorf("count = %v, want 2", result.Rows)
@@ -522,18 +602,18 @@ func TestStorageSQLBlob(t *testing.T) {
 
 	token := s.tokenFor("blobs")
 
-	if resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table blobs (value blob not null)`}); resp.StatusCode != http.StatusOK {
+	if resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table blobs (value blob not null)"}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, readBody(t, resp))
 	}
 
 	if resp := storageSQL(t, s, token, "/v1/exec", map[string]any{
 		"params": []any{map[string]string{"$b64": "AAEC"}},
-		"sql": `insert into blobs (value) values (?)`,
+		"sql": "insert into blobs (value) values (?)",
 	}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("insert: %d %s", resp.StatusCode, readBody(t, resp))
 	}
 
-	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select value from blobs`})
+	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select value from blobs"})
 	result := storageResultOf(t, resp)
 
 	if blob, ok := result.Rows[0][0].(map[string]any); !ok || blob["$b64"] != "AAEC" {
@@ -541,7 +621,7 @@ func TestStorageSQLBlob(t *testing.T) {
 	}
 
 	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{
-		"sql": `insert into blobs (value) values (?)`,
+		"sql": "insert into blobs (value) values (?)",
 		"params": []any{strings.Repeat("x", maxStorageValue+1)},
 	})
 
@@ -563,18 +643,18 @@ func TestStorageSQLRejectsUnsafeStatements(t *testing.T) {
 	token := s.tokenFor("unsafe")
 
 	for _, statement := range []string{
-		`attach database '/tmp/other.db' as other`,
-		`detach database other`,
-		`vacuum into '/tmp/other.db'`,
-		`pragma writable_schema = 1`,
-		`select load_extension('/tmp/evil.so')`,
+		"attach database '/tmp/other.db' as other",
+		"detach database other",
+		"vacuum into '/tmp/other.db'",
+		"pragma writable_schema = 1",
+		"select load_extension('/tmp/evil.so')",
 		`select "load_extension"('/tmp/evil.so')`,
 		"select `load_extension`('/tmp/evil.so')",
-		`select [load_extension]('/tmp/evil.so')`,
-		`begin`,
-		`commit`,
-		`rollback`,
-		`savepoint one`,
+		"select [load_extension]('/tmp/evil.so')",
+		"begin",
+		"commit",
+		"rollback",
+		"savepoint one",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusForbidden {
@@ -612,7 +692,7 @@ func TestStorageSchemaAndMigrate(t *testing.T) {
 
 		return result
 	}
-	result := migrate(1, map[string]any{"sql": `create table notes (id text primary key, body text not null)`})
+	result := migrate(1, map[string]any{"sql": "create table notes (id text primary key, body text not null)"})
 
 	if !result.Applied || result.Version != 1 {
 		t.Errorf("first migration = %+v", result)
@@ -640,13 +720,13 @@ func TestStorageSchemaAndMigrate(t *testing.T) {
 	}
 
 	// Applying an old version with the same statements is a no-op, so an older process can start against a newer database.
-	result = migrate(1, map[string]any{"sql": `create table notes (id text primary key, body text not null)`})
+	result = migrate(1, map[string]any{"sql": "create table notes (id text primary key, body text not null)"})
 
 	if result.Applied || result.Version != 1 {
 		t.Errorf("repeat migration = %+v, want a no-op", result)
 	}
 
-	result = migrate(2, map[string]any{"sql": `alter table notes add column created_at text not null default ''`})
+	result = migrate(2, map[string]any{"sql": "alter table notes add column created_at text not null default ''"})
 
 	if !result.Applied || result.Version != 2 {
 		t.Errorf("second migration = %+v", result)
@@ -656,10 +736,10 @@ func TestStorageSchemaAndMigrate(t *testing.T) {
 	resp = storageSQL(t, s, token, "/v1/migrate", map[string]any{
 		"statements": []map[string]any{
 			{
-				"sql": `alter table notes add column extra text`,
+				"sql": "alter table notes add column extra text",
 			},
 			{
-				"sql": `insert into missing values (1)`,
+				"sql": "insert into missing values (1)",
 			},
 		},
 		"version": 3,
@@ -692,7 +772,7 @@ func TestStorageSchemaAndMigrate(t *testing.T) {
 	resp.Body.Close()
 
 	// Raw SQL still cannot use pragma; migrations are the only way to change user_version.
-	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `pragma user_version = 9`})
+	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "pragma user_version = 9"})
 
 	if resp.StatusCode != http.StatusForbidden {
 		t.Errorf("pragma through exec = %d, want 403", resp.StatusCode)
@@ -712,8 +792,8 @@ func TestStorageTransaction(t *testing.T) {
 	token := s.tokenFor("notes")
 
 	for _, statement := range []string{
-		`create table items (id text primary key, value text not null)`,
-		`insert into items (id, value) values ('a', 'one')`,
+		"create table items (id text primary key, value text not null)",
+		"insert into items (id, value) values ('a', 'one')",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusOK {
@@ -727,15 +807,15 @@ func TestStorageTransaction(t *testing.T) {
 		"statements": []map[string]any{
 			{
 				"params": []any{"two", "a"},
-				"sql": `update items set value = ? where id = ?`,
+				"sql": "update items set value = ? where id = ?",
 			},
 			{
 				"params": []any{"a"},
 				"query": true,
-				"sql": `select value from items where id = ?`,
+				"sql": "select value from items where id = ?",
 			},
 			{
-				"sql": `insert into items (id, value) values ('b', 'three')`,
+				"sql": "insert into items (id, value) values ('b', 'three')",
 			},
 		},
 	})
@@ -771,10 +851,10 @@ func TestStorageTransaction(t *testing.T) {
 	resp = storageSQL(t, s, token, "/v1/transaction", map[string]any{
 		"statements": []map[string]any{
 			{
-				"sql": `insert into items (id, value) values ('c', 'four')`,
+				"sql": "insert into items (id, value) values ('c', 'four')",
 			},
 			{
-				"sql": `insert into items (id, value) values ('a', 'duplicate')`,
+				"sql": "insert into items (id, value) values ('a', 'duplicate')",
 			},
 		},
 	})
@@ -785,7 +865,7 @@ func TestStorageTransaction(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select count(*) from items where id = 'c'`})
+	resp = storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select count(*) from items where id = 'c'"})
 	resultRows := storageResultOf(t, resp)
 
 	if len(resultRows.Rows) != 1 {
@@ -816,8 +896,8 @@ func TestStorageTypedConstraintError(t *testing.T) {
 	token := s.tokenFor("constraints")
 
 	for _, statement := range []string{
-		`create table items (id text primary key, value text unique)`,
-		`insert into items (id, value) values ('a', 'one')`,
+		"create table items (id text primary key, value text unique)",
+		"insert into items (id, value) values ('a', 'one')",
 	} {
 		resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": statement})
 		if resp.StatusCode != http.StatusOK {
@@ -827,7 +907,7 @@ func TestStorageTypedConstraintError(t *testing.T) {
 		resp.Body.Close()
 	}
 
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `insert into items (id, value) values ('a', 'duplicate')`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "insert into items (id, value) values ('a', 'duplicate')"})
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("duplicate insert = %d, want 409: %s", resp.StatusCode, readBody(t, resp))
 	}
@@ -846,7 +926,7 @@ func TestStorageUnknownSQLIsInternal(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("unknown")
-	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select * from missing`})
+	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select * from missing"})
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("missing table = %d, want 500", resp.StatusCode)
@@ -866,7 +946,7 @@ func TestStorageWriteReturning(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("returning")
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table items (id text primary key, value text not null)`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table items (id text primary key, value text not null)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, readBody(t, resp))
@@ -876,7 +956,7 @@ func TestStorageWriteReturning(t *testing.T) {
 
 	resp = storageSQL(t, s, token, "/v1/write", map[string]any{
 		"params": []any{"a", "one"},
-		"sql": `insert into items (id, value) values (?, ?) returning id, value`,
+		"sql": "insert into items (id, value) values (?, ?) returning id, value",
 	})
 
 	if resp.StatusCode != http.StatusOK {
@@ -900,7 +980,7 @@ func TestStorageWriteReturning(t *testing.T) {
 	var logged bool
 
 	for _, change := range changes {
-		if change.SQL == `insert into items (id, value) values (?, ?) returning id, value` {
+		if change.SQL == "insert into items (id, value) values (?, ?) returning id, value" {
 			if change.RowsAffected != 1 || len(change.Rows) != 1 {
 				t.Errorf("logged change = %+v", change)
 			}
@@ -913,7 +993,7 @@ func TestStorageWriteReturning(t *testing.T) {
 		t.Error("returning write was not added to the change log")
 	}
 
-	resp = storageSQL(t, s, token, "/v1/write", map[string]any{"sql": `update items set value = 'two' where id = 'a' returning value`})
+	resp = storageSQL(t, s, token, "/v1/write", map[string]any{"sql": "update items set value = 'two' where id = 'a' returning value"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("update returning: %d %s", resp.StatusCode, readBody(t, resp))
@@ -929,7 +1009,7 @@ func TestStorageWriteReturning(t *testing.T) {
 func storageSessionCount(t *testing.T, s *storageServer, token, table string) float64 {
 	t.Helper()
 
-	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": `select count(*) from ` + table})
+	resp := storageSQL(t, s, token, "/v1/query", map[string]any{"sql": "select count(*) from " + table})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("count %s: %d %s", table, resp.StatusCode, readBody(t, resp))
 	}
@@ -980,7 +1060,7 @@ func TestStorageSessionCommit(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("notes")
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table items (id text primary key, value text not null)`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table items (id text primary key, value text not null)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create table: %d %s", resp.StatusCode, readBody(t, resp))
@@ -990,7 +1070,7 @@ func TestStorageSessionCommit(t *testing.T) {
 
 	session := storageSessionOf(t, s, token)
 	base := "/v1/sessions/" + session.ID
-	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"a", "one"}, "sql": `insert into items (id, value) values (?, ?)`})
+	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"a", "one"}, "sql": "insert into items (id, value) values (?, ?)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("session exec: %d %s", resp.StatusCode, readBody(t, resp))
@@ -998,7 +1078,7 @@ func TestStorageSessionCommit(t *testing.T) {
 
 	resp.Body.Close()
 
-	resp = storageSQL(t, s, token, base+"/query", map[string]any{"sql": `select value from items where id = 'a'`})
+	resp = storageSQL(t, s, token, base+"/query", map[string]any{"sql": "select value from items where id = 'a'"})
 
 	if result := storageResultOf(t, resp); len(result.Rows) != 1 || result.Rows[0][0] != "one" {
 		t.Errorf("uncommitted session read = %+v", result.Rows)
@@ -1049,7 +1129,7 @@ func TestStorageSessionIsScopedToApp(t *testing.T) {
 	token := s.tokenFor("notes")
 	other := s.tokenFor("other")
 	session := storageSessionOf(t, s, token)
-	resp := storageSQL(t, s, other, "/v1/sessions/"+session.ID+"/query", map[string]any{"sql": `select 1`})
+	resp := storageSQL(t, s, other, "/v1/sessions/"+session.ID+"/query", map[string]any{"sql": "select 1"})
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("other app used session: %d, want 404", resp.StatusCode)
@@ -1067,7 +1147,7 @@ func TestStorageSessionLeaseExpiryRollsBack(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("notes")
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table items (id text primary key, value text not null)`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table items (id text primary key, value text not null)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create table: %d %s", resp.StatusCode, readBody(t, resp))
@@ -1077,7 +1157,7 @@ func TestStorageSessionLeaseExpiryRollsBack(t *testing.T) {
 
 	session := storageSessionOf(t, s, token)
 	base := "/v1/sessions/" + session.ID
-	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"c", "three"}, "sql": `insert into items (id, value) values (?, ?)`})
+	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"c", "three"}, "sql": "insert into items (id, value) values (?, ?)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("session exec: %d %s", resp.StatusCode, readBody(t, resp))
@@ -1095,7 +1175,7 @@ func TestStorageSessionLeaseExpiryRollsBack(t *testing.T) {
 		t.Errorf("count after lease expiry = %v, want 0", count)
 	}
 
-	resp = storageSQL(t, s, token, base+"/query", map[string]any{"sql": `select count(*) from items`})
+	resp = storageSQL(t, s, token, base+"/query", map[string]any{"sql": "select count(*) from items"})
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("expired session query = %d, want 404", resp.StatusCode)
@@ -1113,7 +1193,7 @@ func TestStorageSessionRollback(t *testing.T) {
 	defer s.close()
 
 	token := s.tokenFor("notes")
-	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `create table items (id text primary key, value text not null)`})
+	resp := storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "create table items (id text primary key, value text not null)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create table: %d %s", resp.StatusCode, readBody(t, resp))
@@ -1123,7 +1203,7 @@ func TestStorageSessionRollback(t *testing.T) {
 
 	session := storageSessionOf(t, s, token)
 	base := "/v1/sessions/" + session.ID
-	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"b", "two"}, "sql": `insert into items (id, value) values (?, ?)`})
+	resp = storageSQL(t, s, token, base+"/exec", map[string]any{"params": []any{"b", "two"}, "sql": "insert into items (id, value) values (?, ?)"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("session exec: %d %s", resp.StatusCode, readBody(t, resp))

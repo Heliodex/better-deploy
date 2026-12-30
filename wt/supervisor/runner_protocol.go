@@ -54,11 +54,11 @@ type (
 
 	// runnerConn is the supervisor side of the app runner.
 	runnerConn interface {
-		Start(request runnerStartRequest) (*runnerStream, runnerEvent, error)
+		Close()
 		Go(name string) error
+		Start(request runnerStartRequest) (*runnerStream, runnerEvent, error)
 		Stop(name string) error
 		Stream(name string) *runnerStream
-		Close()
 	}
 
 	runnerRequest struct {
@@ -77,10 +77,8 @@ const (
 	runnerOpPort = "port"
 	runnerOpShutdown = "shutdown"
 	runnerOpSnapshot = "snapshot"
-
 	// Request operations sent from the supervisor to the runner.
 	runnerOpStart = "start"
-
 	// Event operations sent from the runner to the supervisor.
 	runnerOpStarted = "started"
 	runnerOpStop = "stop"

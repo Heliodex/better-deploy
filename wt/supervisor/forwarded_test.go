@@ -47,10 +47,22 @@ func TestForwardedClientIPSkipsTrustedHops(t *testing.T) {
 	for _, test := range []struct {
 		chain, want string
 	}{
-		{"203.0.113.5, 10.0.0.3, 192.168.1.1", "203.0.113.5"},
-		{"203.0.113.5, 198.51.100.7", "198.51.100.7"},
-		{"10.0.0.9, 10.0.0.3", "10.0.0.9"},
-		{"unknown, 203.0.113.5:1234", "203.0.113.5"},
+		{
+			chain: "203.0.113.5, 10.0.0.3, 192.168.1.1",
+			want: "203.0.113.5",
+		},
+		{
+			chain: "203.0.113.5, 198.51.100.7",
+			want: "198.51.100.7",
+		},
+		{
+			chain: "10.0.0.9, 10.0.0.3",
+			want: "10.0.0.9",
+		},
+		{
+			chain: "unknown, 203.0.113.5:1234",
+			want: "203.0.113.5",
+		},
 	} {
 		if got := s.forwardedClientIP([]string{test.chain}, "10.0.0.2"); got != test.want {
 			t.Errorf("chain %q = %q, want %q", test.chain, got, test.want)
@@ -178,7 +190,7 @@ func TestProxyRewritesForwardedHeadersCleanly(t *testing.T) {
 	req.Header.Set("X-Forwarded-Host", "notes.example.com")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("X-Forwarded-For", "1.1.1.1, 203.0.113.5")
-	req.Header.Set("Forwarded", `for=1.1.1.1`)
+	req.Header.Set("Forwarded", "for=1.1.1.1")
 
 	rec := httptest.NewRecorder()
 

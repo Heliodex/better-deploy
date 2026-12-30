@@ -48,13 +48,12 @@ const (
 	// logTimeFormat is RFC 3339 with a fixed nine-digit fraction, because lines are merged by comparing their stamps as text.
 	logTimeFormat = "2006-01-02T15:04:05.000000000Z07:00"
 	maxLogBytes = 1 << 20
-	maxLogTail = 5000
+	maxLogTail = 5_000
 )
 
 var (
 	// guestStderr matches wasmtime's prefix for a guest's own stderr/stdout, e.g. "stderr [1] :: ".
 	guestStderr = regexp.MustCompile(`^(?:stderr|stdout) \[\d+\] :: `)
-
 	// logLevels are the prefixes an app may put at the start of a line, most verbose first.
 	logLevels = []string{"TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"}
 )
@@ -419,8 +418,16 @@ func (l *appLog) readLocked() ([]logEntry, error) {
 	files := []struct {
 		backup, path, source string
 	}{
-		{l.backupPath(), l.path(), "app"},
-		{l.supervisorBackupPath(), l.supervisorPath(), "supervisor"},
+		{
+			backup: l.backupPath(),
+			path: l.path(),
+			source: "app",
+		},
+		{
+			backup: l.supervisorBackupPath(),
+			path: l.supervisorPath(),
+			source: "supervisor",
+		},
 	}
 	out := []logEntry{}
 

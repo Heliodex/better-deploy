@@ -38,7 +38,7 @@ func (a *notesApp) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC().Format(app.TimestampFormat),
 	}
 
-	if _, err := a.store.Exec(r.Context(), `insert into notes (id, text, created_at) values (?, ?, ?)`, item.ID, item.Text, item.CreatedAt); err != nil {
+	if _, err := a.store.Exec(r.Context(), "insert into notes (id, text, created_at) values (?, ?, ?)", item.ID, item.Text, item.CreatedAt); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -59,7 +59,7 @@ func (a *notesApp) handleListNotes(w http.ResponseWriter, r *http.Request) {
 		limit = min(parsed, maxLimit)
 	}
 
-	rows, err := a.store.Query(r.Context(), `select id, text, created_at from notes order by created_at desc limit ?`, limit)
+	rows, err := a.store.Query(r.Context(), "select id, text, created_at from notes order by created_at desc limit ?", limit)
 	if err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -119,7 +119,7 @@ func (a *notesApp) migrate(ctx context.Context) error {
 		return err
 	}
 
-	_, err = a.store.Exec(ctx, `create index if not exists notes_created_idx on notes(created_at)`)
+	_, err = a.store.Exec(ctx, "create index if not exists notes_created_idx on notes(created_at)")
 
 	return err
 }

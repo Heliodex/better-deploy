@@ -18,7 +18,6 @@ const (
 	defaultStartupTimeout = 15 * time.Second
 	minStartupTimeout = time.Second
 	maxStartupTimeout = 10 * time.Minute
-
 	// defaultIdleTimeout is how long an app may go without component traffic before it sleeps. Empty idle_timeout means this; 0/none/off disable it.
 	defaultIdleTimeout = 10 * time.Minute
 	minIdleTimeout = 10 * time.Second
@@ -27,15 +26,14 @@ const (
 	tenantUntrusted = "untrusted"
 	runtimeWasm = "wasm"
 	runtimeNative = "native"
-	defaultCPUMillicores = 1000
+	defaultCPUMillicores = 1_000
 	defaultPidsMax = 128
 	defaultIOWeight = 100
-	maxIOWeight = 10000
+	maxIOWeight = 10_000
 	maxMemoryMB = 1 << 20
 	maxDiskMB = 1 << 20
 	maxCPUMillicores = 1_000_000
 	maxPidsMax = 1_000_000
-
 	// Untrusted tenancy defaults are deliberately finite: an app with omitted fields must not inherit unbounded CPU, memory, disk or time.
 	untrustedDefaultRequestTimeout = "30s"
 	untrustedDefaultMemoryMB = 256

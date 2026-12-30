@@ -6,25 +6,25 @@ import (
 	"time"
 )
 
-func (cfg appConfig) failureLimit() int {
-	if cfg.HealthFailures > 0 {
-		return cfg.HealthFailures
+func (c appConfig) failureLimit() int {
+	if c.HealthFailures > 0 {
+		return c.HealthFailures
 	}
 
 	return defaultHealthFailures
 }
 
-func (cfg appConfig) probeInterval() time.Duration {
-	if cfg.healthInterval > 0 {
-		return cfg.healthInterval
+func (c appConfig) probeInterval() time.Duration {
+	if c.healthInterval > 0 {
+		return c.healthInterval
 	}
 
 	return defaultHealthInterval
 }
 
-func (cfg appConfig) startupLimit() time.Duration {
-	if cfg.startupTimeout > 0 {
-		return cfg.startupTimeout
+func (c appConfig) startupLimit() time.Duration {
+	if c.startupTimeout > 0 {
+		return c.startupTimeout
 	}
 
 	return defaultStartupTimeout

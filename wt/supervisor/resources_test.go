@@ -38,11 +38,36 @@ func TestCPUPercent(t *testing.T) {
 		elapsed time.Duration
 		want float64
 	}{
-		{0, 100, 10 * time.Second, 10},
-		{100, 100, time.Second, 0},
-		{100, 50, time.Second, 0},
-		{0, 100, 0, 0},
-		{0, 100, time.Second, 100},
+		{
+			previous: 0,
+			current: 100,
+			elapsed: 10 * time.Second,
+			want: 10,
+		},
+		{
+			previous: 100,
+			current: 100,
+			elapsed: time.Second,
+			want: 0,
+		},
+		{
+			previous: 100,
+			current: 50,
+			elapsed: time.Second,
+			want: 0,
+		},
+		{
+			previous: 0,
+			current: 100,
+			elapsed: 0,
+			want: 0,
+		},
+		{
+			previous: 0,
+			current: 100,
+			elapsed: time.Second,
+			want: 100,
+		},
 	}
 
 	for _, tc := range cases {
@@ -161,8 +186,8 @@ func TestLoadResourceHistoryTrimsStale(t *testing.T) {
 	history := make([]resourceSample, 1, 1+resourceHistoryPoints+5)
 	history[0] = resourceSample{
 		At: now.Add(-resourceHistoryWindow - time.Minute),
-		CPUPercent: 9999,
-		MemoryBytes: 9999,
+		CPUPercent: 9_999,
+		MemoryBytes: 9_999,
 	}
 
 	for i := range resourceHistoryPoints + 5 {
@@ -196,7 +221,7 @@ func TestLoadResourceHistoryTrimsStale(t *testing.T) {
 	}
 
 	for _, sample := range got {
-		if sample.CPUPercent == 9999 {
+		if sample.CPUPercent == 9_999 {
 			t.Fatalf("stale sample survived the load: %+v", got)
 		}
 	}
@@ -273,8 +298,8 @@ func TestParseSmapsRollupPss(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if memory != 4321<<10 {
-		t.Errorf("memory = %d, want %d", memory, 4321<<10)
+	if memory != 4_321<<10 {
+		t.Errorf("memory = %d, want %d", memory, 4_321<<10)
 	}
 }
 

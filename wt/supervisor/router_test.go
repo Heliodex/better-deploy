@@ -19,19 +19,55 @@ func TestRouteTableMatch(t *testing.T) {
 		params map[string]string
 		allow string
 	}{
-		{http.MethodGet, "/apps/demo", true, map[string]string{"name": "demo"}, ""},
-		{http.MethodGet, "/apps/demo/", true, map[string]string{"name": "demo"}, ""},
-		{http.MethodPost, "/apps/demo/jobs", true, map[string]string{"name": "demo", "rest": ""}, ""},
 		{
-			http.MethodPost,
-			"/apps/demo/jobs/abc/cancel",
-			true,
-			map[string]string{"name": "demo", "rest": "abc/cancel"},
-			"",
+			method: http.MethodGet,
+			path: "/apps/demo",
+			ok: true,
+			params: map[string]string{"name": "demo"},
+			allow: "",
 		},
-		{http.MethodDelete, "/apps/demo", false, nil, "GET"},
-		{http.MethodGet, "/apps/demo/jobs", false, nil, "POST"},
-		{http.MethodGet, "/unknown", false, nil, ""},
+		{
+			method: http.MethodGet,
+			path: "/apps/demo/",
+			ok: true,
+			params: map[string]string{"name": "demo"},
+			allow: "",
+		},
+		{
+			method: http.MethodPost,
+			path: "/apps/demo/jobs",
+			ok: true,
+			params: map[string]string{"name": "demo", "rest": ""},
+			allow: "",
+		},
+		{
+			method: http.MethodPost,
+			path: "/apps/demo/jobs/abc/cancel",
+			ok: true,
+			params: map[string]string{"name": "demo", "rest": "abc/cancel"},
+			allow: "",
+		},
+		{
+			method: http.MethodDelete,
+			path: "/apps/demo",
+			ok: false,
+			params: nil,
+			allow: "GET",
+		},
+		{
+			method: http.MethodGet,
+			path: "/apps/demo/jobs",
+			ok: false,
+			params: nil,
+			allow: "POST",
+		},
+		{
+			method: http.MethodGet,
+			path: "/unknown",
+			ok: false,
+			params: nil,
+			allow: "",
+		},
 	}
 
 	for _, tc := range cases {

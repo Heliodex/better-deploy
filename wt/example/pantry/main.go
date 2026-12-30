@@ -12,7 +12,7 @@ import (
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/app"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
 )
 
 type (
@@ -53,7 +53,7 @@ const (
 	maxFormBytes = 16 << 10
 	maxItems = 500
 	maxName = 80
-	maxQuantity = 9999
+	maxQuantity = 9_999
 	maxUnit = 16
 )
 
@@ -76,7 +76,6 @@ var (
 			Label: "Other",
 		},
 	}
-
 	//go:embed templates/*.html
 	templateFiles embed.FS
 	templates = template.Must(template.ParseFS(templateFiles, "templates/*.html"))
@@ -129,7 +128,7 @@ func migrate(ctx context.Context, store *storage.Client) error {
 				updated_at text not null
 			)`,
 	}, storage.Statement{
-		SQL: `create index if not exists pantry_items_shelf_idx on pantry_items(category, name)`,
+		SQL: "create index if not exists pantry_items_shelf_idx on pantry_items(category, name)",
 	})
 }
 
@@ -140,7 +139,7 @@ func newPantryApp(store *storage.Client) *pantryApp {
 	}
 }
 
-func (a *pantryApp) render(w http.ResponseWriter, r *http.Request, view pantryView) {
+func (*pantryApp) render(w http.ResponseWriter, r *http.Request, view pantryView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -186,7 +185,6 @@ func (a *pantryApp) loadView(ctx context.Context, q, filter string) (pantryView,
 		Filter: strings.ToLower(strings.TrimSpace(filter)),
 		Categories: categoryOptions,
 	}
-
 	// Cutting by bytes can split a character, and storage rejects invalid UTF-8.
 	view.Q = strings.ToValidUTF8(view.Q[:min(len(view.Q), 60)], "")
 
@@ -304,7 +302,7 @@ func (a *pantryApp) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.store.Exec(r.Context(), `update pantry_items set quantity = max(0, quantity + ?), updated_at = ? where id = ?`, delta, time.Now().UTC().Format(app.TimestampFormat), r.PathValue("id"))
+	result, err := a.store.Exec(r.Context(), "update pantry_items set quantity = max(0, quantity + ?), updated_at = ? where id = ?", delta, time.Now().UTC().Format(app.TimestampFormat), r.PathValue("id"))
 	if err != nil {
 		a.renderError(w, r, formValue(r, "q"), formValue(r, "filter"), "Could not update that item: "+err.Error())
 		return
@@ -331,7 +329,7 @@ func (a *pantryApp) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.store.Exec(r.Context(), `delete from pantry_items where id = ?`, r.PathValue("id"))
+	result, err := a.store.Exec(r.Context(), "delete from pantry_items where id = ?", r.PathValue("id"))
 	if err != nil {
 		a.renderError(w, r, formValue(r, "q"), formValue(r, "filter"), "Could not remove that item: "+err.Error())
 		return
@@ -404,7 +402,7 @@ func (a *pantryApp) handleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := a.store.Exec(r.Context(), `insert into pantry_items (id, name, category, quantity, unit, low_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)`, app.NewID(), name, category, quantity, unit, lowAt, time.Now().UTC().Format(app.TimestampFormat)); err != nil {
+	if _, err := a.store.Exec(r.Context(), "insert into pantry_items (id, name, category, quantity, unit, low_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)", app.NewID(), name, category, quantity, unit, lowAt, time.Now().UTC().Format(app.TimestampFormat)); err != nil {
 		a.renderError(w, r, "", "all", "Could not add that item: "+err.Error())
 		return
 	}

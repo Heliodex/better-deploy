@@ -76,7 +76,7 @@ func TestHTTPSenderSetsSignedHeaders(t *testing.T) {
 	signer := sign.Signer{
 		Secret: []byte("secret"),
 		Now: func() time.Time {
-			return time.Unix(1000, 0)
+			return time.Unix(1_000, 0)
 		},
 	}
 	message := Message{
@@ -130,7 +130,7 @@ func testOutbox(t *testing.T) (*Outbox, *storage.Client, *time.Time) {
 
 	t.Cleanup(server.Close)
 
-	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2_026, 11, 3, 12, 0, 0, 0, time.UTC)
 	client := server.NewClient(server.Client())
 	box := Outbox{
 		Signer: sign.Signer{

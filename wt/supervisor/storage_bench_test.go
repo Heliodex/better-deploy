@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const benchmarkNotesQuery = `select id, body, created_at from notes order by created_at asc, id asc`
+const benchmarkNotesQuery = "select id, body, created_at from notes order by created_at asc, id asc"
 
 func benchmarkHTTPClient() *http.Client {
 	transport := &http.Transport{
@@ -72,7 +72,7 @@ func seedStorageDB(tb testing.TB, db *sql.DB) {
 	}()
 
 	for i := range 50 {
-		if _, err := tx.Exec(`insert into notes (id, body, created_at) values (?, ?, ?)`, fmt.Sprintf("id-%02d", i), fmt.Sprintf("note %d", i), time.Unix(int64(i), 0).UTC()); err != nil {
+		if _, err := tx.Exec("insert into notes (id, body, created_at) values (?, ?, ?)", fmt.Sprintf("id-%02d", i), fmt.Sprintf("note %d", i), time.Unix(int64(i), 0).UTC()); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -92,7 +92,7 @@ func BenchmarkSQLiteQueryConfiguredConn(b *testing.B) {
 
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec(`pragma journal_mode = WAL`); err != nil {
+	if _, err := db.Exec("pragma journal_mode = WAL"); err != nil {
 		b.Fatal(err)
 	}
 
@@ -114,7 +114,7 @@ func BenchmarkSQLiteQueryConfiguredConn(b *testing.B) {
 
 		var id, body, createdAt string
 
-		if err := conn.QueryRowContext(ctx, `select id, body, created_at from notes where id = ?`, "id-00").Scan(&id, &body, &createdAt); err != nil {
+		if err := conn.QueryRowContext(ctx, "select id, body, created_at from notes where id = ?", "id-00").Scan(&id, &body, &createdAt); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -130,7 +130,7 @@ func BenchmarkSQLiteQueryDirect(b *testing.B) {
 
 	db.SetMaxOpenConns(1)
 
-	if _, err := db.Exec(`pragma journal_mode = WAL`); err != nil {
+	if _, err := db.Exec("pragma journal_mode = WAL"); err != nil {
 		b.Fatal(err)
 	}
 
@@ -139,7 +139,7 @@ func BenchmarkSQLiteQueryDirect(b *testing.B) {
 	for b.Loop() {
 		var id, body, createdAt string
 
-		if err := db.QueryRow(`select id, body, created_at from notes where id = ?`, "id-00").Scan(&id, &body, &createdAt); err != nil {
+		if err := db.QueryRow("select id, body, created_at from notes where id = ?", "id-00").Scan(&id, &body, &createdAt); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	seccompRetAllow = 0x7fff0000
-	seccompRetErrno = 0x00050000
-	seccompRetKillProcess = 0x80000000
-	x32SyscallBit = 0x40000000
+	seccompRetAllow = 0x7fff_0000
+	seccompRetErrno = 0x0005_0000
+	seccompRetKillProcess = 0x8000_0000
+	x32SyscallBit = 0x4000_0000
 )
 
 var (
@@ -70,7 +70,6 @@ var (
 		unix.SYS_FSMOUNT,
 		unix.SYS_FSPICK,
 	}
-
 	// noEgressSyscalls block outbound connections while leaving the app's own loopback listener usable.
 	// socket, bind, listen and accept stay allowed so the supervisor can reach the native app; denying connect and every send with a destination stops outbound TCP, UDP and Unix-socket calls, and io_uring could issue the same operations unfiltered.
 	noEgressSyscalls = []uintptr{

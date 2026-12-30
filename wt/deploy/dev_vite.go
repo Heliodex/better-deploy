@@ -135,7 +135,7 @@ func resolveViteDev(appDir string, m manifest, host string) (*viteDev, bool, err
 }
 
 func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 // signalViteGroup stops the shell and the bun/vite child it started.

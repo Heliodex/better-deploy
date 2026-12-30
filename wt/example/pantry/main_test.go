@@ -68,7 +68,7 @@ func doGet(handler http.Handler, path string) *httptest.ResponseRecorder {
 func itemID(t *testing.T, store *storage.Client, name string) (id string) {
 	t.Helper()
 
-	if err := store.QueryRow(context.Background(), `select id from pantry_items where name = ?`, name).Scan(&id); err != nil {
+	if err := store.QueryRow(context.Background(), "select id from pantry_items where name = ?", name).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,7 +147,7 @@ func TestPantryRejectsEmptyNames(t *testing.T) {
 
 	var count int64
 
-	if err := store.QueryRow(context.Background(), `select count(*) from pantry_items`).Scan(&count); err != nil {
+	if err := store.QueryRow(context.Background(), "select count(*) from pantry_items").Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 

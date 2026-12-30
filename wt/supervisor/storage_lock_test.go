@@ -16,7 +16,7 @@ func TestRestoreWithSessionsOpening(t *testing.T) {
 
 	s := newTestStorage(t)
 
-	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": "create table items (value text)"}); status != http.StatusOK {
 		t.Fatalf("create: %d %s", status, body)
 	}
 
@@ -117,7 +117,7 @@ func TestDatabaseLocksArePerApp(t *testing.T) {
 			t.Error(err)
 		}
 
-		if status, body := storagePost(t, s, "other", "/v1/query", map[string]any{"sql": `select 1`}); status != http.StatusOK {
+		if status, body := storagePost(t, s, "other", "/v1/query", map[string]any{"sql": "select 1"}); status != http.StatusOK {
 			t.Errorf("query: %d %s", status, body)
 		}
 	})

@@ -12,16 +12,16 @@ import (
 
 func FuzzDecodeStorageValue(f *testing.F) {
 	for _, seed := range []string{
-		`null`,
-		`true`,
-		`false`,
+		"null",
+		"true",
+		"false",
 		`"text"`,
-		`42`,
-		`-1.5e3`,
+		"42",
+		"-1.5e3",
 		`{"$b64":"AAEC"}`,
 		`{"other":"value"}`,
-		`{`,
-		`[]`,
+		"{",
+		"[]",
 	} {
 		f.Add(seed)
 	}
@@ -33,14 +33,14 @@ func FuzzDecodeStorageValue(f *testing.F) {
 
 func FuzzValidateStorageSQL(f *testing.F) {
 	for _, seed := range []string{
-		`select 1`,
-		`insert into notes (id, body) values (?, ?)`,
-		`pragma user_version = 1`,
-		`attach database '/etc/passwd' as other`,
-		`select load_extension('x')`,
-		`begin`,
+		"select 1",
+		"insert into notes (id, body) values (?, ?)",
+		"pragma user_version = 1",
+		"attach database '/etc/passwd' as other",
+		"select load_extension('x')",
+		"begin",
 		`select "pragma" from notes`,
-		`select 'attach' from notes`,
+		"select 'attach' from notes",
 	} {
 		f.Add(seed)
 	}
@@ -61,9 +61,18 @@ func fuzzTarGz(tb testing.TB) []byte {
 	for _, entry := range []struct {
 		name, body string
 	}{
-		{"app.json", `{"name":"demo"}`},
-		{"main.wasm", "wasm"},
-		{"../escape", "nope"},
+		{
+			name: "app.json",
+			body: `{"name":"demo"}`,
+		},
+		{
+			name: "main.wasm",
+			body: "wasm",
+		},
+		{
+			name: "../escape",
+			body: "nope",
+		},
 	} {
 		if err := tw.WriteHeader(&tar.Header{
 			Name: entry.name,

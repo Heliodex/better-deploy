@@ -10,7 +10,7 @@ import (
 
 func TestStorageChangeLogTrimsHugeParams(t *testing.T) {
 	change := storageChange{
-		SQL: `insert into items (value) values (?)`,
+		SQL: "insert into items (value) values (?)",
 		Params: []jsontext.Value{jsontext.Value([]byte(`"` + strings.Repeat("x", maxChangeEntrySize) + `"`))},
 	}
 
@@ -40,8 +40,8 @@ func TestHandleDatabaseChanges(t *testing.T) {
 	s, storage := testDatabaseSupervisor(t)
 	token := storage.tokenFor("notes")
 
-	storageExec(t, storage, token, `create table items (value text not null)`, nil)
-	storageExec(t, storage, token, `insert into items (value) values (?)`, []any{"one"})
+	storageExec(t, storage, token, "create table items (value text not null)", nil)
+	storageExec(t, storage, token, "insert into items (value) values (?)", []any{"one"})
 
 	rec := databaseGET(t, s, "/apps/notes/database/changes")
 	if rec.Code != http.StatusOK {
@@ -58,7 +58,7 @@ func TestHandleDatabaseChanges(t *testing.T) {
 		t.Fatalf("changes = %d, want 2", len(result.Changes))
 	}
 
-	if result.Changes[0].SQL != `insert into items (value) values (?)` || result.Changes[0].RowsAffected != 1 {
+	if result.Changes[0].SQL != "insert into items (value) values (?)" || result.Changes[0].RowsAffected != 1 {
 		t.Errorf("newest change = %+v", result.Changes[0])
 	}
 
@@ -89,12 +89,12 @@ func TestStorageBatchRowChanges(t *testing.T) {
 
 	token := s.tokenFor("notes")
 
-	storageExec(t, s, token, `create table items (value text not null)`, nil)
+	storageExec(t, s, token, "create table items (value text not null)", nil)
 
 	resp := storageSQL(t, s, token, "/v1/batch", map[string]any{
 		"statements": []any{
-			map[string]any{"params": []any{"one"}, "sql": `insert into items (value) values (?)`},
-			map[string]any{"params": []any{"two"}, "sql": `insert into items (value) values (?)`},
+			map[string]any{"params": []any{"one"}, "sql": "insert into items (value) values (?)"},
+			map[string]any{"params": []any{"two"}, "sql": "insert into items (value) values (?)"},
 		},
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -131,13 +131,13 @@ func TestStorageChangeLog(t *testing.T) {
 
 	token := s.tokenFor("notes")
 
-	storageExec(t, s, token, `create table items (value text not null)`, nil)
-	storageExec(t, s, token, `insert into items (value) values (?)`, []any{"one"})
+	storageExec(t, s, token, "create table items (value text not null)", nil)
+	storageExec(t, s, token, "insert into items (value) values (?)", []any{"one"})
 
 	resp := storageSQL(t, s, token, "/v1/batch", map[string]any{
 		"statements": []any{
-			map[string]any{"params": []any{"two"}, "sql": `insert into items (value) values (?)`},
-			map[string]any{"params": []any{"three"}, "sql": `insert into items (value) values (?)`},
+			map[string]any{"params": []any{"two"}, "sql": "insert into items (value) values (?)"},
+			map[string]any{"params": []any{"three"}, "sql": "insert into items (value) values (?)"},
 		},
 	})
 	if resp.StatusCode != http.StatusOK {
@@ -155,7 +155,7 @@ func TestStorageChangeLog(t *testing.T) {
 		t.Fatalf("changes = %d, want 4: %+v", len(changes), changes)
 	}
 
-	if changes[0].SQL != `insert into items (value) values (?)` || changes[0].RowsAffected != 1 {
+	if changes[0].SQL != "insert into items (value) values (?)" || changes[0].RowsAffected != 1 {
 		t.Errorf("newest change = %+v", changes[0])
 	}
 
@@ -163,7 +163,7 @@ func TestStorageChangeLog(t *testing.T) {
 		t.Errorf("insert params = %s, want %s", got, `"one"`)
 	}
 
-	if changes[3].SQL != `create table items (value text not null)` || changes[3].RowsAffected != 0 {
+	if changes[3].SQL != "create table items (value text not null)" || changes[3].RowsAffected != 0 {
 		t.Errorf("oldest change = %+v", changes[3])
 	}
 
@@ -186,7 +186,7 @@ func TestStorageChangeLog(t *testing.T) {
 		t.Errorf("limited changes = %+v", limited)
 	}
 
-	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": `insert into missing (value) values ('nope')`})
+	resp = storageSQL(t, s, token, "/v1/exec", map[string]any{"sql": "insert into missing (value) values ('nope')"})
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("bad exec = %d, want 500", resp.StatusCode)
@@ -214,10 +214,10 @@ func TestStorageRowChanges(t *testing.T) {
 
 	token := s.tokenFor("notes")
 
-	storageExec(t, s, token, `create table items (id integer primary key, value text not null)`, nil)
-	storageExec(t, s, token, `insert into items (id, value) values (?, ?)`, []any{1, "one"})
-	storageExec(t, s, token, `update items set value = ? where id = ?`, []any{"two", 1})
-	storageExec(t, s, token, `delete from items where id = ?`, []any{1})
+	storageExec(t, s, token, "create table items (id integer primary key, value text not null)", nil)
+	storageExec(t, s, token, "insert into items (id, value) values (?, ?)", []any{1, "one"})
+	storageExec(t, s, token, "update items set value = ? where id = ?", []any{"two", 1})
+	storageExec(t, s, token, "delete from items where id = ?", []any{1})
 
 	changes, err := s.recentChanges("notes", 10)
 	if err != nil {

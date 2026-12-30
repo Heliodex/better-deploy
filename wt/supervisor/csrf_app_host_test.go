@@ -18,8 +18,14 @@ func TestCSRFGuardCoversOnlyAdminHost(t *testing.T) {
 		url string
 		want int
 	}{
-		{"http://demo.localhost/oauth/callback", http.StatusNoContent},
-		{"http://127.0.0.1/apps/demo/restart", http.StatusForbidden},
+		{
+			url: "http://demo.localhost/oauth/callback",
+			want: http.StatusNoContent,
+		},
+		{
+			url: "http://127.0.0.1/apps/demo/restart",
+			want: http.StatusForbidden,
+		},
 	} {
 		req := httptest.NewRequest(http.MethodPost, tc.url, strings.NewReader("a=b"))
 

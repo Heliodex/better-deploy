@@ -117,15 +117,69 @@ func TestSameIdleTimeout(t *testing.T) {
 		local, runtime any
 		scheduled, expect bool
 	}{
-		{"omitted matches the default", "", "", false, true},
-		{"explicit default matches omitted", "10m", "", false, true},
-		{"equivalent spellings", "15m", "900s", false, true},
-		{"opt-out spellings", "off", "none", false, true},
-		{"default differs from opt-out", "", "none", false, false},
-		{"scheduled omitted matches opt-out", "", "none", true, true},
-		{"scheduled omitted matches omitted", "", "", true, true},
-		{"scheduled rejects an explicit timeout", "15m", "", true, false},
-		{"invalid duration", "soon", "", false, false},
+		{
+			name: "omitted matches the default",
+			local: "",
+			runtime: "",
+			scheduled: false,
+			expect: true,
+		},
+		{
+			name: "explicit default matches omitted",
+			local: "10m",
+			runtime: "",
+			scheduled: false,
+			expect: true,
+		},
+		{
+			name: "equivalent spellings",
+			local: "15m",
+			runtime: "900s",
+			scheduled: false,
+			expect: true,
+		},
+		{
+			name: "opt-out spellings",
+			local: "off",
+			runtime: "none",
+			scheduled: false,
+			expect: true,
+		},
+		{
+			name: "default differs from opt-out",
+			local: "",
+			runtime: "none",
+			scheduled: false,
+			expect: false,
+		},
+		{
+			name: "scheduled omitted matches opt-out",
+			local: "",
+			runtime: "none",
+			scheduled: true,
+			expect: true,
+		},
+		{
+			name: "scheduled omitted matches omitted",
+			local: "",
+			runtime: "",
+			scheduled: true,
+			expect: true,
+		},
+		{
+			name: "scheduled rejects an explicit timeout",
+			local: "15m",
+			runtime: "",
+			scheduled: true,
+			expect: false,
+		},
+		{
+			name: "invalid duration",
+			local: "soon",
+			runtime: "",
+			scheduled: false,
+			expect: false,
+		},
 	} {
 		if got := sameIdleTimeout(tc.local, tc.runtime, tc.scheduled); got != tc.expect {
 			t.Errorf("%s: sameIdleTimeout(%v, %v, %v) = %v; want %v", tc.name, tc.local, tc.runtime, tc.scheduled, got, tc.expect)

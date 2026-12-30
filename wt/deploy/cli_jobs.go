@@ -47,12 +47,12 @@ type (
 )
 
 // payload builds the create-job body. It reads --file and parses --run-at, so it can fail after validate passes.
-func (req enqueueRequest) payload() (map[string]any, error) {
-	payload := map[string]any{"path": req.path, "method": strings.ToUpper(req.method)}
-	text := req.body
+func (r enqueueRequest) payload() (map[string]any, error) {
+	payload := map[string]any{"path": r.path, "method": strings.ToUpper(r.method)}
+	text := r.body
 
-	if req.file != "" {
-		data, err := os.ReadFile(req.file)
+	if r.file != "" {
+		data, err := os.ReadFile(r.file)
 		if err != nil {
 			return nil, err
 		}
@@ -64,12 +64,12 @@ func (req enqueueRequest) payload() (map[string]any, error) {
 		payload["body"] = text
 	}
 
-	if len(req.headers) > 0 {
-		payload["headers"] = req.headers
+	if len(r.headers) > 0 {
+		payload["headers"] = r.headers
 	}
 
-	if req.runAt != "" {
-		parsed, err := time.Parse(time.RFC3339, req.runAt)
+	if r.runAt != "" {
+		parsed, err := time.Parse(time.RFC3339, r.runAt)
 		if err != nil {
 			return nil, fmt.Errorf("--run-at: %w", err)
 		}
@@ -77,28 +77,28 @@ func (req enqueueRequest) payload() (map[string]any, error) {
 		payload["runAt"] = parsed.UTC()
 	}
 
-	if req.maxAttempts > 0 {
-		payload["maxAttempts"] = req.maxAttempts
+	if r.maxAttempts > 0 {
+		payload["maxAttempts"] = r.maxAttempts
 	}
 
-	if req.idempotencyKey != "" {
-		payload["idempotencyKey"] = req.idempotencyKey
+	if r.idempotencyKey != "" {
+		payload["idempotencyKey"] = r.idempotencyKey
 	}
 
 	return payload, nil
 }
 
 // validate checks the flags that do not need the request body or the clock.
-func (req enqueueRequest) validate() error {
-	if req.path == "" || !strings.HasPrefix(req.path, "/") {
+func (r enqueueRequest) validate() error {
+	if r.path == "" || !strings.HasPrefix(r.path, "/") {
 		return errors.New("--path must start with /")
 	}
 
-	if req.body != "" && req.file != "" {
+	if r.body != "" && r.file != "" {
 		return errors.New("use --body or --file, not both")
 	}
 
-	if req.maxAttempts < 0 {
+	if r.maxAttempts < 0 {
 		return errors.New("--max-attempts must be 0 or more")
 	}
 

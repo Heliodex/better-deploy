@@ -7,12 +7,30 @@ func TestParseServePort(t *testing.T) {
 		port int
 		ok bool
 	}{
-		" Serving HTTP on http://127.0.0.1:8080/": {8080, true},
-		"Serving HTTP on http://0.0.0.0:8080/": {0, false},
-		"Serving HTTP on http://127.0.0.1:32773/": {32773, true},
-		"Serving HTTP on http://127.0.0.1:8080": {8080, true},
-		"Serving HTTP on http://127.0.0.1:nope/": {0, false},
-		"unrelated output": {0, false},
+		" Serving HTTP on http://127.0.0.1:8080/": {
+			port: 8_080,
+			ok: true,
+		},
+		"Serving HTTP on http://0.0.0.0:8080/": {
+			port: 0,
+			ok: false,
+		},
+		"Serving HTTP on http://127.0.0.1:32773/": {
+			port: 32_773,
+			ok: true,
+		},
+		"Serving HTTP on http://127.0.0.1:8080": {
+			port: 8_080,
+			ok: true,
+		},
+		"Serving HTTP on http://127.0.0.1:nope/": {
+			port: 0,
+			ok: false,
+		},
+		"unrelated output": {
+			port: 0,
+			ok: false,
+		},
 	}
 
 	for line, want := range cases {

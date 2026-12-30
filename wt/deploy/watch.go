@@ -26,7 +26,6 @@ var (
 		"target": {},
 	}
 	devIgnoredFiles = map[string]struct{}{"artefact.json": {}, "main": {}, "main.wasm": {}}
-
 	// devWatchInterval spaces the source scans. Tests stub it down.
 	devWatchInterval = time.Second
 )
@@ -165,7 +164,6 @@ func watchSources(cfg *deployConfig, label string, scan func() (map[string]devFi
 		if !devSourcesChanged(previous, next) {
 			continue
 		}
-
 		// Let a build tool that is still writing its source files settle before rebuilding.
 		time.Sleep(devRebuildDelay)
 

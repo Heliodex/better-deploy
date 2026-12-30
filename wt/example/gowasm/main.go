@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+
 	"wt.example/gowasm/shared"
 )
 

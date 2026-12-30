@@ -76,7 +76,7 @@ func startTestWatch(t *testing.T, dir string, watch func(*deployConfig, <-chan s
 	interval := devWatchInterval
 	devWatchInterval = 20 * time.Millisecond
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte("{}"))
 	}))
 	done := make(chan struct{})
 	stopped := make(chan struct{})
@@ -97,7 +97,6 @@ func startTestWatch(t *testing.T, dir string, watch func(*deployConfig, <-chan s
 
 		devWatchInterval = interval
 	})
-
 	// Give the loop time to take its first snapshot before the test edits anything.
 	time.Sleep(500 * time.Millisecond)
 }
@@ -115,7 +114,6 @@ func TestWatchBuildsOncePerSave(t *testing.T) {
 	for deadline := time.Now().Add(20 * time.Second); !fileExists(log) && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
 	}
-
 	// Leave room for a second build to start.
 	time.Sleep(4 * devRebuildDelay)
 

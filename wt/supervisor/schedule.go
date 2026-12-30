@@ -228,7 +228,7 @@ func (s *supervisor) startSchedule(a *app) {
 }
 
 // stopSchedule cancels the app's scheduled calls, if any.
-func (s *supervisor) stopSchedule(a *app) {
+func (*supervisor) stopSchedule(a *app) {
 	a.mu.Lock()
 
 	cancel := a.scheduleCancel

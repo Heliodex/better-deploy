@@ -33,19 +33,97 @@ func TestAppRolePermissions(t *testing.T) {
 		method, target, action string
 		want bool
 	}{
-		{read, http.MethodGet, "/apps/notes", "", true},
-		{read, http.MethodGet, "/apps/notes/database", "database", false},
-		{read, http.MethodPost, "/apps/notes/restart", "restart", false},
-		{deploy, http.MethodPost, "/apps/notes", "", true},
-		{deploy, http.MethodPost, "/apps/notes/deployments", "deployments", true},
-		{deploy, http.MethodPost, "/apps/notes/deployments/id/cancel", "deployments/id/cancel", true},
-		{deploy, http.MethodPost, "/apps/notes/restart", "restart", true},
-		{deploy, http.MethodPost, "/apps/notes/maintenance", "maintenance", true},
-		{deploy, http.MethodPost, "/apps/notes/rollback/id", "rollback/id", true},
-		{deploy, http.MethodPost, "/apps/notes/rollback/id?backup=snap", "rollback/id", false},
-		{deploy, http.MethodPatch, "/apps/notes/config", "config", false},
-		{deploy, http.MethodGet, "/apps/notes/backups", "backups", false},
-		{admin, http.MethodDelete, "/apps/notes", "", true},
+		{
+			identity: read,
+			method: http.MethodGet,
+			target: "/apps/notes",
+			action: "",
+			want: true,
+		},
+		{
+			identity: read,
+			method: http.MethodGet,
+			target: "/apps/notes/database",
+			action: "database",
+			want: false,
+		},
+		{
+			identity: read,
+			method: http.MethodPost,
+			target: "/apps/notes/restart",
+			action: "restart",
+			want: false,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes",
+			action: "",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/deployments",
+			action: "deployments",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/deployments/id/cancel",
+			action: "deployments/id/cancel",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/restart",
+			action: "restart",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/maintenance",
+			action: "maintenance",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/rollback/id",
+			action: "rollback/id",
+			want: true,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPost,
+			target: "/apps/notes/rollback/id?backup=snap",
+			action: "rollback/id",
+			want: false,
+		},
+		{
+			identity: deploy,
+			method: http.MethodPatch,
+			target: "/apps/notes/config",
+			action: "config",
+			want: false,
+		},
+		{
+			identity: deploy,
+			method: http.MethodGet,
+			target: "/apps/notes/backups",
+			action: "backups",
+			want: false,
+		},
+		{
+			identity: admin,
+			method: http.MethodDelete,
+			target: "/apps/notes",
+			action: "",
+			want: true,
+		},
 	} {
 		r := httptest.NewRequest(test.method, test.target, nil)
 
@@ -216,7 +294,7 @@ func TestAuthStoreRejectsExpiredAndCorruptTokens(t *testing.T) {
 		t.Error("expired token authenticated")
 	}
 
-	if err := os.WriteFile(path, []byte(`{not json`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

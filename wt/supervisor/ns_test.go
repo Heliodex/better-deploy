@@ -294,7 +294,7 @@ func TestNamespacePlanUsesDynamicRuntimeLibs(t *testing.T) {
 func TestNamespaceSysProcAttr(t *testing.T) {
 	const wantFlags uintptr = syscall.CLONE_NEWUSER | syscall.CLONE_NEWPID | syscall.CLONE_NEWNS | syscall.CLONE_NEWIPC | syscall.CLONE_NEWUTS
 
-	attr := namespaceSysProcAttr(20001, 20002, true)
+	attr := namespaceSysProcAttr(20_001, 20_002, true)
 	if attr.Cloneflags != wantFlags {
 		t.Errorf("clone flags = %#x, want %#x", attr.Cloneflags, wantFlags)
 	}
@@ -303,11 +303,11 @@ func TestNamespaceSysProcAttr(t *testing.T) {
 		t.Error("untrusted namespaces should allow the helper to clear groups")
 	}
 
-	if len(attr.UidMappings) != 1 || attr.UidMappings[0].HostID != 20001 || attr.UidMappings[0].ContainerID != 0 {
+	if len(attr.UidMappings) != 1 || attr.UidMappings[0].HostID != 20_001 || attr.UidMappings[0].ContainerID != 0 {
 		t.Errorf("uid mappings = %+v", attr.UidMappings)
 	}
 
-	if len(attr.GidMappings) != 1 || attr.GidMappings[0].HostID != 20002 || attr.GidMappings[0].ContainerID != 0 {
+	if len(attr.GidMappings) != 1 || attr.GidMappings[0].HostID != 20_002 || attr.GidMappings[0].ContainerID != 0 {
 		t.Errorf("gid mappings = %+v", attr.GidMappings)
 	}
 }

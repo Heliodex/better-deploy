@@ -8,7 +8,7 @@ import (
 )
 
 func TestCPUAndMemoryMaxRendering(t *testing.T) {
-	cases := map[int]string{1: "1000 100000", 500: "50000 100000", 1000: "100000 100000"}
+	cases := map[int]string{1: "1000 100000", 500: "50000 100000", 1_000: "100000 100000"}
 
 	for millicores, want := range cases {
 		if got := cpuMax(millicores); got != want {
@@ -30,7 +30,7 @@ func TestCgroupManagerFailsWithoutControllers(t *testing.T) {
 	manager := newCgroupManager(root)
 
 	if _, err := manager.create("demo", appConfig{
-		CPUMillicores: 1000,
+		CPUMillicores: 1_000,
 		PidsMax: 128,
 		IOWeight: 100,
 	}); err == nil {
@@ -42,7 +42,7 @@ func TestCgroupManagerFailsWithoutControllers(t *testing.T) {
 	}
 
 	if _, err := manager.create("demo", appConfig{
-		CPUMillicores: 1000,
+		CPUMillicores: 1_000,
 		PidsMax: 128,
 		IOWeight: 100,
 	}); err == nil {
@@ -130,7 +130,7 @@ func TestCgroupManagerEnablesParentControllers(t *testing.T) {
 	manager := newCgroupManager(child)
 
 	path, err := manager.create("demo", appConfig{
-		CPUMillicores: 1000,
+		CPUMillicores: 1_000,
 		PidsMax: 128,
 		IOWeight: 100,
 	})
@@ -178,7 +178,7 @@ func TestCgroupManagerReusesExistingDirectory(t *testing.T) {
 	manager := newCgroupManager(root)
 
 	if _, err := manager.create("demo", appConfig{
-		CPUMillicores: 1000,
+		CPUMillicores: 1_000,
 		PidsMax: 32,
 		IOWeight: 50,
 	}); err != nil {
@@ -186,7 +186,7 @@ func TestCgroupManagerReusesExistingDirectory(t *testing.T) {
 	}
 
 	if _, err := manager.create("demo", appConfig{
-		CPUMillicores: 2000,
+		CPUMillicores: 2_000,
 		PidsMax: 64,
 		IOWeight: 75,
 	}); err != nil {
@@ -245,7 +245,7 @@ func TestCgroupManagerWritesLimitsAndCleansUp(t *testing.T) {
 		}
 	}
 
-	if err := manager.addPID("demo", 4242); err != nil {
+	if err := manager.addPID("demo", 4_242); err != nil {
 		t.Fatal(err)
 	}
 

@@ -240,13 +240,41 @@ func TestHostPatternOverlap(t *testing.T) {
 		a, b string
 		want bool
 	}{
-		{"*.apps.example.com", "*.apps.example.com", true},
-		{"*.apps.example.com", "one.apps.example.com", true},
-		{"one.apps.example.com", "*.apps.example.com", true},
-		{"*.apps.example.com", "two.one.apps.example.com", false},
-		{"*.apps.example.com", "*.other.example.com", false},
-		{"one.example.com", "two.example.com", false},
-		{"one.example.com", "one.example.com", true},
+		{
+			a: "*.apps.example.com",
+			b: "*.apps.example.com",
+			want: true,
+		},
+		{
+			a: "*.apps.example.com",
+			b: "one.apps.example.com",
+			want: true,
+		},
+		{
+			a: "one.apps.example.com",
+			b: "*.apps.example.com",
+			want: true,
+		},
+		{
+			a: "*.apps.example.com",
+			b: "two.one.apps.example.com",
+			want: false,
+		},
+		{
+			a: "*.apps.example.com",
+			b: "*.other.example.com",
+			want: false,
+		},
+		{
+			a: "one.example.com",
+			b: "two.example.com",
+			want: false,
+		},
+		{
+			a: "one.example.com",
+			b: "one.example.com",
+			want: true,
+		},
 	}
 
 	for _, tc := range cases {

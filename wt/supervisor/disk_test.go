@@ -74,7 +74,7 @@ func TestTreeBytesCountsHardlinksOnce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "blob")
 
-	if err := os.WriteFile(path, make([]byte, 1000), 0o644); err != nil {
+	if err := os.WriteFile(path, make([]byte, 1_000), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,7 +89,7 @@ func TestTreeBytesCountsHardlinksOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if bytes != 1000 {
+	if bytes != 1_000 {
 		t.Errorf("bytes = %d, want 1000", bytes)
 	}
 }
@@ -270,7 +270,7 @@ func TestUntrustedEntryQuotaStopsApp(t *testing.T) {
 func churnFiles(t *testing.T, dir string) (stop func()) {
 	t.Helper()
 
-	for i := range 1000 {
+	for i := range 1_000 {
 		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("kept-%d", i)), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +311,7 @@ func TestWalkUsageIgnoresVanishingFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if bytes != 1000 {
+		if bytes != 1_000 {
 			t.Fatalf("bytes = %d, want 1000", bytes)
 		}
 	}

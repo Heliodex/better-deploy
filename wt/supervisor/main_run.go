@@ -254,7 +254,6 @@ func startSupervisor(cfg config) *supervisor {
 	recoverReplacedDirs(cfg.appsDir)
 	recoverReplacedDirs(cfg.stateDir)
 	s.deployments.recoverRuns()
-
 	// Native apps always use the namespace helper, even in trusted mode, so the roots are reset unconditionally.
 	if err := resetNamespaceRoots(cfg.stateDir, cfg.untrusted()); err != nil {
 		log.Fatalf("%v", err)
@@ -330,7 +329,6 @@ func (s *supervisor) stopServices(adminServer *http.Server, adminCleanup func(),
 	if adminServer != nil {
 		_ = shutdownServer(adminServer, shutdownTimeout)
 	}
-
 	// Jobs stop first: a job interrupted by its app stopping would count as a failed attempt instead of being requeued.
 	s.jobs.close()
 	s.stopAll()

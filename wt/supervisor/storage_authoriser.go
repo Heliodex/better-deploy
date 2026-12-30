@@ -11,13 +11,10 @@ import (
 
 var (
 	errStorageAuthoriserUnsupported = errors.New("sqlite driver does not support an authoriser")
-
 	// alwaysAllowedStoragePragmas are read-only host pragmas SQLite itself runs while compiling some statements; FTS5 writes read data_version. They cannot change the database.
 	alwaysAllowedStoragePragmas = map[string]bool{"data_version": true}
-
 	// deniedStorageFunctions can reach the filesystem or load native code, so no app statement may call them.
 	deniedStorageFunctions = map[string]bool{"edit": true, "load_extension": true, "readfile": true, "writefile": true}
-
 	// readOnlyStorageWriteActions are denied in read-only mode. Write mode allows them because writes have already been routed to the write pool and the write endpoint.
 	readOnlyStorageWriteActions = map[sqlite.AuthorizerActionCode]bool{
 		sqlite.AuthInsert: true,
@@ -45,7 +42,6 @@ var (
 		sqlite.AuthReindex: true,
 		sqlite.AuthAnalyze: true,
 	}
-
 	// safeReadStoragePragmas are the pragmas whose table-valued function form only reads. They are allowed only when the authoriser has just seen the matching pragma_ virtual-table read, so an actual PRAGMA statement stays denied.
 	safeReadStoragePragmas = map[string]bool{
 		"collation_list": true,
@@ -68,7 +64,6 @@ var (
 		"table_list": true,
 		"table_xinfo": true,
 	}
-
 	// safeStorageVTables are the virtual-table modules an app may create. Anything else could load a module that reaches outside the database file.
 	safeStorageVTables = map[string]bool{"fts5": true, "fts5vocab": true, "rtree": true, "rtree_i32": true}
 )

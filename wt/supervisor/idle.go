@@ -11,7 +11,6 @@ import (
 const (
 	// idleMonitorInterval is how often the supervisor checks whether an app has been idle long enough to stop.
 	idleMonitorInterval = time.Second
-
 	// wakeLockTimeout bounds how long a wake waits for a deploy, restart or other operation on the app.
 	wakeLockTimeout = 2 * time.Second
 )

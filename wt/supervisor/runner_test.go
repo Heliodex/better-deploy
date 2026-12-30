@@ -22,7 +22,7 @@ func TestAdoptIsolationRestoresEgress(t *testing.T) {
 	s := testSupervisor()
 	s.cfg.appsDir = t.TempDir()
 	s.cfg.tenantMode = tenantUntrusted
-	s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
+	s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, (&fakeRunner{}).run)
 	dir := filepath.Join(s.cfg.appsDir, "demo")
 
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -36,15 +36,15 @@ func TestAdoptIsolationRestoresEgress(t *testing.T) {
 	broken := runnerAppInfo{
 		ID: "gone-1",
 		Name: "gone",
-		Port: 8082,
-		UID: 20002,
+		Port: 8_082,
+		UID: 20_002,
 	}
 	info := runnerAppInfo{
 		ID: "demo-1",
 		Name: "demo",
 		Dir: dir,
-		Port: 8081,
-		UID: 20001,
+		Port: 8_081,
+		UID: 20_001,
 	}
 	s.runnerSnapshot = []runnerAppInfo{info, broken}
 
@@ -81,11 +81,11 @@ func TestAdoptIsolationUsesTheLaunchConfig(t *testing.T) {
 			ID: "demo-1",
 			Name: "demo",
 			Dir: dir,
-			Port: 8081,
-			UID: 20001,
+			Port: 8_081,
+			UID: 20_001,
 			Config: []byte(config),
 		}
-		s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9999, (&fakeRunner{}).run)
+		s.egress = newEgressManager("iptables", "ip6tables", "127.0.0.1", 9_999, (&fakeRunner{}).run)
 		s.runnerSnapshot = []runnerAppInfo{info}
 
 		if err := s.adoptIsolation(map[string]runnerAppInfo{"demo": info}); err != nil {

@@ -53,7 +53,7 @@ func failureText(message string) string {
 		message = message[:deploymentErrorBytes] + "…"
 	}
 
-	return strings.ToValidUTF8(message, "\uFFFD")
+	return strings.ToValidUTF8(message, "�")
 }
 
 // recordFailure keeps a failed deploy attempt in history as metadata only. It has no bundle, so it can never be rolled back to, but the panel can show why the deploy did not replace the running version.

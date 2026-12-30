@@ -15,7 +15,7 @@ func TestNativeAppArgs(t *testing.T) {
 		cfg: appConfig{
 			Runtime: runtimeNative,
 			MemoryMB: 64,
-			CPUMillicores: 1500,
+			CPUMillicores: 1_500,
 		},
 	}
 	s := &supervisor{

@@ -11,22 +11,40 @@ func TestAppDomainForTarget(t *testing.T) {
 		name, profile, supervisor, domain, want string
 	}{
 		{
-			"same remote target",
-			"https://wt.example.com",
-			"https://other.example.com",
-			"example.com",
-			"example.com",
+			name: "same remote target",
+			profile: "https://wt.example.com",
+			supervisor: "https://other.example.com",
+			domain: "example.com",
+			want: "example.com",
 		},
-		{"same local target", "http://127.0.0.1:8080", "http://localhost:8080", "localhost", "localhost"},
 		{
-			"remote profile on local host",
-			"https://wt.example.com",
-			"http://127.0.0.1:8080",
-			"example.com",
-			"",
+			name: "same local target",
+			profile: "http://127.0.0.1:8080",
+			supervisor: "http://localhost:8080",
+			domain: "localhost",
+			want: "localhost",
 		},
-		{"local profile on remote host", "http://127.0.0.1:8080", "https://wt.example.com", "localhost", ""},
-		{"no domain", "https://wt.example.com", "http://127.0.0.1:8080", "", ""},
+		{
+			name: "remote profile on local host",
+			profile: "https://wt.example.com",
+			supervisor: "http://127.0.0.1:8080",
+			domain: "example.com",
+			want: "",
+		},
+		{
+			name: "local profile on remote host",
+			profile: "http://127.0.0.1:8080",
+			supervisor: "https://wt.example.com",
+			domain: "localhost",
+			want: "",
+		},
+		{
+			name: "no domain",
+			profile: "https://wt.example.com",
+			supervisor: "http://127.0.0.1:8080",
+			domain: "",
+			want: "",
+		},
 	}
 
 	for _, test := range tests {
@@ -40,14 +58,62 @@ func TestApplyAppDomain(t *testing.T) {
 	tests := []struct {
 		name, host, app, domain, want string
 	}{
-		{"default local host", "notes.localhost", "notes", "example.com", "notes.example.com"},
-		{"empty host", "", "notes", "example.com", "notes.example.com"},
-		{"custom local prefix", "api.localhost", "notes", "example.com", "api.example.com"},
-		{"bare localhost", "localhost", "notes", "example.com", "notes.example.com"},
-		{"public host unchanged", "peaks.example.org", "notes", "example.com", "peaks.example.org"},
-		{"local domain", "notes.localhost", "notes", "localhost", "notes.localhost"},
-		{"no domain", "notes.localhost", "notes", "", "notes.localhost"},
-		{"trailing dot domain", "notes.localhost", "notes", "example.com.", "notes.example.com"},
+		{
+			name: "default local host",
+			host: "notes.localhost",
+			app: "notes",
+			domain: "example.com",
+			want: "notes.example.com",
+		},
+		{
+			name: "empty host",
+			host: "",
+			app: "notes",
+			domain: "example.com",
+			want: "notes.example.com",
+		},
+		{
+			name: "custom local prefix",
+			host: "api.localhost",
+			app: "notes",
+			domain: "example.com",
+			want: "api.example.com",
+		},
+		{
+			name: "bare localhost",
+			host: "localhost",
+			app: "notes",
+			domain: "example.com",
+			want: "notes.example.com",
+		},
+		{
+			name: "public host unchanged",
+			host: "peaks.example.org",
+			app: "notes",
+			domain: "example.com",
+			want: "peaks.example.org",
+		},
+		{
+			name: "local domain",
+			host: "notes.localhost",
+			app: "notes",
+			domain: "localhost",
+			want: "notes.localhost",
+		},
+		{
+			name: "no domain",
+			host: "notes.localhost",
+			app: "notes",
+			domain: "",
+			want: "notes.localhost",
+		},
+		{
+			name: "trailing dot domain",
+			host: "notes.localhost",
+			app: "notes",
+			domain: "example.com.",
+			want: "notes.example.com",
+		},
 	}
 
 	for _, test := range tests {
@@ -69,13 +135,55 @@ func TestCheckAppHostTarget(t *testing.T) {
 		name, supervisor, appHost, appName string
 		wantError bool
 	}{
-		{"remote public host", "https://wt.example.com", "notes.example.com", "notes", false},
-		{"remote localhost host", "https://wt.example.com", "notes.localhost", "notes", true},
-		{"remote empty app host", "https://wt.example.com", "", "notes", true},
-		{"local loopback supervisor", "http://127.0.0.1:8080", "notes.localhost", "notes", false},
-		{"local hostname supervisor", "http://localhost:8080", "notes.localhost", "notes", false},
-		{"local ipv6 supervisor", "http://[::1]:8080", "notes.localhost", "notes", false},
-		{"remote ipv4 supervisor", "http://192.0.2.10:8080", "notes.localhost", "notes", true},
+		{
+			name: "remote public host",
+			supervisor: "https://wt.example.com",
+			appHost: "notes.example.com",
+			appName: "notes",
+			wantError: false,
+		},
+		{
+			name: "remote localhost host",
+			supervisor: "https://wt.example.com",
+			appHost: "notes.localhost",
+			appName: "notes",
+			wantError: true,
+		},
+		{
+			name: "remote empty app host",
+			supervisor: "https://wt.example.com",
+			appHost: "",
+			appName: "notes",
+			wantError: true,
+		},
+		{
+			name: "local loopback supervisor",
+			supervisor: "http://127.0.0.1:8080",
+			appHost: "notes.localhost",
+			appName: "notes",
+			wantError: false,
+		},
+		{
+			name: "local hostname supervisor",
+			supervisor: "http://localhost:8080",
+			appHost: "notes.localhost",
+			appName: "notes",
+			wantError: false,
+		},
+		{
+			name: "local ipv6 supervisor",
+			supervisor: "http://[::1]:8080",
+			appHost: "notes.localhost",
+			appName: "notes",
+			wantError: false,
+		},
+		{
+			name: "remote ipv4 supervisor",
+			supervisor: "http://192.0.2.10:8080",
+			appHost: "notes.localhost",
+			appName: "notes",
+			wantError: true,
+		},
 	}
 
 	for _, test := range tests {

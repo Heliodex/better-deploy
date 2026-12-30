@@ -15,7 +15,6 @@ import (
 var (
 	//go:embed testdata/contract/client.ts
 	clientScript string
-
 	//go:embed testdata/contract/contract.ts
 	contractScript string
 )

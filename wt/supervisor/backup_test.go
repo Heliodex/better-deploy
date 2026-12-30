@@ -105,7 +105,7 @@ func TestRollbackWithBackupRestoresData(t *testing.T) {
 func insertItem(t *testing.T, storage *storageServer, token, value string) {
 	t.Helper()
 
-	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"params": []any{value}, "sql": `insert into items (value) values (?)`})
+	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"params": []any{value}, "sql": "insert into items (value) values (?)"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("insert %q: %d %s", value, resp.StatusCode, readBody(t, resp))
 	}
@@ -116,7 +116,7 @@ func insertItem(t *testing.T, storage *storageServer, token, value string) {
 func createItems(t *testing.T, storage *storageServer, token string) {
 	t.Helper()
 
-	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": `create table items (value text not null)`})
+	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": "create table items (value text not null)"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create: %d %s", resp.StatusCode, readBody(t, resp))
 	}
@@ -129,7 +129,7 @@ func createItems(t *testing.T, storage *storageServer, token string) {
 func storageCount(t *testing.T, storage *storageServer, token string) int {
 	t.Helper()
 
-	resp := storageSQL(t, storage, token, "/v1/query", map[string]any{"sql": `select count(*) from items`})
+	resp := storageSQL(t, storage, token, "/v1/query", map[string]any{"sql": "select count(*) from items"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("count: %d %s", resp.StatusCode, readBody(t, resp))
 	}
@@ -188,7 +188,7 @@ func TestBackupCreateAndRestore(t *testing.T) {
 		t.Fatalf("list = %+v", infos)
 	}
 
-	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": `insert into items (value) values ('two')`})
+	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": "insert into items (value) values ('two')"})
 
 	resp.Body.Close()
 
@@ -1125,7 +1125,7 @@ func TestHandleBackupRoutes(t *testing.T) {
 		t.Errorf("invalid config = %d, want 400", rec.Code)
 	}
 
-	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": `insert into items (value) values ('two')`})
+	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{"sql": "insert into items (value) values ('two')"})
 
 	resp.Body.Close()
 

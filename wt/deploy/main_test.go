@@ -427,7 +427,7 @@ func TestResolveDevConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.dir != "guestbook" || cfg.port != 9000 {
+	if cfg.dir != "guestbook" || cfg.port != 9_000 {
 		t.Errorf("config = %+v, want dir guestbook port 9000", cfg)
 	}
 
@@ -435,7 +435,7 @@ func TestResolveDevConfig(t *testing.T) {
 		t.Errorf("appHost = %q, want an app-specific default", cfg.appHost)
 	}
 
-	if cfg.adminPort != 9001 {
+	if cfg.adminPort != 9_001 {
 		t.Errorf("adminPort = %d, want 9001", cfg.adminPort)
 	}
 
@@ -448,7 +448,7 @@ func TestResolveDevConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.dir != "." || cfg.port != 8080 {
+	if cfg.dir != "." || cfg.port != 8_080 {
 		t.Errorf("defaults = %+v, want dir . port 8080", cfg)
 	}
 
@@ -459,7 +459,7 @@ func TestResolveDevConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cfg.port != 9001 {
+	if cfg.port != 9_001 {
 		t.Errorf("port = %d, want 9001 from WT_DEV_PORT", cfg.port)
 	}
 

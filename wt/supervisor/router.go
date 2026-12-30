@@ -107,8 +107,8 @@ func routeSegments(path string) []string {
 }
 
 // add registers one method and pattern. Empty method means any method.
-func (rt *routeTable) add(method, pattern string, handler routeHandler) {
-	rt.routes = append(rt.routes, route{
+func (t *routeTable) add(method, pattern string, handler routeHandler) {
+	t.routes = append(t.routes, route{
 		method: method,
 		pattern: routeSegments(pattern),
 		handler: handler,
@@ -116,8 +116,8 @@ func (rt *routeTable) add(method, pattern string, handler routeHandler) {
 }
 
 // addApp registers an app route and records the action used for scope checks and audit.
-func (rt *routeTable) addApp(method, pattern string, action func(map[string]string) string, handler routeHandler) {
-	rt.routes = append(rt.routes, route{
+func (t *routeTable) addApp(method, pattern string, action func(map[string]string) string, handler routeHandler) {
+	t.routes = append(t.routes, route{
 		method: method,
 		pattern: routeSegments(pattern),
 		handler: handler,
@@ -126,13 +126,13 @@ func (rt *routeTable) addApp(method, pattern string, action func(map[string]stri
 }
 
 // match returns the first route that accepts the method, or the methods that would have matched.
-func (rt *routeTable) match(method, path string) (*route, map[string]string, []string) {
+func (t *routeTable) match(method, path string) (*route, map[string]string, []string) {
 	segments := routeSegments(path)
 
 	var allowed []string
 
-	for i := range rt.routes {
-		route := &rt.routes[i]
+	for i := range t.routes {
+		route := &t.routes[i]
 		params, ok := matchRoute(route.pattern, segments)
 
 		if !ok {
@@ -154,11 +154,11 @@ func (rt *routeTable) match(method, path string) (*route, map[string]string, []s
 }
 
 // matches reports whether any route accepts the path, regardless of method.
-func (rt *routeTable) matches(path string) bool {
+func (t *routeTable) matches(path string) bool {
 	segments := routeSegments(path)
 
-	for i := range rt.routes {
-		if _, ok := matchRoute(rt.routes[i].pattern, segments); ok {
+	for i := range t.routes {
+		if _, ok := matchRoute(t.routes[i].pattern, segments); ok {
 			return true
 		}
 	}
@@ -167,8 +167,8 @@ func (rt *routeTable) matches(path string) bool {
 }
 
 // serve dispatches the request and exposes app to a table whose handlers need the authenticated app name.
-func (rt *routeTable) serve(w http.ResponseWriter, r *http.Request, app string) {
-	route, params, allowed := rt.match(r.Method, r.URL.Path)
+func (t *routeTable) serve(w http.ResponseWriter, r *http.Request, app string) {
+	route, params, allowed := t.match(r.Method, r.URL.Path)
 	if route == nil {
 		if len(allowed) > 0 {
 			w.Header().Set("Allow", strings.Join(allowed, ", "))
@@ -190,6 +190,6 @@ func (rt *routeTable) serve(w http.ResponseWriter, r *http.Request, app string) 
 }
 
 // ServeHTTP writes 405 for a known path with the wrong method and 404 otherwise.
-func (rt *routeTable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rt.serve(w, r, "")
+func (t *routeTable) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	t.serve(w, r, "")
 }

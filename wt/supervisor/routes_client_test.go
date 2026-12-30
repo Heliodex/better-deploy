@@ -15,7 +15,6 @@ type routeClientEntry struct {
 
 var (
 	updateRouteClient = flag.Bool("update-routes", false, "regenerate web/src/lib/routes.gen.ts")
-
 	// routeClientNames maps a route pattern to the generated TypeScript helper name.
 	routeClientNames = map[string]string{
 		"/admin": "admin",
@@ -86,7 +85,7 @@ func renderRouteClient(entries []routeClientEntry) string {
 				name, _ = strings.CutSuffix(name, "}")
 
 				if rest, isRest := strings.CutSuffix(name, "..."); isRest {
-					params = append(params, rest+" = \"\"")
+					params = append(params, rest+` = ""`)
 
 					templateSb94.WriteString("${" + rest + "}")
 				} else {

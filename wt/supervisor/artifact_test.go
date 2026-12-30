@@ -208,84 +208,89 @@ func TestArtifactMatches(t *testing.T) {
 		recorded, current artifactInfo
 		want bool
 	}{
-		{"same", current, current, true},
 		{
-			"older runtime",
-			artifactInfo{
+			name: "same",
+			recorded: current,
+			current: current,
+			want: true,
+		},
+		{
+			name: "older runtime",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 50.0.0",
 				Target: "x86_64-test",
 				Epoch: true,
 				WasmSHA256: digest,
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"other target",
-			artifactInfo{
+			name: "other target",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 51.0.0",
 				Target: "aarch64-test",
 				Epoch: true,
 				WasmSHA256: digest,
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"no digest",
-			artifactInfo{
+			name: "no digest",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 51.0.0",
 				Target: "x86_64-test",
 				Epoch: true,
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"other wasm",
-			artifactInfo{
+			name: "other wasm",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 51.0.0",
 				Target: "x86_64-test",
 				Epoch: true,
 				WasmSHA256: digestText("other"),
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"no epoch",
-			artifactInfo{
+			name: "no epoch",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 51.0.0",
 				Target: "x86_64-test",
 				WasmSHA256: digest,
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"unknown recorded version",
-			artifactInfo{
+			name: "unknown recorded version",
+			recorded: artifactInfo{
 				Target: "x86_64-test",
 				Epoch: true,
 				WasmSHA256: digest,
 			},
-			current,
-			false,
+			current: current,
+			want: false,
 		},
 		{
-			"unknown current version",
-			artifactInfo{
+			name: "unknown current version",
+			recorded: artifactInfo{
 				Wasmtime: "wasmtime-cli 50.0.0",
 				Target: "x86_64-test",
 				Epoch: true,
 				WasmSHA256: digest,
 			},
-			artifactInfo{
+			current: artifactInfo{
 				Target: "x86_64-test",
 				Epoch: true,
 				WasmSHA256: digest,
 			},
-			false,
+			want: false,
 		},
 	}
 

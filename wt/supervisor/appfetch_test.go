@@ -112,12 +112,42 @@ func TestAppFetchPathParsing(t *testing.T) {
 		path, target, rest string
 		ok bool
 	}{
-		{"/apps/notes", "notes", "/", true},
-		{"/apps/notes/", "notes", "/", true},
-		{"/apps/notes/v1/items?x=1", "notes", "/v1/items?x=1", true},
-		{"/apps/../etc/passwd", "", "", false},
-		{"/apps/Notes/", "", "", false},
-		{"/other/notes", "", "", false},
+		{
+			path: "/apps/notes",
+			target: "notes",
+			rest: "/",
+			ok: true,
+		},
+		{
+			path: "/apps/notes/",
+			target: "notes",
+			rest: "/",
+			ok: true,
+		},
+		{
+			path: "/apps/notes/v1/items?x=1",
+			target: "notes",
+			rest: "/v1/items?x=1",
+			ok: true,
+		},
+		{
+			path: "/apps/../etc/passwd",
+			target: "",
+			rest: "",
+			ok: false,
+		},
+		{
+			path: "/apps/Notes/",
+			target: "",
+			rest: "",
+			ok: false,
+		},
+		{
+			path: "/other/notes",
+			target: "",
+			rest: "",
+			ok: false,
+		},
 	} {
 		if target, rest, ok := parseAppFetchPath(test.path); ok != test.ok || target != test.target || rest != test.rest {
 			t.Errorf("parse %q = %q, %q, %v; want %q, %q, %v", test.path, target, rest, ok, test.target, test.rest, test.ok)

@@ -11,7 +11,7 @@ func TestDefaultWindow(t *testing.T) {
 	signer := Signer{
 		Secret: []byte("secret"),
 		Now: func() time.Time {
-			return time.Unix(1000, 0)
+			return time.Unix(1_000, 0)
 		},
 	}
 	if signer.window() != DefaultWindow {
@@ -64,7 +64,7 @@ func TestSignFields(t *testing.T) {
 		t.Error("VerifyFields() rejected its own signature")
 	}
 
-	if signer.VerifyFields(signature, []byte("1700000000.{\"a\":1}")) {
+	if signer.VerifyFields(signature, []byte(`1700000000.{"a":1}`)) {
 		t.Error("VerifyFields() accepted the concatenated form")
 	}
 
@@ -111,12 +111,42 @@ func TestVerifyRejectsBadInput(t *testing.T) {
 		name, timestamp, signature string
 		want error
 	}{
-		{"missing timestamp", "", signature, ErrInvalidTimestamp},
-		{"non-numeric timestamp", "soon", signature, ErrInvalidTimestamp},
-		{"negative timestamp", "-1", signature, ErrInvalidTimestamp},
-		{"stale timestamp", "1699999000", signature, ErrStaleTimestamp},
-		{"future timestamp", "1700001000", signature, ErrStaleTimestamp},
-		{"malformed signature", "1700000000", "not-hex", ErrBadSignature},
+		{
+			name: "missing timestamp",
+			timestamp: "",
+			signature: signature,
+			want: ErrInvalidTimestamp,
+		},
+		{
+			name: "non-numeric timestamp",
+			timestamp: "soon",
+			signature: signature,
+			want: ErrInvalidTimestamp,
+		},
+		{
+			name: "negative timestamp",
+			timestamp: "-1",
+			signature: signature,
+			want: ErrInvalidTimestamp,
+		},
+		{
+			name: "stale timestamp",
+			timestamp: "1699999000",
+			signature: signature,
+			want: ErrStaleTimestamp,
+		},
+		{
+			name: "future timestamp",
+			timestamp: "1700001000",
+			signature: signature,
+			want: ErrStaleTimestamp,
+		},
+		{
+			name: "malformed signature",
+			timestamp: "1700000000",
+			signature: "not-hex",
+			want: ErrBadSignature,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := signer.Verify(test.timestamp, "delivery-1", test.signature, body); !errors.Is(err, test.want) {

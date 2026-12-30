@@ -43,7 +43,7 @@ func handleEventPublish(bus *eventBus, w http.ResponseWriter, r *http.Request, a
 	}
 
 	var request eventPublishRequest
-	if !readJSONBody(w, r, eventMaxBody+1024, &request) {
+	if !readJSONBody(w, r, eventMaxBody+1_024, &request) {
 		return
 	}
 
@@ -113,7 +113,7 @@ func (s *supervisor) handleAppEvents(w http.ResponseWriter, r *http.Request, a *
 
 	defer s.bus.unsubscribe(a.name, sub)
 
-	if !stream.retry(3000) {
+	if !stream.retry(3_000) {
 		return
 	}
 

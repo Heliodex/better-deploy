@@ -17,6 +17,7 @@ import (
 	"github.com/heliodex/better-deploy/wt/packages/v2/oauth"
 	"github.com/heliodex/better-deploy/wt/packages/v2/session"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
+
 	"wt.example/passport/contract"
 )
 
@@ -237,7 +238,8 @@ func (a *passportApp) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := contract.LogoutResponse{}
+	var response contract.LogoutResponse
+
 	token, hasToken := a.sessions.Token(r)
 
 	var sess *userSession
@@ -252,7 +254,7 @@ func (a *passportApp) handleLogout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if _, err := a.store.Exec(r.Context(), `delete from sessions where id = ?`, session.Hash(token)); err != nil {
+		if _, err := a.store.Exec(r.Context(), "delete from sessions where id = ?", session.Hash(token)); err != nil {
 			app.WriteError(w, http.StatusInternalServerError, "could not sign out")
 			return
 		}
@@ -302,9 +304,9 @@ func (a *passportApp) migrate(ctx context.Context) error {
 			created_at text not null
 		)`,
 	}, storage.Statement{
-		SQL: `create index if not exists checkins_created_idx on checkins(created_at)`,
+		SQL: "create index if not exists checkins_created_idx on checkins(created_at)",
 	}, storage.Statement{
-		SQL: `create index if not exists sessions_expires_idx on sessions(expires_at)`,
+		SQL: "create index if not exists sessions_expires_idx on sessions(expires_at)",
 	})
 }
 
@@ -335,7 +337,7 @@ func (a *passportApp) handleDeleteCheckin(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	result, err := a.store.Exec(r.Context(), `delete from checkins where id = ? and author_sub = ?`, r.PathValue("id"), sess.identity.Subject)
+	result, err := a.store.Exec(r.Context(), "delete from checkins where id = ? and author_sub = ?", r.PathValue("id"), sess.identity.Subject)
 	if err != nil {
 		app.WriteError(w, http.StatusInternalServerError, "could not delete the check-in")
 		return
@@ -403,7 +405,7 @@ func (a *passportApp) storeSession(w http.ResponseWriter, r *http.Request, ident
 	expiresAt := now.Add(sessionTTL)
 
 	_, err = a.store.Batch(r.Context(), storage.Statement{
-		SQL: `delete from sessions where expires_at <= ?`,
+		SQL: "delete from sessions where expires_at <= ?",
 		Args: []any{now.Format(app.TimestampFormat)},
 	}, storage.Statement{
 		SQL: `insert into sessions (id, user_sub, user_name, user_email, user_username, user_picture, user_zoneinfo,
@@ -444,12 +446,12 @@ func (a *passportApp) takeFlow(ctx context.Context, state string) (callbackFlow,
 		createdAt string
 	)
 
-	err := a.store.QueryRow(ctx, `select verifier, nonce, redirect_uri, created_at from login_flows where state = ?`, state).Scan(&flow.verifier, &flow.nonce, &flow.redirectURI, &createdAt)
+	err := a.store.QueryRow(ctx, "select verifier, nonce, redirect_uri, created_at from login_flows where state = ?", state).Scan(&flow.verifier, &flow.nonce, &flow.redirectURI, &createdAt)
 	if err != nil {
 		return flow, err
 	}
 
-	if _, err := a.store.Exec(ctx, `delete from login_flows where state = ?`, state); err != nil {
+	if _, err := a.store.Exec(ctx, "delete from login_flows where state = ?", state); err != nil {
 		return flow, err
 	}
 
@@ -550,10 +552,10 @@ func (a *passportApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err = a.store.Batch(r.Context(), storage.Statement{
-		SQL: `delete from login_flows where created_at < ?`,
+		SQL: "delete from login_flows where created_at < ?",
 		Args: []any{time.Now().UTC().Add(-flowTTL).Format(app.TimestampFormat)},
 	}, storage.Statement{
-		SQL: `insert into login_flows (state, verifier, nonce, redirect_uri, created_at) values (?, ?, ?, ?, ?)`,
+		SQL: "insert into login_flows (state, verifier, nonce, redirect_uri, created_at) values (?, ?, ?, ?, ?)",
 		Args: []any{state, verifier, nonce, redirectURI, time.Now().UTC().Format(app.TimestampFormat)},
 	})
 	if err != nil {

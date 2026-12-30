@@ -141,16 +141,16 @@ func (c *Client) KVIncr(ctx context.Context, key string, by int64, ttl time.Dura
 }
 
 // Allow counts one call for key and reports whether it is within the limit.
-func (r RateLimit) Allow(ctx context.Context, client *Client, key string) (RateDecision, error) {
-	count, reset, err := client.KVIncr(ctx, r.Prefix+key, 1, r.Window)
+func (l RateLimit) Allow(ctx context.Context, client *Client, key string) (RateDecision, error) {
+	count, reset, err := client.KVIncr(ctx, l.Prefix+key, 1, l.Window)
 	if err != nil {
 		return RateDecision{}, err
 	}
 
 	decision := RateDecision{
-		Allowed: count <= r.Limit,
+		Allowed: count <= l.Limit,
 		Count: count,
-		Limit: r.Limit,
+		Limit: l.Limit,
 		Reset: reset,
 	}
 

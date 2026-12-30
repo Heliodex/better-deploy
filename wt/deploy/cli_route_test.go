@@ -64,7 +64,7 @@ func TestRunRouteCheckFlagsAfterApp(t *testing.T) {
 		case "/apps/demo":
 			_, _ = w.Write([]byte(`{"name":"demo","host":"127.0.0.1","status":"running","ready":true}`))
 		case "/capabilities":
-			_, _ = w.Write([]byte(`{}`))
+			_, _ = w.Write([]byte("{}"))
 		default:
 			probed = r.URL.Path
 		}

@@ -164,9 +164,18 @@ func (s *supervisor) handover() error {
 		key string
 		file *os.File
 	}{
-		{storageFDEnv, storageFile},
-		{fetchFDEnv, fetchFile},
-		{runnerFDEnv, s.runnerLiveness},
+		{
+			key: storageFDEnv,
+			file: storageFile,
+		},
+		{
+			key: fetchFDEnv,
+			file: fetchFile,
+		},
+		{
+			key: runnerFDEnv,
+			file: s.runnerLiveness,
+		},
 	} {
 		fd, err := inheritFD(inherited.file)
 		if err != nil {
@@ -217,7 +226,7 @@ func (s *supervisor) handover() error {
 }
 
 // reapRunner waits for an inherited runner process so it does not become a zombie.
-func (s *supervisor) reapRunner(pid int) {
+func (*supervisor) reapRunner(pid int) {
 	if pid <= 0 {
 		return
 	}

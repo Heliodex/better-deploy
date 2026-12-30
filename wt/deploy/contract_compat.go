@@ -33,7 +33,6 @@ var (
 		"title": true,
 		"writeOnly": true,
 	}
-
 	// compatWalked lists keywords the differ models itself. Every other keyword is compared as a value,
 	// so an unfamiliar validation keyword still reports a change instead of passing silently.
 	compatWalked = map[string]bool{"items": true, "properties": true, "required": true, "type": true}

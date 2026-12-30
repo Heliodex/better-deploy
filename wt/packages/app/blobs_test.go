@@ -48,11 +48,11 @@ func TestBlobSignatureVector(t *testing.T) {
 
 	digest := strings.Repeat("a", 64)
 
-	if got := blobSignature(testBlobSecret, "download", digest, 1700000000, 0, ""); got != "60761d4c71d09d7761f861bf9d685efbda078603748f5d5de4fa2fd6516ffce4" {
+	if got := blobSignature(testBlobSecret, "download", digest, 1_700_000_000, 0, ""); got != "60761d4c71d09d7761f861bf9d685efbda078603748f5d5de4fa2fd6516ffce4" {
 		t.Errorf("download signature = %s", got)
 	}
 
-	if got := blobSignature(testBlobSecret, "upload", "", 1700000000, 1024, "text/plain"); got != "34961813da763a9ce6d1b3e40dbd60e59a6db5ec2f094b63a99f61ab6a1e0153" {
+	if got := blobSignature(testBlobSecret, "upload", "", 1_700_000_000, 1_024, "text/plain"); got != "34961813da763a9ce6d1b3e40dbd60e59a6db5ec2f094b63a99f61ab6a1e0153" {
 		t.Errorf("upload signature = %s", got)
 	}
 }
@@ -78,7 +78,7 @@ func TestBlobUploadURL(t *testing.T) {
 	t.Setenv("WT_APP_NAME", "demo")
 	t.Setenv(blobPrefixEnv, "")
 
-	link, err := BlobUploadURL(1024, "text/plain", time.Hour)
+	link, err := BlobUploadURL(1_024, "text/plain", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestBlobUploadURL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := blobSignature(testBlobSecret, "upload", "", expires, 1024, "text/plain"); query.Get("sig") != want {
+	if want := blobSignature(testBlobSecret, "upload", "", expires, 1_024, "text/plain"); query.Get("sig") != want {
 		t.Errorf("signature = %q, want %q", query.Get("sig"), want)
 	}
 }

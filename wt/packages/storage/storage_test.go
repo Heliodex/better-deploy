@@ -43,10 +43,10 @@ func TestClientBatch(t *testing.T) {
 	})
 
 	results, err := client.Batch(context.Background(), Statement{
-		SQL: `insert into things (value) values (?)`,
+		SQL: "insert into things (value) values (?)",
 		Args: []any{"one"},
 	}, Statement{
-		SQL: `insert into things (value) values (?)`,
+		SQL: "insert into things (value) values (?)",
 		Args: []any{"two"},
 	})
 	if err != nil {
@@ -77,7 +77,7 @@ func TestClientExecEncodesParams(t *testing.T) {
 		_, _ = io.WriteString(w, `{"rows_affected":1,"last_insert_id":7}`)
 	})
 
-	result, err := client.Exec(context.Background(), `insert into things (value) values (?)`, []byte{0, 1, 2})
+	result, err := client.Exec(context.Background(), "insert into things (value) values (?)", []byte{0, 1, 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestClientQueryDefaultSendsNoMaxRows(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id"],"rows":[]}`)
 	})
 
-	rows, err := client.Query(context.Background(), `select id from things`)
+	rows, err := client.Query(context.Background(), "select id from things")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestClientQueryDefaultSendsNoMaxRows(t *testing.T) {
 		t.Errorf("max_rows = %d, want the server default", received.MaxRows)
 	}
 
-	if received.SQL != `select id from things` {
+	if received.SQL != "select id from things" {
 		t.Errorf("sql = %q", received.SQL)
 	}
 }
@@ -127,7 +127,7 @@ func TestClientQueryError(t *testing.T) {
 		http.Error(w, `{"error":"no such table"}`, http.StatusBadRequest)
 	})
 
-	if rows, err := client.Query(context.Background(), `select * from missing`); err == nil {
+	if rows, err := client.Query(context.Background(), "select * from missing"); err == nil {
 		_ = rows.Close()
 
 		t.Fatal("expected error")
@@ -145,7 +145,7 @@ func TestClientQueryNSendsMaxRows(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id"],"rows":[["a"]],"truncated":true}`)
 	})
 
-	rows, err := client.QueryN(context.Background(), 5, `select id from things`)
+	rows, err := client.QueryN(context.Background(), 5, "select id from things")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestClientQueryPageAdvancesByReturnedRowsWhenServerTruncates(t *testing.T) 
 		_, _ = io.WriteString(w, `{"columns":["id"],"rows":[["a"]],"truncated":true}`)
 	})
 
-	rows, err := client.QueryPage(context.Background(), `select id from things`, Page{
+	rows, err := client.QueryPage(context.Background(), "select id from things", Page{
 		Limit: 10,
 		Offset: 4,
 	})
@@ -193,7 +193,7 @@ func TestClientQueryPageStopsOnShortPage(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id"],"rows":[["a"]]}`)
 	})
 
-	rows, err := client.QueryPage(context.Background(), `select id from things`, Page{
+	rows, err := client.QueryPage(context.Background(), "select id from things", Page{
 		Limit: 2,
 	})
 	if err != nil {
@@ -216,11 +216,11 @@ func TestClientQueryPageValidatesPage(t *testing.T) {
 		t.Error("invalid page reached the server")
 	})
 
-	if _, err := client.QueryPage(context.Background(), `select 1`, Page{}); err == nil {
+	if _, err := client.QueryPage(context.Background(), "select 1", Page{}); err == nil {
 		t.Error("zero limit was accepted")
 	}
 
-	if _, err := client.QueryPage(context.Background(), `select 1`, Page{
+	if _, err := client.QueryPage(context.Background(), "select 1", Page{
 		Limit: 1,
 		Offset: -1,
 	}); err == nil {
@@ -235,7 +235,7 @@ func TestClientQueryRowNoRows(t *testing.T) {
 
 	var id string
 
-	if err := client.QueryRow(context.Background(), `select id from empty`).Scan(&id); !errors.Is(err, ErrNoRows) {
+	if err := client.QueryRow(context.Background(), "select id from empty").Scan(&id); !errors.Is(err, ErrNoRows) {
 		t.Fatalf("error = %v, want ErrNoRows", err)
 	}
 }
@@ -255,7 +255,7 @@ func TestClientQueryScan(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id","count","ok","at","blob"],"rows":[["abc",42,true,"2026-10-26T20:00:00Z",{"$b64":"AAEC"}]]}`)
 	})
 
-	rows, err := client.Query(context.Background(), `select * from things`)
+	rows, err := client.Query(context.Background(), "select * from things")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestClientQueryScan(t *testing.T) {
 		t.Errorf("scan = %q %d %v", id, count, ok)
 	}
 
-	if !at.Equal(time.Date(2026, 10, 26, 20, 0, 0, 0, time.UTC)) {
+	if !at.Equal(time.Date(2_026, 10, 26, 20, 0, 0, 0, time.UTC)) {
 		t.Errorf("time = %v", at)
 	}
 
@@ -300,7 +300,7 @@ func TestClientQueryTruncated(t *testing.T) {
 		_, _ = fmt.Fprint(w, `{"columns":["id"],"rows":[["a"]],"truncated":true}`)
 	})
 
-	rows, err := client.Query(context.Background(), `select id from things`)
+	rows, err := client.Query(context.Background(), "select id from things")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,16 +364,16 @@ func TestClientSchemaAndMigrate(t *testing.T) {
 	}
 
 	err = client.Migrate(context.Background(), 3, Statement{
-		SQL: `create table things (id text primary key)`,
+		SQL: "create table things (id text primary key)",
 	}, Statement{
-		SQL: `insert into things (id) values (?)`,
+		SQL: "insert into things (id) values (?)",
 		Args: []any{"a"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if migration.Version != 3 || len(migration.Statements) != 2 || migration.Statements[1].SQL != `insert into things (id) values (?)` {
+	if migration.Version != 3 || len(migration.Statements) != 2 || migration.Statements[1].SQL != "insert into things (id) values (?)" {
 		t.Errorf("migration request = %+v", migration)
 	}
 }
@@ -415,7 +415,7 @@ func TestClientSchemaStats(t *testing.T) {
 	}
 
 	table := schema.Tables[0]
-	if table.Rows == nil || *table.Rows != 3 || table.Bytes == nil || *table.Bytes != 8192 {
+	if table.Rows == nil || *table.Rows != 3 || table.Bytes == nil || *table.Bytes != 8_192 {
 		t.Errorf("stats = rows %v bytes %v", table.Rows, table.Bytes)
 	}
 
@@ -452,10 +452,10 @@ func TestClientTransaction(t *testing.T) {
 	})
 
 	results, err := client.Transaction(context.Background(), TransactionStatement{
-		SQL: `insert into items (value) values (?)`,
+		SQL: "insert into items (value) values (?)",
 		Args: []any{"two"},
 	}, TransactionStatement{
-		SQL: `select value from items where id = ?`,
+		SQL: "select value from items where id = ?",
 		Args: []any{3},
 		Query: true,
 	})
@@ -501,13 +501,13 @@ func TestClientTransactionChunksBatches(t *testing.T) {
 			results[i] = fmt.Sprintf(`{"rows_affected":%d}`, numbered)
 		}
 
-		_, _ = io.WriteString(w, `{"results":[`+strings.Join(results, ",")+`]}`)
+		_, _ = io.WriteString(w, `{"results":[`+strings.Join(results, ",")+"]}")
 	})
 	statements := make([]TransactionStatement, MaxTransactionStatements+6)
 
 	for i := range statements {
 		statements[i] = TransactionStatement{
-			SQL: `insert into things (value) values (?)`,
+			SQL: "insert into things (value) values (?)",
 			Args: []any{i},
 		}
 	}
@@ -543,7 +543,7 @@ func TestClientTransactionKeepsSmallCallsWhole(t *testing.T) {
 
 	for i := range statements {
 		statements[i] = TransactionStatement{
-			SQL: `insert into things (value) values (?)`,
+			SQL: "insert into things (value) values (?)",
 		}
 	}
 
@@ -574,7 +574,7 @@ func TestClientTransactionNamesFailingBatch(t *testing.T) {
 
 	for i := range statements {
 		statements[i] = TransactionStatement{
-			SQL: `insert into things (value) values (?)`,
+			SQL: "insert into things (value) values (?)",
 		}
 	}
 
@@ -596,7 +596,7 @@ func TestClientTypedError(t *testing.T) {
 		_, _ = io.WriteString(w, `{"error":"constraint failed: UNIQUE constraint failed: items.id","code":"constraint","sqlite_code":2067,"constraint":"UNIQUE"}`)
 	})
 
-	_, err := client.Exec(context.Background(), `insert into items (id) values (?)`, "a")
+	_, err := client.Exec(context.Background(), "insert into items (id) values (?)", "a")
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -606,7 +606,7 @@ func TestClientTypedError(t *testing.T) {
 		t.Fatalf("error = %v (%T), want *Error", err, err)
 	}
 
-	if storageErr.Status != http.StatusConflict || storageErr.Code != "constraint" || storageErr.SQLiteCode != 2067 || storageErr.Constraint != "UNIQUE" {
+	if storageErr.Status != http.StatusConflict || storageErr.Code != "constraint" || storageErr.SQLiteCode != 2_067 || storageErr.Constraint != "UNIQUE" {
 		t.Errorf("error = %+v", storageErr)
 	}
 
@@ -640,7 +640,7 @@ func TestClientWithTxCommit(t *testing.T) {
 			t.Error("session expiry was not decoded")
 		}
 
-		result, err := tx.Exec(context.Background(), `insert into items (value) values (?)`, "two")
+		result, err := tx.Exec(context.Background(), "insert into items (value) values (?)", "two")
 		if err != nil {
 			return err
 		}
@@ -649,7 +649,7 @@ func TestClientWithTxCommit(t *testing.T) {
 			t.Errorf("exec result = %+v", result)
 		}
 
-		rows, err := tx.Query(context.Background(), `select value from items where id = ?`, 4)
+		rows, err := tx.Query(context.Background(), "select value from items where id = ?", 4)
 		if err != nil {
 			return err
 		}
@@ -700,7 +700,7 @@ func TestClientWithTxRollsBackOnError(t *testing.T) {
 	sentinel := errors.New("stop")
 
 	if err := client.WithTx(context.Background(), func(tx *Tx) error {
-		if _, err := tx.Exec(context.Background(), `insert into items (value) values (?)`, "three"); err != nil {
+		if _, err := tx.Exec(context.Background(), "insert into items (value) values (?)", "three"); err != nil {
 			return err
 		}
 
@@ -729,14 +729,14 @@ func TestClientWriteReturning(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id","value"],"rows":[["a","one"]],"rows_affected":1}`)
 	})
 
-	rows, err := client.WriteReturning(context.Background(), `insert into items (id, value) values (?, ?) returning id, value`, "a", "one")
+	rows, err := client.WriteReturning(context.Background(), "insert into items (id, value) values (?, ?) returning id, value", "a", "one")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	defer rows.Close()
 
-	if received.SQL != `insert into items (id, value) values (?, ?) returning id, value` || len(received.Params) != 2 {
+	if received.SQL != "insert into items (id, value) values (?, ?) returning id, value" || len(received.Params) != 2 {
 		t.Errorf("request = %+v", received)
 	}
 
@@ -782,7 +782,7 @@ func TestClientQueryPageWrapsAndAdvances(t *testing.T) {
 		_, _ = io.WriteString(w, `{"columns":["id"],"rows":[["a"],["b"]]}`)
 	})
 
-	rows, err := client.QueryPage(context.Background(), `select id from things;`, Page{
+	rows, err := client.QueryPage(context.Background(), "select id from things;", Page{
 		Limit: 2,
 		Offset: 4,
 	}, "start")
@@ -792,7 +792,7 @@ func TestClientQueryPageWrapsAndAdvances(t *testing.T) {
 
 	defer rows.Close()
 
-	if received.SQL != `select * from (select id from things) limit ? offset ?` {
+	if received.SQL != "select * from (select id from things) limit ? offset ?" {
 		t.Errorf("sql = %q", received.SQL)
 	}
 

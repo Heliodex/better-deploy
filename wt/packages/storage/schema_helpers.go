@@ -25,7 +25,7 @@ var errRebuildReferenced = errors.New("storage: table is referenced by foreign k
 
 // TableSQL returns the create statement SQLite stored for table. ok is false when the table does not exist.
 func (c *Client) TableSQL(ctx context.Context, table string) (definition string, ok bool, err error) {
-	err = c.QueryRow(ctx, `select sql from sqlite_master where type = 'table' and name = ? collate nocase`, table).Scan(&definition)
+	err = c.QueryRow(ctx, "select sql from sqlite_master where type = 'table' and name = ? collate nocase", table).Scan(&definition)
 
 	if errors.Is(err, ErrNoRows) {
 		return "", false, nil
@@ -64,7 +64,7 @@ func (c *Client) queryStrings(ctx context.Context, query string, args ...any) ([
 
 // Columns returns the column names of table in declaration order, or nil when the table does not exist.
 func (c *Client) Columns(ctx context.Context, table string) ([]string, error) {
-	return c.queryStrings(ctx, `select name from pragma_table_info(?)`, table)
+	return c.queryStrings(ctx, "select name from pragma_table_info(?)", table)
 }
 
 // HasColumn reports whether table exists and has column. SQLite compares column names case-insensitively, and so does HasColumn.

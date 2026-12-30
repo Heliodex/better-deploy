@@ -214,7 +214,6 @@ func (s *supervisor) handleDelete(w http.ResponseWriter, r *http.Request, name s
 
 		purge = parsed
 	}
-
 	// Deploys waiting for the app lock would otherwise install the app again right after the delete.
 	s.cancelDeploymentRuns(name)
 	s.unregister(a)
@@ -224,7 +223,6 @@ func (s *supervisor) handleDelete(w http.ResponseWriter, r *http.Request, name s
 	}
 
 	s.drainAndStop(a, "delete")
-
 	// KV data is ephemeral, so it goes with the app even when durable state is kept.
 	if s.storage != nil {
 		s.storage.kv.drop(name)

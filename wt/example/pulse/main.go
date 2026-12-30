@@ -17,7 +17,8 @@ import (
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/app"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+
 	"wt.example/pulse/contract"
 )
 
@@ -58,7 +59,7 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	fmt.Fprintln(w, "pulse: a Wasm uptime monitor")
 	fmt.Fprintln(w, "GET    /api/monitors")
-	fmt.Fprintln(w, "POST   /api/monitors      {\"name\": \"...\", \"url\": \"https://...\"}")
+	fmt.Fprintln(w, `POST   /api/monitors      {"name": "...", "url": "https://..."}`)
 	fmt.Fprintln(w, "DELETE /api/monitors/{id}")
 	fmt.Fprintln(w, "POST   /api/check")
 	fmt.Fprintln(w, "GET    /api/stats")
@@ -162,10 +163,10 @@ func handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	results, err := store.Batch(r.Context(), storage.Statement{
-		SQL: `delete from checks where monitor_id = ?`,
+		SQL: "delete from checks where monitor_id = ?",
 		Args: []any{id},
 	}, storage.Statement{
-		SQL: `delete from monitors where id = ?`,
+		SQL: "delete from monitors where id = ?",
 		Args: []any{id},
 	})
 	if err != nil {
@@ -187,10 +188,10 @@ func handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 // saveCheck stores a probe and prunes the monitor's history to the newest entries in one transaction.
 func saveCheck(ctx context.Context, monitorID string, entry check) error {
 	_, err := store.Batch(ctx, storage.Statement{
-		SQL: `insert into checks (monitor_id, checked_at, ok, status, latency_ms, error) values (?, ?, ?, ?, ?, ?)`,
+		SQL: "insert into checks (monitor_id, checked_at, ok, status, latency_ms, error) values (?, ?, ?, ?, ?, ?)",
 		Args: []any{monitorID, entry.CheckedAt, entry.OK, entry.Status, entry.LatencyMS, entry.Error},
 	}, storage.Statement{
-		SQL: `delete from checks where monitor_id = ? and id not in (select id from checks where monitor_id = ? order by id desc limit ?)`,
+		SQL: "delete from checks where monitor_id = ? and id not in (select id from checks where monitor_id = ? order by id desc limit ?)",
 		Args: []any{monitorID, monitorID, storedHistory},
 	})
 
@@ -204,16 +205,28 @@ func seed(ctx context.Context) error {
 		seeds := []struct {
 			id, name, url string
 		}{
-			{"example", "Example", "https://example.com"},
-			{"github", "GitHub API", "https://api.github.com/zen"},
-			{"httpbin", "HTTPBin", "https://httpbin.org/status/204"},
+			{
+				id: "example",
+				name: "Example",
+				url: "https://example.com",
+			},
+			{
+				id: "github",
+				name: "GitHub API",
+				url: "https://api.github.com/zen",
+			},
+			{
+				id: "httpbin",
+				name: "HTTPBin",
+				url: "https://httpbin.org/status/204",
+			},
 		}
 		statements := make([]storage.Statement, 0, len(seeds))
 
 		for i, entry := range seeds {
 			createdAt := now.Add(-time.Duration(len(seeds)-1-i) * time.Minute).Format(app.TimestampFormat)
 			statements = append(statements, storage.Statement{
-				SQL: `insert or ignore into monitors (id, name, url, created_at) values (?, ?, ?, ?)`,
+				SQL: "insert or ignore into monitors (id, name, url, created_at) values (?, ?, ?, ?)",
 				Args: []any{entry.id, entry.name, entry.url, createdAt},
 			})
 		}
@@ -244,7 +257,7 @@ func migrate(ctx context.Context) error {
 			error text not null default ''
 		)`,
 	}, storage.Statement{
-		SQL: `create index if not exists checks_monitor_idx on checks(monitor_id, id desc)`,
+		SQL: "create index if not exists checks_monitor_idx on checks(monitor_id, id desc)",
 	}); err != nil {
 		return err
 	}
@@ -319,7 +332,7 @@ func uptimePercent(history []check) float64 {
 		}
 	}
 
-	return math.Round(float64(up)*1000/float64(len(history))) / 10
+	return math.Round(float64(up)*1_000/float64(len(history))) / 10
 }
 
 // handleCreateMonitor validates, inserts and immediately probes a new monitor.
@@ -343,7 +356,7 @@ func handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 
 	var count int
 
-	if err := store.QueryRow(r.Context(), `select count(*) from monitors`).Scan(&count); err != nil {
+	if err := store.QueryRow(r.Context(), "select count(*) from monitors").Scan(&count); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -360,7 +373,7 @@ func handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC().Format(app.TimestampFormat),
 	}
 
-	if _, err := store.Exec(r.Context(), `insert into monitors (id, name, url, created_at) values (?, ?, ?, ?)`, entry.ID, entry.Name, entry.URL, entry.CreatedAt); err != nil {
+	if _, err := store.Exec(r.Context(), "insert into monitors (id, name, url, created_at) values (?, ?, ?, ?)", entry.ID, entry.Name, entry.URL, entry.CreatedAt); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -397,7 +410,7 @@ func loadMonitors(ctx context.Context) ([]monitor, error) {
 		return nil, err
 	}
 
-	rows, err := store.Query(ctx, `select id, name, url, created_at from monitors order by lower(name) asc, id asc`)
+	rows, err := store.Query(ctx, "select id, name, url, created_at from monitors order by lower(name) asc, id asc")
 	if err != nil {
 		return nil, err
 	}
@@ -480,7 +493,7 @@ func loadStats(ctx context.Context) (stats, error) {
 
 	cutoff := time.Now().UTC().Add(-24 * time.Hour).Format(app.TimestampFormat)
 
-	if err := store.QueryRow(ctx, `select count(*) from checks where checked_at >= ?`, cutoff).Scan(&out.Checks24H); err != nil {
+	if err := store.QueryRow(ctx, "select count(*) from checks where checked_at >= ?", cutoff).Scan(&out.Checks24H); err != nil {
 		return stats{}, err
 	}
 

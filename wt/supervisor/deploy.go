@@ -603,7 +603,7 @@ func (s *supervisor) replayDeploy(name, key string, now time.Time) (deployReplay
 	return s.deployments.replay(name, key, now)
 }
 
-func (s *supervisor) replayDeployResponse(w http.ResponseWriter, entry deployReplayEntry) {
+func (*supervisor) replayDeployResponse(w http.ResponseWriter, entry deployReplayEntry) {
 	for key, values := range entry.Header {
 		for _, value := range values {
 			w.Header().Add(key, value)

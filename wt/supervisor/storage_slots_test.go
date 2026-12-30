@@ -46,7 +46,7 @@ func TestStalledRequestsBlockOnlyTheirApp(t *testing.T) {
 
 			time.Sleep(time.Second)
 
-			if status, body := storagePost(t, s, "other", "/v1/query", map[string]any{"sql": `select 1`}); status != http.StatusOK {
+			if status, body := storagePost(t, s, "other", "/v1/query", map[string]any{"sql": "select 1"}); status != http.StatusOK {
 				t.Fatalf("other app: %d %s", status, body)
 			}
 		})

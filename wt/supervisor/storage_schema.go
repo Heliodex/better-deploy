@@ -76,7 +76,7 @@ func isSQLiteInternalTable(name string) bool {
 func schemaMigrations(ctx context.Context, conn *sql.Conn) ([]storageMigrationRecord, error) {
 	var exists int
 
-	if err := conn.QueryRowContext(ctx, `select count(*) from sqlite_master where type = 'table' and lower(name) = ?`, storageMigrationsTable).Scan(&exists); err != nil {
+	if err := conn.QueryRowContext(ctx, "select count(*) from sqlite_master where type = 'table' and lower(name) = ?", storageMigrationsTable).Scan(&exists); err != nil {
 		return nil, err
 	}
 
@@ -282,7 +282,7 @@ func schemaTableIndexes(ctx context.Context, conn *sql.Conn, table string) ([]st
 
 // schemaViews lists views and their columns where SQLite can describe them.
 func schemaViews(ctx context.Context, conn *sql.Conn) ([]storageView, error) {
-	rows, err := conn.QueryContext(ctx, `select name, sql from sqlite_master where type = 'view' and lower(substr(name, 1, 7)) <> 'sqlite_' order by name`)
+	rows, err := conn.QueryContext(ctx, "select name, sql from sqlite_master where type = 'view' and lower(substr(name, 1, 7)) <> 'sqlite_' order by name")
 	if err != nil {
 		return nil, err
 	}
@@ -397,7 +397,7 @@ func tableStats(ctx context.Context, conn *sql.Conn, table string) (int64, int64
 
 // userTables lists the app's own tables by name, leaving out SQLite's internal tables and the migration bookkeeping.
 func userTables(ctx context.Context, conn *sql.Conn) ([]string, error) {
-	rows, err := conn.QueryContext(ctx, `select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name`, storageMigrationsTable)
+	rows, err := conn.QueryContext(ctx, "select name from sqlite_master where type = 'table' and lower(substr(name, 1, 7)) <> 'sqlite_' and lower(name) <> ? order by name", storageMigrationsTable)
 	if err != nil {
 		return nil, err
 	}

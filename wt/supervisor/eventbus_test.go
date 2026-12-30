@@ -98,7 +98,7 @@ func TestEventBusPublishSubscribeAndCursor(t *testing.T) {
 		t.Fatalf("ids = %d %d", first.ID, second.ID)
 	}
 
-	if _, err := bus.publish("demo", "other", []byte(`{}`)); err != nil {
+	if _, err := bus.publish("demo", "other", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -125,7 +125,7 @@ func TestEventBusPublishSubscribeAndCursor(t *testing.T) {
 	bus.unsubscribe("demo", sub)
 
 	for i := range eventBusMaxEvents + 5 {
-		if _, err := bus.publish("demo", "flood", []byte(`{"i":`+strconv.Itoa(i)+`}`)); err != nil {
+		if _, err := bus.publish("demo", "flood", []byte(`{"i":`+strconv.Itoa(i)+"}")); err != nil {
 			t.Fatal(err)
 		}
 	}

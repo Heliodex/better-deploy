@@ -49,7 +49,7 @@ const (
 	runnerArg = "--wt-runner"
 	runnerLivenessEnv = "WT_RUNNER_LIVENESS_FD"
 	runnerLivenessFD = 3
-	runnerOutputBuffer = 1024
+	runnerOutputBuffer = 1_024
 	runnerRequestTimeout = 30 * time.Second
 	runnerScanBytes = 8 << 20
 	runnerSocketEnv = "WT_RUNNER_SOCKET"
@@ -180,7 +180,7 @@ func (p *runnerProcess) observePort(data []byte) int {
 }
 
 // registerProcess records the started app before its output and exit watchers begin.
-func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter *os.File) *runnerProcess {
+func (s *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd, goWriter *os.File) *runnerProcess {
 	app := &runnerProcess{
 		info: runnerAppInfo{
 			ID: request.ID,
@@ -203,22 +203,22 @@ func (r *runnerServer) registerProcess(request runnerStartRequest, cmd *exec.Cmd
 		app.info.WorkPID = cmd.Process.Pid
 	}
 
-	r.mu.Lock()
+	s.mu.Lock()
 
-	r.apps[app.info.ID] = app
+	s.apps[app.info.ID] = app
 
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	return app
 }
 
 // release signals a namespaced start that setup succeeded, letting the helper exec the runtime.
-func (r *runnerServer) release(id string) {
-	r.mu.Lock()
+func (s *runnerServer) release(id string) {
+	s.mu.Lock()
 
-	app := r.apps[id]
+	app := s.apps[id]
 
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	if app == nil {
 		return
@@ -238,12 +238,12 @@ func (r *runnerServer) release(id string) {
 }
 
 // send writes one event to the current supervisor connection.
-func (r *runnerServer) send(event runnerEvent) {
-	r.mu.Lock()
+func (s *runnerServer) send(event runnerEvent) {
+	s.mu.Lock()
 
-	conn := r.conn
+	conn := s.conn
 
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	if conn == nil {
 		return
@@ -257,25 +257,25 @@ func (r *runnerServer) send(event runnerEvent) {
 
 	data = append(data, '\n')
 
-	r.writeMu.Lock()
+	s.writeMu.Lock()
 
 	_, err = conn.Write(data)
 
-	r.writeMu.Unlock()
+	s.writeMu.Unlock()
 
 	if err != nil {
-		r.mu.Lock()
-		if r.conn == conn {
-			r.conn = nil
+		s.mu.Lock()
+		if s.conn == conn {
+			s.conn = nil
 		}
-		r.mu.Unlock()
+		s.mu.Unlock()
 
 		_ = conn.Close()
 	}
 }
 
 // readOutput forwards process output and reports a detected serve port.
-func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
+func (s *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 	defer output.Close()
 	defer close(app.outputDone)
 
@@ -286,7 +286,7 @@ func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 		if n > 0 {
 			data := append([]byte(nil), buffer[:n]...)
 
-			r.send(runnerEvent{
+			s.send(runnerEvent{
 				Op: runnerOpOutput,
 				ID: app.info.ID,
 				App: app.info.Name,
@@ -294,7 +294,7 @@ func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 			})
 
 			if port := app.observePort(data); port != 0 {
-				r.send(runnerEvent{
+				s.send(runnerEvent{
 					Op: runnerOpPort,
 					ID: app.info.ID,
 					App: app.info.Name,
@@ -310,7 +310,7 @@ func (r *runnerServer) readOutput(app *runnerProcess, output *os.File) {
 }
 
 // readWorkPID reads the namespace helper's work PID and announces it, or records that the helper failed before it ran the app.
-func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
+func (s *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
 	defer close(app.setupDone)
 	defer reader.Close()
 
@@ -339,7 +339,7 @@ func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
 	app.info.WorkPID = pid
 
 	app.mu.Unlock()
-	r.send(runnerEvent{
+	s.send(runnerEvent{
 		Op: runnerOpWork,
 		ID: app.info.ID,
 		App: app.info.Name,
@@ -348,23 +348,23 @@ func (r *runnerServer) readWorkPID(app *runnerProcess, reader *os.File) {
 }
 
 // shutdown stops every app and closes the runner listener.
-func (r *runnerServer) shutdown() {
-	r.mu.Lock()
-	if r.closing {
-		r.mu.Unlock()
+func (s *runnerServer) shutdown() {
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
 		return
 	}
 
-	r.closing = true
-	apps := make([]*runnerProcess, 0, len(r.apps))
+	s.closing = true
+	apps := make([]*runnerProcess, 0, len(s.apps))
 
-	for _, app := range r.apps {
+	for _, app := range s.apps {
 		apps = append(apps, app)
 	}
-	r.mu.Unlock()
+	s.mu.Unlock()
 
-	if r.listener != nil {
-		_ = r.listener.Close()
+	if s.listener != nil {
+		_ = s.listener.Close()
 	}
 
 	for _, app := range apps {
@@ -378,11 +378,11 @@ func (r *runnerServer) shutdown() {
 	}
 
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		r.mu.Lock()
+		s.mu.Lock()
 
-		count := len(r.apps)
+		count := len(s.apps)
 
-		r.mu.Unlock()
+		s.mu.Unlock()
 
 		if count == 0 {
 			break
@@ -401,19 +401,19 @@ func (r *runnerServer) shutdown() {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 
-	_ = os.Remove(r.socket)
+	_ = os.Remove(s.socket)
 }
 
 // snapshotApps returns a name-sorted copy of every app the runner owns.
-func (r *runnerServer) snapshotApps() []runnerAppInfo {
-	r.mu.Lock()
+func (s *runnerServer) snapshotApps() []runnerAppInfo {
+	s.mu.Lock()
 
-	apps := make([]*runnerProcess, 0, len(r.apps))
+	apps := make([]*runnerProcess, 0, len(s.apps))
 
-	for _, app := range r.apps {
+	for _, app := range s.apps {
 		apps = append(apps, app)
 	}
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	out := make([]runnerAppInfo, 0, len(apps))
 
@@ -433,12 +433,12 @@ func (r *runnerServer) snapshotApps() []runnerAppInfo {
 }
 
 // stop asks one app to exit.
-func (r *runnerServer) stop(id string) {
-	r.mu.Lock()
+func (s *runnerServer) stop(id string) {
+	s.mu.Lock()
 
-	app := r.apps[id]
+	app := s.apps[id]
 
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	if app == nil {
 		return
@@ -454,7 +454,7 @@ func (r *runnerServer) stop(id string) {
 }
 
 // waitApp reaps one app process, closes its pipes and announces the exit.
-func (r *runnerServer) waitApp(app *runnerProcess) {
+func (s *runnerServer) waitApp(app *runnerProcess) {
 	err := app.cmd.Wait()
 	<-app.outputDone
 	<-app.setupDone
@@ -490,10 +490,10 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 		_ = goWriter.Close()
 	}
 
-	r.mu.Lock()
-	delete(r.apps, id)
-	r.mu.Unlock()
-	r.send(runnerEvent{
+	s.mu.Lock()
+	delete(s.apps, id)
+	s.mu.Unlock()
+	s.send(runnerEvent{
 		Op: runnerOpExited,
 		ID: id,
 		App: name,
@@ -504,10 +504,10 @@ func (r *runnerServer) waitApp(app *runnerProcess) {
 }
 
 // start launches one app process and begins streaming its output and exit.
-func (r *runnerServer) start(request runnerStartRequest) {
+func (s *runnerServer) start(request runnerStartRequest) {
 	id := request.ID
 	sendError := func(message string) {
-		r.send(runnerEvent{
+		s.send(runnerEvent{
 			Op: runnerOpError,
 			ID: id,
 			App: request.Name,
@@ -546,9 +546,9 @@ func (r *runnerServer) start(request runnerStartRequest) {
 	closeRunnerFiles(outputWrite)
 	closeRunnerCommandFiles(cmd)
 
-	app := r.registerProcess(request, cmd, goWriter)
+	app := s.registerProcess(request, cmd, goWriter)
 
-	r.send(runnerEvent{
+	s.send(runnerEvent{
 		Op: runnerOpStarted,
 		ID: app.info.ID,
 		App: request.Name,
@@ -556,36 +556,36 @@ func (r *runnerServer) start(request runnerStartRequest) {
 		WorkPID: app.info.WorkPID,
 	})
 
-	go r.readOutput(app, outputRead)
-	go r.waitApp(app)
+	go s.readOutput(app, outputRead)
+	go s.waitApp(app)
 
 	if pidReader == nil {
 		close(app.setupDone)
 		return
 	}
 
-	go r.readWorkPID(app, pidReader)
+	go s.readWorkPID(app, pidReader)
 }
 
 // handleRequest dispatches one runner protocol request.
-func (r *runnerServer) handleRequest(request runnerRequest) {
+func (s *runnerServer) handleRequest(request runnerRequest) {
 	id := request.ID
 
 	switch request.Op {
 	case runnerOpGo:
-		r.release(id)
+		s.release(id)
 	case runnerOpShutdown:
-		r.shutdown()
+		s.shutdown()
 		os.Exit(0)
 	case runnerOpSnapshot:
-		r.send(runnerEvent{
+		s.send(runnerEvent{
 			Op: runnerOpSnapshot,
-			Snapshot: r.snapshotApps(),
+			Snapshot: s.snapshotApps(),
 			RunnerPID: os.Getpid(),
 		})
 	case runnerOpStart:
 		if request.Start == nil {
-			r.send(runnerEvent{
+			s.send(runnerEvent{
 				Op: runnerOpError,
 				ID: id,
 				App: request.App,
@@ -595,11 +595,11 @@ func (r *runnerServer) handleRequest(request runnerRequest) {
 			return
 		}
 
-		r.start(*request.Start)
+		s.start(*request.Start)
 	case runnerOpStop:
-		r.stop(id)
+		s.stop(id)
 	default:
-		r.send(runnerEvent{
+		s.send(runnerEvent{
 			Op: runnerOpError,
 			ID: id,
 			App: request.App,
@@ -609,21 +609,21 @@ func (r *runnerServer) handleRequest(request runnerRequest) {
 }
 
 // handleConnection installs the newest supervisor connection, sends a snapshot and reads requests until it closes.
-func (r *runnerServer) handleConnection(conn net.Conn) {
-	r.mu.Lock()
+func (s *runnerServer) handleConnection(conn net.Conn) {
+	s.mu.Lock()
 
-	old := r.conn
-	r.conn = conn
+	old := s.conn
+	s.conn = conn
 
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	if old != nil {
 		_ = old.Close()
 	}
 
-	r.send(runnerEvent{
+	s.send(runnerEvent{
 		Op: runnerOpSnapshot,
-		Snapshot: r.snapshotApps(),
+		Snapshot: s.snapshotApps(),
 		RunnerPID: os.Getpid(),
 	})
 
@@ -635,7 +635,7 @@ func (r *runnerServer) handleConnection(conn net.Conn) {
 		var request runnerRequest
 
 		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
-			r.send(runnerEvent{
+			s.send(runnerEvent{
 				Op: runnerOpError,
 				Error: "invalid request: " + err.Error(),
 			})
@@ -643,41 +643,41 @@ func (r *runnerServer) handleConnection(conn net.Conn) {
 			continue
 		}
 
-		r.handleRequest(request)
+		s.handleRequest(request)
 	}
 
 	if err := scanner.Err(); err != nil {
 		log.Printf("runner: read request: %v", err)
 	}
 
-	r.mu.Lock()
-	if r.conn == conn {
-		r.conn = nil
+	s.mu.Lock()
+	if s.conn == conn {
+		s.conn = nil
 	}
-	r.mu.Unlock()
+	s.mu.Unlock()
 
 	_ = conn.Close()
 }
 
 // acceptLoop accepts supervisor connections until the listener closes.
-func (r *runnerServer) acceptLoop() {
+func (s *runnerServer) acceptLoop() {
 	for {
-		conn, err := r.listener.Accept()
+		conn, err := s.listener.Accept()
 		if err != nil {
 			return
 		}
 
-		go r.handleConnection(conn)
+		go s.handleConnection(conn)
 	}
 }
 
 // watchLiveness shuts the runner down when the supervisor's liveness pipe closes.
-func (r *runnerServer) watchLiveness(liveness *os.File) {
+func (s *runnerServer) watchLiveness(liveness *os.File) {
 	var b [1]byte
 
 	for {
 		if _, err := liveness.Read(b[:]); err != nil {
-			r.shutdown()
+			s.shutdown()
 			os.Exit(0)
 		}
 	}

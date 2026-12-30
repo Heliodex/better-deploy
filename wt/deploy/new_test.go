@@ -442,7 +442,7 @@ func TestRunNewContractless(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if strings.Contains(string(main), `plainnotes/contract`) || !strings.Contains(string(main), "note struct {") {
+	if strings.Contains(string(main), "plainnotes/contract") || !strings.Contains(string(main), "note struct {") {
 		t.Errorf("main.go still uses the generated contract:\n%s", main)
 	}
 
@@ -455,7 +455,7 @@ func TestRunNewContractless(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if strings.Contains(string(manifest), `"contract"`) || strings.Contains(string(manifest), `web/src/lib/contract.ts`) {
+	if strings.Contains(string(manifest), `"contract"`) || strings.Contains(string(manifest), "web/src/lib/contract.ts") {
 		t.Errorf("app.json still references the contract pipeline:\n%s", manifest)
 	}
 

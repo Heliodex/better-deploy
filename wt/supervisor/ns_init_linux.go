@@ -188,7 +188,7 @@ func readNSPlan() (nsPlan, error) {
 		return plan, errors.New("namespace plan is missing the runtime binary")
 	}
 
-	if plan.TmpfsMB < 1 || plan.TmpfsMB > 1024 {
+	if plan.TmpfsMB < 1 || plan.TmpfsMB > 1_024 {
 		return plan, fmt.Errorf("invalid tmpfs size %d", plan.TmpfsMB)
 	}
 

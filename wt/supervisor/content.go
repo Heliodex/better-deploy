@@ -15,13 +15,13 @@ type contentStore struct {
 }
 
 // path returns the location of one digest.
-func (c *contentStore) path(digest string) string {
-	return filepath.Join(c.dir, digest)
+func (s *contentStore) path(digest string) string {
+	return filepath.Join(s.dir, digest)
 }
 
 // adoptFile moves source into the store and reports its digest and size.
 // An identical blob already in the store is kept and the source is removed.
-func (c *contentStore) adoptFile(source string) (digest string, size int64, created bool, err error) {
+func (s *contentStore) adoptFile(source string) (digest string, size int64, created bool, err error) {
 	info, err := os.Stat(source)
 	if err != nil {
 		return "", 0, false, err
@@ -32,11 +32,11 @@ func (c *contentStore) adoptFile(source string) (digest string, size int64, crea
 		return "", 0, false, err
 	}
 
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return "", 0, false, err
 	}
 
-	target := c.path(digest)
+	target := s.path(digest)
 
 	if existing, err := os.Stat(target); err == nil && existing.Size() == info.Size() {
 		_ = os.Remove(source)
@@ -52,17 +52,17 @@ func (c *contentStore) adoptFile(source string) (digest string, size int64, crea
 }
 
 // link hardlinks a stored blob into dst, falling back to a copy across filesystems.
-func (c *contentStore) link(digest, dst string) error {
-	if err := os.Link(c.path(digest), dst); err == nil {
+func (s *contentStore) link(digest, dst string) error {
+	if err := os.Link(s.path(digest), dst); err == nil {
 		return nil
 	}
 
-	return copyFile(c.path(digest), dst)
+	return copyFile(s.path(digest), dst)
 }
 
 // prune removes stored files that the retained metadata no longer references.
-func (c *contentStore) prune(referenced map[string]struct{}) error {
-	entries, err := os.ReadDir(c.dir)
+func (s *contentStore) prune(referenced map[string]struct{}) error {
+	entries, err := os.ReadDir(s.dir)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -80,7 +80,7 @@ func (c *contentStore) prune(referenced map[string]struct{}) error {
 			continue
 		}
 
-		if err := os.Remove(filepath.Join(c.dir, entry.Name())); err != nil {
+		if err := os.Remove(filepath.Join(s.dir, entry.Name())); err != nil {
 			return err
 		}
 	}
@@ -89,7 +89,7 @@ func (c *contentStore) prune(referenced map[string]struct{}) error {
 }
 
 // putFile copies source into the store unless an equally sized blob already exists.
-func (c *contentStore) putFile(source string) (string, int64, bool, error) {
+func (s *contentStore) putFile(source string) (string, int64, bool, error) {
 	info, err := os.Stat(source)
 	if err != nil {
 		return "", 0, false, err
@@ -100,17 +100,17 @@ func (c *contentStore) putFile(source string) (string, int64, bool, error) {
 		return "", 0, false, err
 	}
 
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		return "", 0, false, err
 	}
 
-	blob := c.path(digest)
+	blob := s.path(digest)
 
 	if existing, err := os.Stat(blob); err == nil && existing.Size() == info.Size() {
 		return digest, info.Size(), false, nil
 	}
 
-	temp, err := os.CreateTemp(c.dir, ".blob-")
+	temp, err := os.CreateTemp(s.dir, ".blob-")
 	if err != nil {
 		return "", 0, false, err
 	}
@@ -155,12 +155,12 @@ func (c *contentStore) putFile(source string) (string, int64, bool, error) {
 
 // putReader streams src into the store and reports its digest, size and whether it was new.
 // It reads at most maxBytes+1 to distinguish an oversized body without buffering it.
-func (c *contentStore) putReader(src io.Reader, maxBytes int64) (digest string, size int64, created, tooLarge bool, err error) {
-	if err := os.MkdirAll(c.tempDir, 0o700); err != nil {
+func (s *contentStore) putReader(src io.Reader, maxBytes int64) (digest string, size int64, created, tooLarge bool, err error) {
+	if err := os.MkdirAll(s.tempDir, 0o700); err != nil {
 		return "", 0, false, false, err
 	}
 
-	temp, err := os.CreateTemp(c.tempDir, "upload-")
+	temp, err := os.CreateTemp(s.tempDir, "upload-")
 	if err != nil {
 		return "", 0, false, false, err
 	}
@@ -189,14 +189,14 @@ func (c *contentStore) putReader(src io.Reader, maxBytes int64) (digest string, 
 	}
 
 	digest = hex.EncodeToString(hash.Sum(nil))
-	target := c.path(digest)
+	target := s.path(digest)
 
 	if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() {
 		cleanup()
 		return digest, written, false, false, nil
 	}
 
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
 		cleanup()
 		return "", 0, false, false, err
 	}

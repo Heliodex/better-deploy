@@ -19,8 +19,14 @@ func TestStaticFilesCachesHashedAssets(t *testing.T) {
 	cases := []struct {
 		path, cache string
 	}{
-		{"/_app/immutable/chunk.js", "public, max-age=31536000, immutable"},
-		{"/", ""},
+		{
+			path: "/_app/immutable/chunk.js",
+			cache: "public, max-age=31536000, immutable",
+		},
+		{
+			path: "/",
+			cache: "",
+		},
 	}
 
 	for _, tc := range cases {

@@ -93,14 +93,11 @@ const (
 	statusSending = "sending"
 	statusDelivered = "delivered"
 	statusFailed = "failed"
-
 	// Status values returned on a Record.
-
 	StatusPending = statusPending
 	StatusSending = statusSending
 	StatusDelivered = statusDelivered
 	StatusFailed = statusFailed
-
 	// recordColumns is the selected column order used by scanRecord.
 	recordColumns = `id, event, dedupe_key, payload, url, headers, metadata, status, attempts, max_attempts,
 	next_attempt_at, coalesce(last_http_status, 0), coalesce(last_error, ''), delivery_id, created_at, coalesce(delivered_at, '')`
@@ -118,7 +115,7 @@ var (
 		12 * time.Hour,
 		24 * time.Hour,
 	}
-	tablePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	tablePattern = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 )
 
 // maxAttempts returns the configured retry limit.
@@ -206,13 +203,13 @@ func (o Outbox) Schema() ([]storage.Statement, error) {
 		)`, table),
 		},
 		{
-			SQL: fmt.Sprintf(`create unique index if not exists %s_dedupe_idx on %s(dedupe_key) where dedupe_key <> ''`, table, table),
+			SQL: fmt.Sprintf("create unique index if not exists %s_dedupe_idx on %s(dedupe_key) where dedupe_key <> ''", table, table),
 		},
 		{
-			SQL: fmt.Sprintf(`create index if not exists %s_due_idx on %s(status, next_attempt_at)`, table, table),
+			SQL: fmt.Sprintf("create index if not exists %s_due_idx on %s(status, next_attempt_at)", table, table),
 		},
 		{
-			SQL: fmt.Sprintf(`create index if not exists %s_created_idx on %s(created_at)`, table, table),
+			SQL: fmt.Sprintf("create index if not exists %s_created_idx on %s(created_at)", table, table),
 		},
 	}, nil
 }
@@ -392,7 +389,7 @@ func (o Outbox) Get(ctx context.Context, client *storage.Client, id string) (Rec
 		return Record{}, err
 	}
 
-	row := client.QueryRow(ctx, fmt.Sprintf(`select %s from %s where id = ?`, recordColumns, table), id)
+	row := client.QueryRow(ctx, fmt.Sprintf("select %s from %s where id = ?", recordColumns, table), id)
 
 	return scanRecord(row)
 }
@@ -408,7 +405,7 @@ func (o Outbox) List(ctx context.Context, client *storage.Client, limit int) ([]
 		limit = 50
 	}
 
-	rows, err := client.Query(ctx, fmt.Sprintf(`select %s from %s order by created_at desc limit ?`, recordColumns, table), limit)
+	rows, err := client.Query(ctx, fmt.Sprintf("select %s from %s order by created_at desc limit ?", recordColumns, table), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -436,7 +433,7 @@ func (o Outbox) getByDedupe(ctx context.Context, client *storage.Client, key str
 		return Record{}, err
 	}
 
-	row := client.QueryRow(ctx, fmt.Sprintf(`select %s from %s where dedupe_key = ?`, recordColumns, table), key)
+	row := client.QueryRow(ctx, fmt.Sprintf("select %s from %s where dedupe_key = ?", recordColumns, table), key)
 
 	return scanRecord(row)
 }

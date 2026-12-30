@@ -50,11 +50,11 @@ func TestBlobSignatureVector(t *testing.T) {
 
 	digest := strings.Repeat("a", 64)
 
-	if got := blobSignature(secret, "download", "demo", digest, 1700000000, 0, ""); got != "60761d4c71d09d7761f861bf9d685efbda078603748f5d5de4fa2fd6516ffce4" {
+	if got := blobSignature(secret, "download", "demo", digest, 1_700_000_000, 0, ""); got != "60761d4c71d09d7761f861bf9d685efbda078603748f5d5de4fa2fd6516ffce4" {
 		t.Errorf("download signature = %s", got)
 	}
 
-	if got := blobSignature(secret, "upload", "demo", "", 1700000000, 1024, "text/plain"); got != "34961813da763a9ce6d1b3e40dbd60e59a6db5ec2f094b63a99f61ab6a1e0153" {
+	if got := blobSignature(secret, "upload", "demo", "", 1_700_000_000, 1_024, "text/plain"); got != "34961813da763a9ce6d1b3e40dbd60e59a6db5ec2f094b63a99f61ab6a1e0153" {
 		t.Errorf("upload signature = %s", got)
 	}
 }
@@ -101,7 +101,7 @@ func TestBlobAdminDelete(t *testing.T) {
 	s, a := testBlobSupervisor(t)
 	expires := time.Now().Add(time.Hour)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, signedBlobURL(t, s, a, "upload", "", 1024, "text/plain", expires), strings.NewReader("delete me"))
+	req := httptest.NewRequest(http.MethodPut, signedBlobURL(t, s, a, "upload", "", 1_024, "text/plain", expires), strings.NewReader("delete me"))
 
 	s.handleBlobs(rec, req, a)
 
@@ -133,7 +133,7 @@ func TestBlobAdminLifecycle(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	body := []byte("admin blob")
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, signedBlobURL(t, s, a, "upload", "", 1024, "text/plain", expires), bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPut, signedBlobURL(t, s, a, "upload", "", 1_024, "text/plain", expires), bytes.NewReader(body))
 
 	s.handleBlobs(rec, req, a)
 
@@ -267,7 +267,7 @@ func TestBlobUploadDownloadAndDelete(t *testing.T) {
 	s, a := testBlobSupervisor(t)
 	expires := time.Now().Add(time.Hour)
 	body := []byte("hello blob")
-	uploadURL := signedBlobURL(t, s, a, "upload", "", 1024, "text/plain", expires)
+	uploadURL := signedBlobURL(t, s, a, "upload", "", 1_024, "text/plain", expires)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, uploadURL, bytes.NewReader(body))
 

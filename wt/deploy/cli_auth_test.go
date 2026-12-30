@@ -28,7 +28,7 @@ func authTestServer(t *testing.T, token string) *httptest.Server {
 
 		w.Header().Set("Content-Type", "application/json")
 
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte("{}"))
 	}))
 }
 

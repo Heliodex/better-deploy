@@ -21,7 +21,7 @@ func TestLogStampsSortAsText(t *testing.T) {
 
 	defer logs.close()
 
-	for n := range 2000 {
+	for n := range 2_000 {
 		if _, err := logs.Write([]byte(strconv.Itoa(n) + "\n")); err != nil {
 			t.Fatal(err)
 		}

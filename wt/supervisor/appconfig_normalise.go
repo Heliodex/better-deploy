@@ -120,7 +120,7 @@ func normaliseEgress(rules []egressRule) ([]egressRule, error) {
 			return nil, fmt.Errorf("egress %q: use an IPv4 or IPv6 CIDR such as 203.0.113.0/24 or 2001:db8::/32", rule.CIDR)
 		}
 
-		if rule.Port < 1 || rule.Port > 65535 {
+		if rule.Port < 1 || rule.Port > 65_535 {
 			return nil, fmt.Errorf("egress %q: port must be between 1 and 65535", network)
 		}
 

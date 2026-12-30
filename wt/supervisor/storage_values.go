@@ -17,12 +17,12 @@ func decodeStorageBlob(raw jsontext.Value) ([]byte, error) {
 	var object map[string]string
 
 	if err := json.Unmarshal(raw, &object); err != nil {
-		return nil, errors.New("object parameters must be {\"$b64\": \"...\"}")
+		return nil, errors.New(`object parameters must be {"$b64": "..."}`)
 	}
 
 	encoded, ok := object["$b64"]
 	if !ok {
-		return nil, errors.New("object parameters must be {\"$b64\": \"...\"}")
+		return nil, errors.New(`object parameters must be {"$b64": "..."}`)
 	}
 
 	value, err := base64.StdEncoding.DecodeString(encoded)

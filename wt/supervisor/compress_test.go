@@ -29,7 +29,7 @@ func TestCompressResponseSkipsPartialContent(t *testing.T) {
 			"Content-Range": {"bytes 0-999/5000"},
 			"Content-Type": {"text/plain"},
 		},
-		ContentLength: 1000,
+		ContentLength: 1_000,
 		Body: http.NoBody,
 	}
 
@@ -61,7 +61,7 @@ func TestCompressibleMediaType(t *testing.T) {
 }
 
 func TestProxyCompressesJSON(t *testing.T) {
-	payload := `{"data":"` + strings.Repeat("x", 1024) + `"}`
+	payload := `{"data":"` + strings.Repeat("x", 1_024) + `"}`
 
 	var seenAccept string
 

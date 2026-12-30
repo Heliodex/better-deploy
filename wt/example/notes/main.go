@@ -12,7 +12,7 @@ import (
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/app"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
 )
 
 type note struct {
@@ -40,10 +40,10 @@ func addNote(ctx context.Context, body string) (note, error) {
 	}
 
 	if _, err := store.Batch(ctx, storage.Statement{
-		SQL: `insert into notes (id, body, created_at) values (?, ?, ?)`,
+		SQL: "insert into notes (id, body, created_at) values (?, ?, ?)",
 		Args: []any{entry.ID, entry.Body, entry.CreatedAt.UTC().Format(app.TimestampFormat)},
 	}, storage.Statement{
-		SQL: `delete from notes where id not in (select id from notes order by created_at desc, id desc limit ?)`,
+		SQL: "delete from notes where id not in (select id from notes order by created_at desc, id desc limit ?)",
 		Args: []any{maxNotes},
 	}); err != nil {
 		return note{}, err
@@ -53,7 +53,7 @@ func addNote(ctx context.Context, body string) (note, error) {
 }
 
 func loadNotes(ctx context.Context) ([]note, error) {
-	rows, err := store.Query(ctx, `select id, body, created_at from notes order by created_at asc, id asc`)
+	rows, err := store.Query(ctx, "select id, body, created_at from notes order by created_at asc, id asc")
 	if err != nil {
 		return nil, err
 	}

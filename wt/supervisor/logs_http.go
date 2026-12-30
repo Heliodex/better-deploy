@@ -48,8 +48,14 @@ func logFilterParam(w http.ResponseWriter, r *http.Request) (logFilter, bool) {
 		name string
 		dest *time.Time
 	}{
-		{"since", &filter.since},
-		{"until", &filter.until},
+		{
+			name: "since",
+			dest: &filter.since,
+		},
+		{
+			name: "until",
+			dest: &filter.until,
+		},
 	} {
 		if raw := r.URL.Query().Get(value.name); raw != "" {
 			parsed, err := time.Parse(time.RFC3339, raw)
@@ -82,7 +88,7 @@ func logTailParam(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 // handleLogExport downloads every retained matching line as text or JSON lines.
-func (s *supervisor) handleLogExport(w http.ResponseWriter, r *http.Request, a *app) {
+func (*supervisor) handleLogExport(w http.ResponseWriter, r *http.Request, a *app) {
 	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
@@ -224,7 +230,7 @@ func (s *supervisor) handleLogStream(w http.ResponseWriter, r *http.Request, a *
 	}
 }
 
-func (s *supervisor) handleLogs(w http.ResponseWriter, r *http.Request, a *app) {
+func (*supervisor) handleLogs(w http.ResponseWriter, r *http.Request, a *app) {
 	tail, ok := logTailParam(w, r)
 	if !ok {
 		return

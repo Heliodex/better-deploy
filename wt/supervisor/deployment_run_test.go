@@ -24,7 +24,6 @@ func TestFailedDeploymentsArePruned(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-
 		// The empty bundle has no component, so the install fails.
 		s.runDeployment(t.Context(), "demo", run.ID, &stagedDeploy{
 			dir: t.TempDir(),

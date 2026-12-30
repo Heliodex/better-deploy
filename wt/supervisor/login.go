@@ -31,7 +31,6 @@ const (
 	loginMaxFailures = 5
 	loginWindow = time.Minute
 	loginLockout = time.Minute
-
 	// loginMaxTrackedAddresses triggers pruning so unauthenticated requests from many addresses cannot grow the limiter without bound.
 	loginMaxTrackedAddresses = 10_000
 )

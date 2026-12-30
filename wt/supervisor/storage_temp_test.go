@@ -153,13 +153,34 @@ func TestValidateStorageTempDir(t *testing.T) {
 		tmp string
 		want bool
 	}{
-		{"/var/lib/wt/.tmp", true},
-		{"/tmp/wt-tmp", true},
-		{state, false},
-		{apps, false},
-		{"/var/lib", false},
-		{"/var/lib/wt/../wt", false},
-		{"/", false},
+		{
+			tmp: "/var/lib/wt/.tmp",
+			want: true,
+		},
+		{
+			tmp: "/tmp/wt-tmp",
+			want: true,
+		},
+		{
+			tmp: state,
+			want: false,
+		},
+		{
+			tmp: apps,
+			want: false,
+		},
+		{
+			tmp: "/var/lib",
+			want: false,
+		},
+		{
+			tmp: "/var/lib/wt/../wt",
+			want: false,
+		},
+		{
+			tmp: "/",
+			want: false,
+		},
 	}
 
 	for _, tc := range cases {

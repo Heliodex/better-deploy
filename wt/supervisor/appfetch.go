@@ -59,20 +59,20 @@ func appCallSignatureV2(key, caller, method, path, timestamp, bodyHash string) s
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (f *appFetchServer) close() {
-	if f == nil || f.server == nil {
+func (s *appFetchServer) close() {
+	if s == nil || s.server == nil {
 		return
 	}
 
-	_ = f.server.Close()
+	_ = s.server.Close()
 }
 
-func (f *appFetchServer) endpoint() (string, int) {
-	if f == nil {
+func (s *appFetchServer) endpoint() (string, int) {
+	if s == nil {
 		return "", 0
 	}
 
-	address, ok := f.listener.Addr().(*net.TCPAddr)
+	address, ok := s.listener.Addr().(*net.TCPAddr)
 	if !ok || address == nil {
 		return "", 0
 	}
@@ -85,17 +85,17 @@ func (f *appFetchServer) endpoint() (string, int) {
 	return ip.String(), address.Port
 }
 
-func (f *appFetchServer) url() string {
-	if f == nil {
+func (s *appFetchServer) url() string {
+	if s == nil {
 		return ""
 	}
 
-	return f.baseURL
+	return s.baseURL
 }
 
 // appURL builds the base URL for one target app.
-func (f *appFetchServer) appURL(name string) string {
-	return f.url() + appFetchPathPrefix + name
+func (s *appFetchServer) appURL(name string) string {
+	return s.url() + appFetchPathPrefix + name
 }
 
 // appURLEnvName maps an app name to the env key that carries its internal URL.
@@ -239,8 +239,8 @@ func (s *supervisor) handleAppFetch(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle forwards one authenticated app-to-app request.
-func (f *appFetchServer) handle(w http.ResponseWriter, r *http.Request) {
-	f.supervisor.handleAppFetch(w, r)
+func (s *appFetchServer) handle(w http.ResponseWriter, r *http.Request) {
+	s.supervisor.handleAppFetch(w, r)
 }
 
 func newAppFetchServerOn(listener net.Listener, s *supervisor) (*appFetchServer, error) {

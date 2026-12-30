@@ -40,7 +40,7 @@ func TestUIDAllocatorResolvesCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	allocator, err := newUIDAllocator(path, 20000)
+	allocator, err := newUIDAllocator(path, 20_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func TestUIDAllocatorResolvesCollisions(t *testing.T) {
 		t.Errorf("collision not resolved: alpha and beta both %d", alpha)
 	}
 
-	if alpha != 20000 {
+	if alpha != 20_000 {
 		t.Errorf("sorted first claimant alpha = %d, want 20000", alpha)
 	}
 
-	if beta != 20001 {
+	if beta != 20_001 {
 		t.Errorf("reassigned beta = %d, want 20001", beta)
 	}
 
@@ -76,7 +76,7 @@ func TestUIDAllocatorResolvesCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if gamma != 20002 {
+	if gamma != 20_002 {
 		t.Errorf("gamma = %d, want 20002", gamma)
 	}
 }
@@ -84,7 +84,7 @@ func TestUIDAllocatorResolvesCollisions(t *testing.T) {
 func TestUIDAllocatorStableAcrossReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".uids.json")
 
-	first, err := newUIDAllocator(path, 20000)
+	first, err := newUIDAllocator(path, 20_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestUIDAllocatorStableAcrossReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if alpha != 20000 || beta != 20001 {
+	if alpha != 20_000 || beta != 20_001 {
 		t.Fatalf("uids = %d, %d, want 20000, 20001", alpha, beta)
 	}
 
@@ -107,7 +107,7 @@ func TestUIDAllocatorStableAcrossReload(t *testing.T) {
 		t.Fatalf("second allocation of alpha = %d, %v", again, err)
 	}
 
-	reloaded, err := newUIDAllocator(path, 20000)
+	reloaded, err := newUIDAllocator(path, 20_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestUIDAllocatorStableAcrossReload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if gamma != 20002 {
+	if gamma != 20_002 {
 		t.Errorf("gamma = %d, want 20002", gamma)
 	}
 

@@ -122,7 +122,7 @@ func TestTrustedDefaultsStayUnchanged(t *testing.T) {
 		t.Errorf("trusted network = %q, want inherit", cfg.Network)
 	}
 
-	if cfg.CPUMillicores != 1000 || cfg.PidsMax != 128 || cfg.IOWeight != 100 {
+	if cfg.CPUMillicores != 1_000 || cfg.PidsMax != 128 || cfg.IOWeight != 100 {
 		t.Errorf("new limit defaults = %d/%d/%d", cfg.CPUMillicores, cfg.PidsMax, cfg.IOWeight)
 	}
 }
@@ -137,7 +137,7 @@ func TestUntrustedDefaults(t *testing.T) {
 		t.Errorf("memory/disk = %d/%d, want 256/256", cfg.MemoryMB, cfg.DiskMB)
 	}
 
-	if cfg.CPUMillicores != 1000 || cfg.PidsMax != 128 || cfg.IOWeight != 100 {
+	if cfg.CPUMillicores != 1_000 || cfg.PidsMax != 128 || cfg.IOWeight != 100 {
 		t.Errorf("cpu/pids/io = %d/%d/%d", cfg.CPUMillicores, cfg.PidsMax, cfg.IOWeight)
 	}
 

@@ -116,7 +116,7 @@ func (s *supervisor) adoptableProcesses() map[string]runnerAppInfo {
 }
 
 // cancelRestart stops a pending restart timer.
-func (s *supervisor) cancelRestart(a *app) {
+func (*supervisor) cancelRestart(a *app) {
 	a.mu.Lock()
 
 	defer a.mu.Unlock()
@@ -129,7 +129,7 @@ func (s *supervisor) cancelRestart(a *app) {
 }
 
 // kill sends SIGTERM and escalates to SIGKILL after the stop timeout.
-func (s *supervisor) kill(a *app) {
+func (*supervisor) kill(a *app) {
 	a.mu.Lock()
 
 	cmd := a.cmd
@@ -192,7 +192,6 @@ func (s *supervisor) adoptIsolation(live map[string]runnerAppInfo) error {
 			uid: info.UID,
 			port: info.Port,
 		}
-
 		// The rules follow the launch config, because a changed app.json only applies after a restart. A process that is about to be stopped, or whose config is unreadable, may reach nothing.
 		cfg, err := s.launchConfig(info)
 		if err != nil {
@@ -534,7 +533,6 @@ func (s *supervisor) createApp(name, dir string, cfg appConfig, asleep bool) (*a
 	}
 
 	s.loadResourceHistory(a)
-
 	// A boot-asleep app is created without a process or proxy. The first request or due job wakes it through startStopped.
 	if asleep {
 		a.idleStopped = true
@@ -657,7 +655,7 @@ func (s *supervisor) spawn(name, dir string, cfg appConfig) (*app, error) {
 }
 
 // waitForPort waits for the app process to report its serve port and stores it on the app.
-func (s *supervisor) waitForPort(a *app, finder *portFinder, done <-chan struct{}, deadline time.Time) error {
+func (*supervisor) waitForPort(a *app, finder *portFinder, done <-chan struct{}, deadline time.Time) error {
 	timer := time.NewTimer(time.Until(deadline))
 
 	defer timer.Stop()
@@ -679,7 +677,7 @@ func (s *supervisor) waitForPort(a *app, finder *portFinder, done <-chan struct{
 }
 
 // waitReadyUntil polls the health path with exponential backoff until the deadline or process exit.
-func (s *supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.Time) error {
+func (*supervisor) waitReadyUntil(a *app, done <-chan struct{}, deadline time.Time) error {
 	a.mu.Lock()
 
 	health := a.cfg.Health

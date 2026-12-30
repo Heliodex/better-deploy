@@ -26,7 +26,6 @@ type (
 
 const (
 	// Template placeholders substituted when scaffolding. Templates must not use these tokens otherwise.
-
 	newNameToken = "__APP_NAME__" //nolint:gosec // Template placeholder, not a credential.
 	newContractToken = "__CONTRACT_IMPORT__" //nolint:gosec // Template placeholder, not a credential.
 	newModuleToken = "__APP_MODULE__" //nolint:gosec // Template placeholder, not a credential.
@@ -36,7 +35,6 @@ const (
 	newSDKWITToken = "__SDK_WIT__" //nolint:gosec // Template placeholder, not a credential.
 
 	// The SDK module is published from wt/packages. Go module tags must be full semantic versions, so 1 and v1 are not recognized.
-
 	sdkModulePath = "github.com/heliodex/better-deploy/wt/packages/v2"
 	sdkModuleVersion = "v2.0.3"
 )
@@ -44,10 +42,8 @@ const (
 var (
 	//go:embed all:testdata/contractless
 	contractlessFS embed.FS
-
 	//go:embed all:testdata/standalone
 	standaloneFS embed.FS
-
 	// Template files embedded into the binary. The template's web/node_modules and web/bun.lock are deliberately omitted so a new app starts without them. Keep this list in sync with testdata/template.
 	//
 	//go:embed all:testdata/template/app.json

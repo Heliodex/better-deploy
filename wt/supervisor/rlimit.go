@@ -11,7 +11,7 @@ type rlimitSpec struct {
 }
 
 // defaultNofileLimit leaves wasmtime room for its listener, proxy connections and storage sockets.
-const defaultNofileLimit = 1024
+const defaultNofileLimit = 1_024
 
 // rlimitPlan derives the app's per-process hard limits. disk_mb becomes a per-file backstop through RLIMIT_FSIZE.
 func rlimitPlan(cfg appConfig) []rlimitSpec {

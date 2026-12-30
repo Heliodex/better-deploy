@@ -176,13 +176,12 @@ func TestScheduleCallsEndpoint(t *testing.T) {
 	if len(runs) != 1 || runs[0].Name != "tick" || runs[0].LastRun.IsZero() || runs[0].NextRun.IsZero() || runs[0].Every != "1s" {
 		t.Errorf("schedule status = %+v", runs)
 	}
-
 	// Stopping the app cancels its schedule.
 	s.stop(a)
 
 	stoppedAt := calls.Load()
 
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(1_200 * time.Millisecond)
 
 	if got := calls.Load(); got != stoppedAt {
 		t.Errorf("schedule kept firing after stop: %d -> %d", stoppedAt, got)

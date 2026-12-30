@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
+	"modernc.org/sqlite/lib"
 )
 
 type (
@@ -222,8 +222,8 @@ func testValue(value any, columnTypes []*sql.ColumnType, index int) any {
 // testQuery runs one query and normalises row values for the storage wire format.
 func testQuery(ctx context.Context, q testQueryer, request testRequest) (testResponse, error) {
 	maxRows := request.MaxRows
-	if maxRows <= 0 || maxRows > 1000 {
-		maxRows = 1000
+	if maxRows <= 0 || maxRows > 1_000 {
+		maxRows = 1_000
 	}
 
 	params, err := testParams(request.Params)
@@ -292,13 +292,13 @@ func (s *TestServer) readOnlyQuery(ctx context.Context, request testRequest) (te
 
 	defer conn.Close()
 
-	if _, err := conn.ExecContext(ctx, `pragma query_only = 1`); err != nil {
+	if _, err := conn.ExecContext(ctx, "pragma query_only = 1"); err != nil {
 		return testResponse{}, err
 	}
 
 	// The server has one connection, so a cancelled request must still make it writable again.
 	defer func() {
-		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `pragma query_only = 0`)
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), "pragma query_only = 0")
 	}()
 
 	return testQuery(ctx, conn, request)
@@ -362,7 +362,7 @@ func (s *TestServer) handleKV(w http.ResponseWriter, r *http.Request, op string)
 		now = s.Now()
 	}
 
-	expires := time.Time{}
+	var expires time.Time
 
 	if request.TTLMS > 0 {
 		expires = now.Add(time.Duration(request.TTLMS) * time.Millisecond)
@@ -701,7 +701,7 @@ func (s *TestServer) handleTransaction(w http.ResponseWriter, r *http.Request) {
 }
 
 // respondExec writes one exec response.
-func (s *TestServer) respondExec(ctx context.Context, w http.ResponseWriter, q testExecer, statement testStatement) {
+func (*TestServer) respondExec(ctx context.Context, w http.ResponseWriter, q testExecer, statement testStatement) {
 	response, err := testExec(ctx, q, statement)
 	if err != nil {
 		writeStorageTestSQLError(w, err)

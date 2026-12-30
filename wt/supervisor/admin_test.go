@@ -287,13 +287,41 @@ func TestSplitLevelPrefix(t *testing.T) {
 	cases := []struct {
 		line, level, message string
 	}{
-		{"WARN storage slow", "WARN", "storage slow"},
-		{"error boom", "ERROR", "boom"},
-		{"TRACE deep", "TRACE", "deep"},
-		{"FATAL done", "FATAL", "done"},
-		{"plain message", "INFO", "plain message"},
-		{"WARNING not a level", "INFO", "WARNING not a level"},
-		{"INFO", "INFO", "INFO"},
+		{
+			line: "WARN storage slow",
+			level: "WARN",
+			message: "storage slow",
+		},
+		{
+			line: "error boom",
+			level: "ERROR",
+			message: "boom",
+		},
+		{
+			line: "TRACE deep",
+			level: "TRACE",
+			message: "deep",
+		},
+		{
+			line: "FATAL done",
+			level: "FATAL",
+			message: "done",
+		},
+		{
+			line: "plain message",
+			level: "INFO",
+			message: "plain message",
+		},
+		{
+			line: "WARNING not a level",
+			level: "INFO",
+			message: "WARNING not a level",
+		},
+		{
+			line: "INFO",
+			level: "INFO",
+			message: "INFO",
+		},
 	}
 
 	for _, tc := range cases {
@@ -311,7 +339,7 @@ func (r *safeRecorder) Body() string {
 	return r.body.String()
 }
 
-func (r *safeRecorder) Flush() {}
+func (*safeRecorder) Flush() {}
 
 func (r *safeRecorder) Header() http.Header {
 	return r.header
@@ -330,8 +358,14 @@ func TestAdminStaticCacheHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		path, want string
 	}{
-		{"/", "no-cache"},
-		{"/_app/immutable/nodes/" + filepath.Base(nodes[0]), "public, max-age=31536000, immutable"},
+		{
+			path: "/",
+			want: "no-cache",
+		},
+		{
+			path: "/_app/immutable/nodes/" + filepath.Base(nodes[0]),
+			want: "public, max-age=31536000, immutable",
+		},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		rec := httptest.NewRecorder()
@@ -420,17 +454,61 @@ func TestHandleAppMethods(t *testing.T) {
 	cases := []struct {
 		method, target, allow string
 	}{
-		{http.MethodPatch, "/apps/nope", "GET, DELETE"},
-		{http.MethodDelete, "/apps/nope", ""},
-		{http.MethodPut, "/apps/nope/config", "GET, PATCH"},
-		{http.MethodGet, "/apps/nope/stop", http.MethodPost},
-		{http.MethodGet, "/apps/nope/start", http.MethodPost},
-		{http.MethodPost, "/apps/nope/logs", http.MethodGet},
-		{http.MethodPost, "/apps/nope/resources", http.MethodGet},
-		{http.MethodGet, "/apps/nope/restart", http.MethodPost},
-		{http.MethodGet, "/apps/nope/rollback/x", http.MethodPost},
-		{http.MethodGet, "/apps/nope/deployments", ""},
-		{http.MethodPut, "/apps/nope/unknown", ""},
+		{
+			method: http.MethodPatch,
+			target: "/apps/nope",
+			allow: "GET, DELETE",
+		},
+		{
+			method: http.MethodDelete,
+			target: "/apps/nope",
+			allow: "",
+		},
+		{
+			method: http.MethodPut,
+			target: "/apps/nope/config",
+			allow: "GET, PATCH",
+		},
+		{
+			method: http.MethodGet,
+			target: "/apps/nope/stop",
+			allow: http.MethodPost,
+		},
+		{
+			method: http.MethodGet,
+			target: "/apps/nope/start",
+			allow: http.MethodPost,
+		},
+		{
+			method: http.MethodPost,
+			target: "/apps/nope/logs",
+			allow: http.MethodGet,
+		},
+		{
+			method: http.MethodPost,
+			target: "/apps/nope/resources",
+			allow: http.MethodGet,
+		},
+		{
+			method: http.MethodGet,
+			target: "/apps/nope/restart",
+			allow: http.MethodPost,
+		},
+		{
+			method: http.MethodGet,
+			target: "/apps/nope/rollback/x",
+			allow: http.MethodPost,
+		},
+		{
+			method: http.MethodGet,
+			target: "/apps/nope/deployments",
+			allow: "",
+		},
+		{
+			method: http.MethodPut,
+			target: "/apps/nope/unknown",
+			allow: "",
+		},
 	}
 
 	for _, tc := range cases {

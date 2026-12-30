@@ -57,7 +57,7 @@ const (
 	auditBodyBytes = 2 << 10
 	auditDefaultLimit = 200
 	auditMaxBytes = 16 << 20
-	auditMaxLimit = 1000
+	auditMaxLimit = 1_000
 	auditRotatedSuffix = ".1"
 )
 
@@ -91,8 +91,8 @@ func auditError(body []byte) string {
 }
 
 // tail returns the newest entries, up to the requested count.
-func (a *auditStore) tail(limit int) ([]auditEntry, error) {
-	if a == nil {
+func (s *auditStore) tail(limit int) ([]auditEntry, error) {
+	if s == nil {
 		return []auditEntry{}, nil
 	}
 
@@ -104,11 +104,11 @@ func (a *auditStore) tail(limit int) ([]auditEntry, error) {
 		limit = auditMaxLimit
 	}
 
-	a.mu.Lock()
+	s.mu.Lock()
 
-	data, err := os.ReadFile(a.path)
+	data, err := os.ReadFile(s.path)
 
-	a.mu.Unlock()
+	s.mu.Unlock()
 
 	if os.IsNotExist(err) {
 		return []auditEntry{}, nil
@@ -166,8 +166,8 @@ func (w *auditWriter) Write(data []byte) (int, error) {
 }
 
 // append writes one JSON line, rotating the log once at the size cap.
-func (a *auditStore) append(entry auditEntry) error {
-	if a == nil {
+func (s *auditStore) append(entry auditEntry) error {
+	if s == nil {
 		return nil
 	}
 
@@ -178,21 +178,21 @@ func (a *auditStore) append(entry auditEntry) error {
 
 	data = append(data, '\n')
 
-	a.mu.Lock()
+	s.mu.Lock()
 
-	defer a.mu.Unlock()
+	defer s.mu.Unlock()
 
-	if a.size+int64(len(data)) > auditMaxBytes {
-		_ = os.Remove(a.path + auditRotatedSuffix)
+	if s.size+int64(len(data)) > auditMaxBytes {
+		_ = os.Remove(s.path + auditRotatedSuffix)
 
-		if err := os.Rename(a.path, a.path+auditRotatedSuffix); err != nil && !os.IsNotExist(err) {
+		if err := os.Rename(s.path, s.path+auditRotatedSuffix); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("rotate audit log: %w", err)
 		}
 
-		a.size = 0
+		s.size = 0
 	}
 
-	file, err := os.OpenFile(a.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("open audit log: %w", err)
 	}
@@ -202,7 +202,7 @@ func (a *auditStore) append(entry auditEntry) error {
 		writeErr = closeErr
 	}
 
-	a.size += int64(written)
+	s.size += int64(written)
 
 	return writeErr
 }

@@ -28,7 +28,6 @@ type Transport struct{}
 const (
 	// defaultClientTimeout matches the wasi:http client so callers see the same default on both backends.
 	defaultClientTimeout = 30 * time.Second
-
 	// shutdownTimeout bounds how long a stopping server waits for in-flight requests.
 	shutdownTimeout = 10 * time.Second
 )
@@ -52,7 +51,7 @@ func Send(req *http.Request) (*http.Response, error) {
 }
 
 // RoundTrip executes a single HTTP transaction using net/http.
-func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (*Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 

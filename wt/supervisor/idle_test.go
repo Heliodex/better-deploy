@@ -267,9 +267,18 @@ func TestParseIdleTimeout(t *testing.T) {
 		value string
 		want time.Duration
 	}{
-		{"10s", 10 * time.Second},
-		{"15m", 15 * time.Minute},
-		{"24h", 24 * time.Hour},
+		{
+			value: "10s",
+			want: 10 * time.Second,
+		},
+		{
+			value: "15m",
+			want: 15 * time.Minute,
+		},
+		{
+			value: "24h",
+			want: 24 * time.Hour,
+		},
 	} {
 		if timeout, err := parseIdleTimeout(tc.value); err != nil || timeout != tc.want {
 			t.Errorf("parseIdleTimeout(%q) = %s, %v; want %s, nil", tc.value, timeout, err, tc.want)

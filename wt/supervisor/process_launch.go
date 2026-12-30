@@ -28,18 +28,15 @@ type launchSession struct {
 const (
 	// epochIdleTimeout stands in for "no request timeout". Epoch interruption always needs a deadline, and wasmtime applies the deadline immediately when none is set.
 	epochIdleTimeout = 24 * time.Hour
-
 	// millicoresPerCPU converts the configured CPU quota into GOMAXPROCS.
-	millicoresPerCPU = 1000
+	millicoresPerCPU = 1_000
 )
 
 var (
 	// errAppStart reports that the runner could not execute an app or its namespace helper.
 	errAppStart = errors.New("runner could not start the app")
-
 	// errNamespaceSetup reports that the namespace helper failed before it ran the app.
 	errNamespaceSetup = errors.New("namespace helper failed")
-
 	// errEpochMismatch reports a cwasm whose epoch instrumentation disagrees with the recorded artifact or the launch flags.
 	errEpochMismatch = errors.New("cwasm epoch setting does not match the host")
 )
@@ -159,7 +156,7 @@ func (s *supervisor) appArgs(a *app, source string) (args, env []string, err err
 }
 
 // launchOutput builds the writers shared by the port finder, the supervisor log and the app's own log.
-func (s *supervisor) launchOutput(a *app) (*portFinder, *logRing, io.Writer) {
+func (*supervisor) launchOutput(a *app) (*portFinder, *logRing, io.Writer) {
 	finder := newPortFinder()
 	logging := log.New(os.Stderr, "["+a.name+"] ", 0).Writer()
 	recent := newLogRing()
@@ -464,7 +461,6 @@ func (s *supervisor) launch(a *app, source string) error {
 	if !errors.Is(err, errEpochMismatch) {
 		return err
 	}
-
 	// The failed attempt already scheduled its own restart; the corrected retry replaces it.
 	s.cancelRestart(a)
 

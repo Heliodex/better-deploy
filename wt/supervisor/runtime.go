@@ -40,7 +40,6 @@ const (
 	serveAddr = "127.0.0.1:0"
 	serveAddressPrefix = "Serving HTTP on http://127.0.0.1:"
 	maxPortLineBytes = 8 << 10
-
 	// maxLaunchLogBytes caps how much of a wasmtime process's output is kept for failed-launch errors.
 	maxLaunchLogBytes = 8 << 10
 )
@@ -99,7 +98,7 @@ func parseServePort(line string) (int, bool) {
 	portText, _, _ := strings.Cut(rest, "/")
 	port, err := strconv.Atoi(strings.TrimSpace(portText))
 
-	if err != nil || port < 1 || port > 65535 {
+	if err != nil || port < 1 || port > 65_535 {
 		return 0, false
 	}
 
@@ -130,20 +129,20 @@ func (s *portScanner) scan(data []byte) int {
 	return 0
 }
 
-func (p *portFinder) Write(data []byte) (int, error) {
-	p.mu.Lock()
+func (f *portFinder) Write(data []byte) (int, error) {
+	f.mu.Lock()
 
-	defer p.mu.Unlock()
+	defer f.mu.Unlock()
 
-	if p.found {
+	if f.found {
 		return len(data), nil
 	}
 
-	if port := p.scanner.scan(data); port != 0 {
-		p.found = true
-		p.scanner.pending = nil
+	if port := f.scanner.scan(data); port != 0 {
+		f.found = true
+		f.scanner.pending = nil
 
-		p.port <- port
+		f.port <- port
 	}
 
 	return len(data), nil

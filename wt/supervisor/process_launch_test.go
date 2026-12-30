@@ -21,18 +21,23 @@ func TestEpochMismatch(t *testing.T) {
 		epoch, ok bool
 	}{
 		{
-			"needs epoch",
-			"Caused by:\n    Module was compiled with epoch interruption but it is not enabled for the host",
-			true,
-			true,
+			name: "needs epoch",
+			output: "Caused by:\n    Module was compiled with epoch interruption but it is not enabled for the host",
+			epoch: true,
+			ok: true,
 		},
 		{
-			"needs no epoch",
-			"Caused by:\n    Module was compiled without epoch interruption but it is enabled for the host",
-			false,
-			true,
+			name: "needs no epoch",
+			output: "Caused by:\n    Module was compiled without epoch interruption but it is enabled for the host",
+			epoch: false,
+			ok: true,
 		},
-		{"unrelated", "wasmtime exited before it reported a serve address", false, false},
+		{
+			name: "unrelated",
+			output: "wasmtime exited before it reported a serve address",
+			epoch: false,
+			ok: false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if epoch, ok := epochMismatch(tc.output); ok != tc.ok || epoch != tc.epoch {

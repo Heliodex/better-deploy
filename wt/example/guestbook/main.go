@@ -10,7 +10,8 @@ import (
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/app"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+
 	"wt.example/guestbook/contract"
 )
 
@@ -43,7 +44,7 @@ func handleCreateMessage(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC().Format(app.TimestampFormat),
 	}
 
-	if _, err := store.Exec(r.Context(), `insert into messages (id, name, body, created_at) values (?, ?, ?, ?)`, item.ID, item.Name, item.Body, item.CreatedAt); err != nil {
+	if _, err := store.Exec(r.Context(), "insert into messages (id, name, body, created_at) values (?, ?, ?, ?)", item.ID, item.Name, item.Body, item.CreatedAt); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -124,7 +125,7 @@ func handleReact(w http.ResponseWriter, r *http.Request) {
 	err := store.WithTx(r.Context(), func(tx *storage.Tx) error {
 		var exists int64
 
-		if err := tx.QueryRow(r.Context(), `select count(*) from messages where id = ?`, id).Scan(&exists); err != nil {
+		if err := tx.QueryRow(r.Context(), "select count(*) from messages where id = ?", id).Scan(&exists); err != nil {
 			return err
 		}
 
@@ -137,7 +138,7 @@ func handleReact(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		return tx.QueryRow(r.Context(), `select count from reactions where message_id = ? and reaction = ?`, id, reaction).Scan(&count)
+		return tx.QueryRow(r.Context(), "select count from reactions where message_id = ? and reaction = ?", id, reaction).Scan(&count)
 	})
 	if errors.Is(err, errMessageNotFound) {
 		app.WriteError(w, http.StatusNotFound, "message not found")
@@ -179,28 +180,28 @@ func seed(ctx context.Context) error {
 			reactions map[string]int64
 		}{
 			{
-				"ada",
-				"Ada",
-				"The component model finally makes this feel like one platform.",
-				map[string]int64{reactionRocket: 3, reactionHeart: 2},
+				id: "ada",
+				name: "Ada",
+				body: "The component model finally makes this feel like one platform.",
+				reactions: map[string]int64{reactionRocket: 3, reactionHeart: 2},
 			},
 			{
-				"grace",
-				"Grace",
-				"Static pages, a live Go API, one .wasm. That is a very tidy stack.",
-				map[string]int64{reactionRocket: 2, reactionBrain: 3},
+				id: "grace",
+				name: "Grace",
+				body: "Static pages, a live Go API, one .wasm. That is a very tidy stack.",
+				reactions: map[string]int64{reactionRocket: 2, reactionBrain: 3},
 			},
 			{
-				"linus",
-				"Linus",
-				"I came for the demo and stayed for the SQLite.",
-				map[string]int64{reactionEyes: 1, reactionHeart: 1},
+				id: "linus",
+				name: "Linus",
+				body: "I came for the demo and stayed for the SQLite.",
+				reactions: map[string]int64{reactionEyes: 1, reactionHeart: 1},
 			},
 			{
-				"margaret",
-				"Margaret",
-				"Shipping a SvelteKit page inside a Wasm component is delightfully strange.",
-				map[string]int64{reactionBrain: 2, reactionRocket: 4},
+				id: "margaret",
+				name: "Margaret",
+				body: "Shipping a SvelteKit page inside a Wasm component is delightfully strange.",
+				reactions: map[string]int64{reactionBrain: 2, reactionRocket: 4},
 			},
 		}
 		statements := make([]storage.Statement, 0, 16)
@@ -208,13 +209,13 @@ func seed(ctx context.Context) error {
 		for i, seed := range seeds {
 			createdAt := now.Add(-time.Duration(i*3+1) * time.Hour).Format(app.TimestampFormat)
 			statements = append(statements, storage.Statement{
-				SQL: `insert or ignore into messages (id, name, body, created_at) values (?, ?, ?, ?)`,
+				SQL: "insert or ignore into messages (id, name, body, created_at) values (?, ?, ?, ?)",
 				Args: []any{seed.id, seed.name, seed.body, createdAt},
 			})
 
 			for reaction, count := range seed.reactions {
 				statements = append(statements, storage.Statement{
-					SQL: `insert or ignore into reactions (message_id, reaction, count) values (?, ?, ?)`,
+					SQL: "insert or ignore into reactions (message_id, reaction, count) values (?, ?, ?)",
 					Args: []any{seed.id, reaction, count},
 				})
 			}
@@ -253,7 +254,7 @@ func migrate(ctx context.Context) error {
 			primary key (message_id, reaction)
 		)`,
 	}, storage.Statement{
-		SQL: `create index if not exists messages_created_idx on messages(created_at)`,
+		SQL: "create index if not exists messages_created_idx on messages(created_at)",
 	}); err != nil {
 		return err
 	}

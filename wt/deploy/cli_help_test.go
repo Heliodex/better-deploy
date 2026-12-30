@@ -108,10 +108,13 @@ func TestHelpShowsFlagsAndExamples(t *testing.T) {
 	tests := []struct {
 		args, fragments []string
 	}{
-		{[]string{"logs"}, []string{"--follow", "--tail N", "wt logs notes --follow"}},
 		{
-			[]string{"deploy"},
-			[]string{
+			args: []string{"logs"},
+			fragments: []string{"--follow", "--tail N", "wt logs notes --follow"},
+		},
+		{
+			args: []string{"deploy"},
+			fragments: []string{
 				"--profile NAME",
 				"--app-domain DOMAIN",
 				"--skip-route-check",
@@ -120,16 +123,25 @@ func TestHelpShowsFlagsAndExamples(t *testing.T) {
 			},
 		},
 		{
-			[]string{"jobs", "enqueue"},
-			[]string{"--max-attempts N", "--idempotency-key KEY", "wt jobs ticker enqueue"},
+			args: []string{"jobs", "enqueue"},
+			fragments: []string{"--max-attempts N", "--idempotency-key KEY", "wt jobs ticker enqueue"},
 		},
-		{[]string{"secrets", "set"}, []string{"--file PATH", "stdin"}},
-		{[]string{"build"}, []string{"--out FILE", "wt bundle [flags]"}},
 		{
-			[]string{"auth", "login"},
-			[]string{"--profile NAME", "--app-domain DOMAIN", "wt auth login --profile remote"},
+			args: []string{"secrets", "set"},
+			fragments: []string{"--file PATH", "stdin"},
 		},
-		{[]string{"auth"}, []string{"use", "Profiles keep local and remote hosts"}},
+		{
+			args: []string{"build"},
+			fragments: []string{"--out FILE", "wt bundle [flags]"},
+		},
+		{
+			args: []string{"auth", "login"},
+			fragments: []string{"--profile NAME", "--app-domain DOMAIN", "wt auth login --profile remote"},
+		},
+		{
+			args: []string{"auth"},
+			fragments: []string{"use", "Profiles keep local and remote hosts"},
+		},
 	}
 
 	for _, test := range tests {

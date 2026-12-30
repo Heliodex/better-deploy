@@ -19,9 +19,24 @@ func TestSeedOnce(t *testing.T) {
 		seeded, rows int64
 		wantSeed bool
 	}{
-		{"empty table seeds", 0, 0, true},
-		{"existing rows only mark seeded", 0, 3, false},
-		{"seeded marker skips everything", 1, 0, false},
+		{
+			name: "empty table seeds",
+			seeded: 0,
+			rows: 0,
+			wantSeed: true,
+		},
+		{
+			name: "existing rows only mark seeded",
+			seeded: 0,
+			rows: 3,
+			wantSeed: false,
+		},
+		{
+			name: "seeded marker skips everything",
+			seeded: 1,
+			rows: 0,
+			wantSeed: false,
+		},
 	}
 
 	for _, tc := range cases {

@@ -190,7 +190,7 @@ func normaliseDevConfig(dev *appDevConfig) error {
 		return err
 	}
 
-	if dev.Port < 0 || dev.Port > 65535 {
+	if dev.Port < 0 || dev.Port > 65_535 {
 		return errors.New("dev.port must be between 1 and 65535, or 0 for a free port")
 	}
 

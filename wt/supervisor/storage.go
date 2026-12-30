@@ -48,7 +48,6 @@ type (
 		dbs map[string]*sql.DB
 		// readDBs are query-only pools. They let /v1/query run without any write capability, even a mistaken one.
 		readDBs map[string]*sql.DB
-
 		// tempDir is the process-wide SQLite temp directory; tempBudget is its byte budget, zero for unlimited.
 		// tempOver is set by the monitor and rejects new storage requests until usage falls back under the budget.
 		tempDir string
@@ -119,9 +118,9 @@ const (
 	storageBodyTimeout = 10 * time.Second
 	storageResponseTimeout = 30 * time.Second
 	// storagePageSize is SQLite's default page size for a new database. Per-app max_page_count is derived from it.
-	storagePageSize = 4096
+	storagePageSize = 4_096
 	// storageWALAutoCheckpoint checkpoints the WAL after this many pages, keeping the WAL near 4 MiB between checkpoints.
-	storageWALAutoCheckpoint = 1000
+	storageWALAutoCheckpoint = 1_000
 	// journalSizeLimit bounds the WAL after a checkpoint. It is capped at 64 MiB and scaled down for small quotas.
 	defaultJournalSizeLimit = 64 << 20
 	minJournalSizeLimit = 256 << 10

@@ -26,56 +26,56 @@ func TestAppStatusLocked(t *testing.T) {
 		want string
 	}{
 		{
-			"retired",
-			&app{
+			name: "retired",
+			app: &app{
 				retired: true,
 			},
-			"stopped",
+			want: "stopped",
 		},
 		{
-			"starting",
-			&app{
+			name: "starting",
+			app: &app{
 				starting: true,
 			},
-			"restarting",
+			want: "restarting",
 		},
 		{
-			"waiting to restart",
-			&app{
+			name: "waiting to restart",
+			app: &app{
 				timer: timer,
 			},
-			"restarting",
+			want: "restarting",
 		},
 		{
-			"healthy",
-			&app{
+			name: "healthy",
+			app: &app{
 				cmd: &exec.Cmd{},
 				healthOK: true,
 				ready: true,
 			},
-			"running",
+			want: "running",
 		},
 		{
-			"unready",
-			&app{
+			name: "unready",
+			app: &app{
 				cmd: &exec.Cmd{},
 				healthOK: true,
 			},
-			"unhealthy",
+			want: "unhealthy",
 		},
 		{
-			"unhealthy",
-			&app{
+			name: "unhealthy",
+			app: &app{
 				cmd: &exec.Cmd{},
 			},
-			"unhealthy",
+			want: "unhealthy",
 		},
 		{
-			"exited",
-			&app{
+			name: "exited",
+			app: &app{
 				exited: true,
 			},
-			"stopped",
+			want: "stopped",
 		},
 	}
 

@@ -110,7 +110,7 @@ func writeTestJSON(t *testing.T, w http.ResponseWriter, value any) {
 func newProviderFixture(t *testing.T) *providerFixture {
 	t.Helper()
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := rsa.GenerateKey(rand.Reader, 2_048)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func newProviderFixture(t *testing.T) *providerFixture {
 
 			writeTestJSON(t, w, map[string]any{
 				"access_token": "access",
-				"expires_in": 3600,
+				"expires_in": 3_600,
 				"id_token": token,
 				"token_type": "Bearer",
 			})
@@ -253,7 +253,7 @@ func TestExchange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if tokens.AccessToken != "access" || tokens.IDToken == "" || tokens.ExpiresIn != 3600 {
+	if tokens.AccessToken != "access" || tokens.IDToken == "" || tokens.ExpiresIn != 3_600 {
 		t.Errorf("tokens = %+v", tokens)
 	}
 
@@ -329,7 +329,7 @@ func TestVerifyIDTokenAndUserinfo(t *testing.T) {
 		t.Error("expired token was accepted")
 	}
 
-	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2_048)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestVerifyIDTokenAndUserinfo(t *testing.T) {
 		t.Error("token with a bad signature was accepted")
 	}
 
-	rotatedKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	rotatedKey, err := rsa.GenerateKey(rand.Reader, 2_048)
 	if err != nil {
 		t.Fatal(err)
 	}

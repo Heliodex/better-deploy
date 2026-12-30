@@ -71,12 +71,12 @@ func blobSignature(secret, method, app, digest string, expires, maxBytes int64, 
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func (b *blobStore) appDir(app string) string {
-	return filepath.Join(b.dir, app)
+func (s *blobStore) appDir(app string) string {
+	return filepath.Join(s.dir, app)
 }
 
-func (b *blobStore) openMeta(app, digest string) (blobInfo, error) {
-	data, err := os.ReadFile(filepath.Join(b.appDir(app), digest+".json"))
+func (s *blobStore) openMeta(app, digest string) (blobInfo, error) {
+	data, err := os.ReadFile(filepath.Join(s.appDir(app), digest+".json"))
 	if err != nil {
 		return blobInfo{}, err
 	}
@@ -91,25 +91,25 @@ func (b *blobStore) openMeta(app, digest string) (blobInfo, error) {
 }
 
 // secretFor derives one app's signing key from the supervisor secret, so an app cannot sign for another app.
-func (b *blobStore) secretFor(app string) string {
-	mac := hmac.New(sha256.New, b.secret)
+func (s *blobStore) secretFor(app string) string {
+	mac := hmac.New(sha256.New, s.secret)
 	_, _ = mac.Write([]byte(app))
 
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // sign derives the app's key and signs one blob action.
-func (b *blobStore) sign(method, app, digest string, expires time.Time, maxBytes int64, contentType string) (string, error) {
-	if b == nil {
+func (s *blobStore) sign(method, app, digest string, expires time.Time, maxBytes int64, contentType string) (string, error) {
+	if s == nil {
 		return "", errBlobStoreEmpty
 	}
 
-	return blobSignature(b.secretFor(app), method, app, digest, expires.Unix(), maxBytes, contentType), nil
+	return blobSignature(s.secretFor(app), method, app, digest, expires.Unix(), maxBytes, contentType), nil
 }
 
 // downloadURL returns a same-origin signed URL for one stored blob.
-func (b *blobStore) downloadURL(app, digest string, expires time.Time) (string, error) {
-	signature, err := b.sign("download", app, digest, expires, 0, "")
+func (s *blobStore) downloadURL(app, digest string, expires time.Time) (string, error) {
+	signature, err := s.sign("download", app, digest, expires, 0, "")
 	if err != nil {
 		return "", err
 	}
@@ -118,8 +118,8 @@ func (b *blobStore) downloadURL(app, digest string, expires time.Time) (string, 
 }
 
 // store streams src into a temporary file, hashes it and moves it under its digest. It never trusts a client digest.
-func (b *blobStore) store(app, contentType string, src io.Reader, maxBytes int64) (blobInfo, bool, error) {
-	if b == nil {
+func (s *blobStore) store(app, contentType string, src io.Reader, maxBytes int64) (blobInfo, bool, error) {
+	if s == nil {
 		return blobInfo{}, false, errBlobStoreEmpty
 	}
 
@@ -127,7 +127,7 @@ func (b *blobStore) store(app, contentType string, src io.Reader, maxBytes int64
 		return blobInfo{}, false, errBlobInvalid
 	}
 
-	appDir := b.appDir(app)
+	appDir := s.appDir(app)
 	content := newContentStore(appDir, filepath.Join(appDir, ".tmp"))
 
 	digest, written, created, tooLarge, err := content.putReader(src, maxBytes)
@@ -140,7 +140,7 @@ func (b *blobStore) store(app, contentType string, src io.Reader, maxBytes int64
 	}
 
 	if !created {
-		meta, _ := b.openMeta(app, digest)
+		meta, _ := s.openMeta(app, digest)
 		meta.Digest = digest
 		meta.Size = written
 
@@ -284,17 +284,17 @@ func validBlobDigest(digest string) bool {
 }
 
 // open returns the blob body and metadata, falling back to file details when the sidecar is missing.
-func (b *blobStore) open(app, digest string) (*os.File, blobInfo, error) {
+func (s *blobStore) open(app, digest string) (*os.File, blobInfo, error) {
 	if !validBlobDigest(digest) {
 		return nil, blobInfo{}, errBlobNotFound
 	}
 
-	file, err := os.Open(filepath.Join(b.appDir(app), digest))
+	file, err := os.Open(filepath.Join(s.appDir(app), digest))
 	if err != nil {
 		return nil, blobInfo{}, errBlobNotFound
 	}
 
-	info, err := b.openMeta(app, digest)
+	info, err := s.openMeta(app, digest)
 	if err != nil {
 		info = blobInfo{
 			Digest: digest,
@@ -311,12 +311,12 @@ func (b *blobStore) open(app, digest string) (*os.File, blobInfo, error) {
 }
 
 // list returns every blob for an app, including ones whose metadata sidecar is missing.
-func (b *blobStore) list(app string) ([]blobInfo, error) {
-	if b == nil {
+func (s *blobStore) list(app string) ([]blobInfo, error) {
+	if s == nil {
 		return nil, errBlobStoreEmpty
 	}
 
-	entries, err := os.ReadDir(b.appDir(app))
+	entries, err := os.ReadDir(s.appDir(app))
 	if os.IsNotExist(err) {
 		return []blobInfo{}, nil
 	}
@@ -336,7 +336,7 @@ func (b *blobStore) list(app string) ([]blobInfo, error) {
 	out := make([]blobInfo, 0, len(digests))
 
 	for digest := range digests {
-		file, info, err := b.open(app, digest)
+		file, info, err := s.open(app, digest)
 		if err != nil {
 			continue
 		}
@@ -358,12 +358,12 @@ func (b *blobStore) list(app string) ([]blobInfo, error) {
 }
 
 // remove deletes a blob and its metadata, reporting a missing blob as not found.
-func (b *blobStore) remove(app, digest string) error {
+func (s *blobStore) remove(app, digest string) error {
 	if !validBlobDigest(digest) {
 		return errBlobNotFound
 	}
 
-	if err := os.Remove(filepath.Join(b.appDir(app), digest)); err != nil {
+	if err := os.Remove(filepath.Join(s.appDir(app), digest)); err != nil {
 		if os.IsNotExist(err) {
 			return errBlobNotFound
 		}
@@ -371,14 +371,14 @@ func (b *blobStore) remove(app, digest string) error {
 		return err
 	}
 
-	_ = os.Remove(filepath.Join(b.appDir(app), digest+".json"))
+	_ = os.Remove(filepath.Join(s.appDir(app), digest+".json"))
 
 	return nil
 }
 
 // gc removes blobs older than cutoff that are not in keep and returns their digests. With dryRun it only lists them. The caller is responsible for protecting referenced digests.
-func (b *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}, dryRun bool) ([]string, error) {
-	infos, err := b.list(app)
+func (s *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}, dryRun bool) ([]string, error) {
+	infos, err := s.list(app)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +391,7 @@ func (b *blobStore) gc(app string, cutoff time.Time, keep map[string]struct{}, d
 		}
 
 		if !dryRun {
-			err := b.remove(app, info.Digest)
+			err := s.remove(app, info.Digest)
 			if errors.Is(err, errBlobNotFound) {
 				continue
 			}

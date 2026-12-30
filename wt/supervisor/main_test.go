@@ -75,8 +75,14 @@ func TestExtractTarGzRejectsOverflowingSize(t *testing.T) {
 		name string
 		size int64
 	}{
-		{"small", 1},
-		{"huge", math.MaxInt64},
+		{
+			name: "small",
+			size: 1,
+		},
+		{
+			name: "huge",
+			size: math.MaxInt64,
+		},
 	} {
 		if err := tw.WriteHeader(&tar.Header{
 			Name: entry.name,
@@ -117,9 +123,30 @@ func TestFormatAccessLog(t *testing.T) {
 		elapsed time.Duration
 		uri, requestID, want string
 	}{
-		{"GET", 200, 1500 * time.Microsecond, "/hello?x=1", "", "GET 200 1.5ms /hello?x=1"},
-		{"POST", 201, 2500 * time.Millisecond, "/notes", "req-1", "POST 201 2.50s /notes request=req-1"},
-		{"GET", 404, 719 * time.Microsecond, "/missing", "", "GET 404 719µs /missing"},
+		{
+			method: "GET",
+			status: 200,
+			elapsed: 1_500 * time.Microsecond,
+			uri: "/hello?x=1",
+			requestID: "",
+			want: "GET 200 1.5ms /hello?x=1",
+		},
+		{
+			method: "POST",
+			status: 201,
+			elapsed: 2_500 * time.Millisecond,
+			uri: "/notes",
+			requestID: "req-1",
+			want: "POST 201 2.50s /notes request=req-1",
+		},
+		{
+			method: "GET",
+			status: 404,
+			elapsed: 719 * time.Microsecond,
+			uri: "/missing",
+			requestID: "",
+			want: "GET 404 719µs /missing",
+		},
 	}
 
 	for _, tc := range cases {
@@ -134,9 +161,18 @@ func TestFormatProxyDuration(t *testing.T) {
 		elapsed time.Duration
 		want string
 	}{
-		{500 * time.Microsecond, "500µs"},
-		{1500 * time.Microsecond, "1.5ms"},
-		{2500 * time.Millisecond, "2.50s"},
+		{
+			elapsed: 500 * time.Microsecond,
+			want: "500µs",
+		},
+		{
+			elapsed: 1_500 * time.Microsecond,
+			want: "1.5ms",
+		},
+		{
+			elapsed: 2_500 * time.Millisecond,
+			want: "2.50s",
+		},
 	}
 
 	for _, tc := range cases {
@@ -359,7 +395,7 @@ func TestHandlerLetsAppHostsOwnAdminPaths(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "app /admin/" {
-		t.Errorf("app host admin path = %d %q, want 200 \"app /admin/\"", rec.Code, rec.Body.String())
+		t.Errorf(`app host admin path = %d %q, want 200 "app /admin/"`, rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
@@ -369,7 +405,7 @@ func TestHandlerLetsAppHostsOwnAdminPaths(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "ok\n" {
-		t.Errorf("non-app healthz = %d %q, want 200 \"ok\\n\"", rec.Code, rec.Body.String())
+		t.Errorf(`non-app healthz = %d %q, want 200 "ok\n"`, rec.Code, rec.Body.String())
 	}
 }
 

@@ -121,7 +121,7 @@ func TestDeploymentHistoryKeepsSecretReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(retained), `secret://API_KEY`) {
+	if !strings.Contains(string(retained), "secret://API_KEY") {
 		t.Errorf("retained app.json lost the reference: %s", retained)
 	}
 
@@ -363,10 +363,22 @@ func TestSecretAPIValidatesInput(t *testing.T) {
 	cases := []struct {
 		body, key string
 	}{
-		{`{"value":"x"}`, "1BAD"},
-		{`{}`, "GOOD_KEY"},
-		{`{"value":"a\u0000b"}`, "GOOD_KEY"},
-		{`{"value":"` + strings.Repeat("x", maxSecretBodyBytes) + `"}`, "GOOD_KEY"},
+		{
+			body: `{"value":"x"}`,
+			key: "1BAD",
+		},
+		{
+			body: "{}",
+			key: "GOOD_KEY",
+		},
+		{
+			body: `{"value":"a\u0000b"}`,
+			key: "GOOD_KEY",
+		},
+		{
+			body: `{"value":"` + strings.Repeat("x", maxSecretBodyBytes) + `"}`,
+			key: "GOOD_KEY",
+		},
 	}
 
 	for _, tc := range cases {

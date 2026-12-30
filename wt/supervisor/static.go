@@ -251,8 +251,14 @@ func staticVariant(dir, requestPath, acceptEncoding string) (path, original, enc
 	for _, sidecar := range []struct {
 		encoding, suffix string
 	}{
-		{"br", ".br"},
-		{"gzip", ".gz"},
+		{
+			encoding: "br",
+			suffix: ".br",
+		},
+		{
+			encoding: "gzip",
+			suffix: ".gz",
+		},
 	} {
 		candidate := original + sidecar.suffix
 
@@ -353,7 +359,6 @@ func (a *app) serveStaticPageResponse(res *http.Response) (bool, error) {
 		if header == "" {
 			return false, nil
 		}
-
 		// A named page that does not exist is a 404 rather than a component error, so a catch-all handler can name the request path directly.
 		notFoundStaticPage(res)
 

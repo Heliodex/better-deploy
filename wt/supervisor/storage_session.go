@@ -223,11 +223,11 @@ func (s *storageServer) reserveSession(ctx context.Context, w http.ResponseWrite
 }
 
 // changes builds change-log entries for the writes recorded during the session.
-func (session *storageSession) changes() []storageChange {
-	out := make([]storageChange, 0, len(session.writes))
+func (s *storageSession) changes() []storageChange {
+	out := make([]storageChange, 0, len(s.writes))
 
-	for _, write := range session.writes {
-		out = append(out, write.run.change(write.statement, write.requestID, session.collector))
+	for _, write := range s.writes {
+		out = append(out, write.run.change(write.statement, write.requestID, s.collector))
 	}
 
 	return out
@@ -393,7 +393,6 @@ func (s *storageServer) pauseSessions(app string) func() {
 	s.sessionsPaused[app]++
 
 	s.sessionMu.Unlock()
-
 	// Closing the open sessions first frees the write lock that a session being opened may be waiting for.
 	s.closeSessions(app)
 	s.sessionMu.Lock()
@@ -476,9 +475,9 @@ func (s *storageServer) withSession(id, app string, fn func(*storageSession) err
 }
 
 // record keeps a write for the change log until commit, within a fixed amount of memory however long the session lives.
-func (session *storageSession) record(statement storageStatement, requestID string, run storageRun) {
-	if session.logFull {
-		last := &session.writes[len(session.writes)-1].run
+func (s *storageSession) record(statement storageStatement, requestID string, run storageRun) {
+	if s.logFull {
+		last := &s.writes[len(s.writes)-1].run
 		last.affected += run.affected
 		last.end = run.end
 		last.omitted += run.omitted
@@ -497,15 +496,15 @@ func (session *storageSession) record(statement storageStatement, requestID stri
 		size = len(statement.SQL) + storageWriteOverhead
 	}
 
-	if session.writeBytes+size > maxChangeLogBytes {
-		session.logFull = true
+	if s.writeBytes+size > maxChangeLogBytes {
+		s.logFull = true
 		statement = storageStatement{
 			SQL: "-- later statements omitted: session is too large",
 		}
 	}
 
-	session.writeBytes += size
-	session.writes = append(session.writes, storageSessionWrite{
+	s.writeBytes += size
+	s.writes = append(s.writes, storageSessionWrite{
 		statement: statement,
 		requestID: requestID,
 		run: run,

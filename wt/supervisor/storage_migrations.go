@@ -36,7 +36,7 @@ const (
 
 // ensureStorageMigrationsTable creates the reserved bookkeeping table inside the migration transaction, before any app statement runs.
 func ensureStorageMigrationsTable(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `create table if not exists wt_migrations (version integer primary key, checksum text not null, applied_at text not null)`)
+	_, err := tx.ExecContext(ctx, "create table if not exists wt_migrations (version integer primary key, checksum text not null, applied_at text not null)")
 
 	return err
 }

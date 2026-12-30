@@ -65,11 +65,7 @@ func (i authIdentity) canPerformAppAction(r *http.Request, action string) bool {
 
 	switch {
 	case action == "", action == "deployments", strings.HasPrefix(action, "deployments/"), strings.HasPrefix(action, "rollback/"):
-		if r.URL.Query().Get("backup") != "" {
-			return false
-		}
-
-		return true
+		return !(r.URL.Query().Get("backup") != "")
 	case action == "restart", action == "stop", action == "start", action == "maintenance", action == "jobs", strings.HasPrefix(action, "jobs/"), action == "validate":
 		return true
 	}

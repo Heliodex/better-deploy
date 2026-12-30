@@ -90,8 +90,14 @@ func (m *egressManager) dropRetired() {
 		name string
 		run egressRun
 	}{
-		{egressChain + egressRetired, m.run4},
-		{egressChain6 + egressRetired, m.run6},
+		{
+			name: egressChain + egressRetired,
+			run: m.run4,
+		},
+		{
+			name: egressChain6 + egressRetired,
+			run: m.run6,
+		},
 	} {
 		_ = chain.run("-w", "-D", "OUTPUT", "-j", chain.name)
 		_ = chain.run("-w", "-F", chain.name)
@@ -123,8 +129,16 @@ func (m *egressManager) shutdown() error {
 		run egressRun
 		ready *bool
 	}{
-		{egressChain, m.run4, &m.chainReady},
-		{egressChain6, m.run6, &m.chain6},
+		{
+			name: egressChain,
+			run: m.run4,
+			ready: &m.chainReady,
+		},
+		{
+			name: egressChain6,
+			run: m.run6,
+			ready: &m.chain6,
+		},
 	} {
 		if !*chain.ready {
 			continue
@@ -442,10 +456,20 @@ func (m *egressManager) adopt(launches []egressLaunch) error {
 
 	defer m.mu.Unlock()
 
-	families := []family{{egressChain, m.run4, &m.chainReady}}
+	families := []family{
+		{
+			name: egressChain,
+			run: m.run4,
+			ready: &m.chainReady,
+		},
+	}
 
 	if m.ipv6 {
-		families = append(families, family{egressChain6, m.run6, &m.chain6})
+		families = append(families, family{
+			name: egressChain6,
+			run: m.run6,
+			ready: &m.chain6,
+		})
 	}
 
 	for _, chain := range families {

@@ -31,7 +31,6 @@ type (
 	backupManager struct {
 		dir, dataDir string
 		storage *storageServer
-
 		// Each app has its own mutex, so a large /data archive, export or restore for one app does not block another app's backups.
 		locks appLocks
 	}
@@ -102,7 +101,6 @@ const (
 	backupWorkers = 2
 	// backupCheckTimeout bounds the integrity check on a snapshot before it is restored. It is longer than the query timeout because quick_check reads the whole database.
 	backupCheckTimeout = 30 * time.Second
-
 	// backupTimeLayout names each snapshot by the UTC instant it was taken, so the name alone survives a missing or odd modification time.
 	backupTimeLayout = "20060102T150405.000000000Z"
 )
@@ -226,25 +224,25 @@ func (m *backupManager) create(ctx context.Context, app string) (backupInfo, err
 	return m.createLocked(ctx, app, backupKindManual)
 }
 
-func (b backupSettings) interval() (time.Duration, error) {
-	every, err := time.ParseDuration(b.Every)
+func (s backupSettings) interval() (time.Duration, error) {
+	every, err := time.ParseDuration(s.Every)
 	if err != nil {
-		return 0, fmt.Errorf("every %q: use a duration such as 6h or 24h", b.Every)
+		return 0, fmt.Errorf("every %q: use a duration such as 6h or 24h", s.Every)
 	}
 
 	if every < minBackupEvery || every > maxBackupEvery {
-		return 0, fmt.Errorf("every %q must be between %s and %s", b.Every, minBackupEvery, maxBackupEvery)
+		return 0, fmt.Errorf("every %q must be between %s and %s", s.Every, minBackupEvery, maxBackupEvery)
 	}
 
 	return every, nil
 }
 
-func (b backupSettings) validate() error {
-	if _, err := b.interval(); err != nil {
+func (s backupSettings) validate() error {
+	if _, err := s.interval(); err != nil {
 		return err
 	}
 
-	if b.Keep < minBackupKeep || b.Keep > maxBackupKeep {
+	if s.Keep < minBackupKeep || s.Keep > maxBackupKeep {
 		return fmt.Errorf("keep must be between %d and %d", minBackupKeep, maxBackupKeep)
 	}
 

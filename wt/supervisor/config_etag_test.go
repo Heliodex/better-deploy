@@ -33,7 +33,7 @@ func TestWriteJSONInvalidUTF8(t *testing.T) {
 
 	writeJSON(w, http.StatusOK, map[string]string{"line": "bad \xff byte"})
 
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad \ufffd byte") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad � byte") {
 		t.Fatalf("status = %d, body = %q", w.Code, w.Body.String())
 	}
 }

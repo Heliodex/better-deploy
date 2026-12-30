@@ -85,13 +85,13 @@ func kvExpiry(now time.Time, ttlMS int64) (time.Time, error) {
 }
 
 // live reports whether the item has not expired at now. A zero expiry never expires.
-func (item kvItem) live(now time.Time) bool {
-	return item.expires.IsZero() || now.Before(item.expires)
+func (i kvItem) live(now time.Time) bool {
+	return i.expires.IsZero() || now.Before(i.expires)
 }
 
 // size is the bytes an item counts against its app's budget.
-func (item kvItem) size(key string) int {
-	return len(key) + len(item.value)
+func (i kvItem) size(key string) int {
+	return len(key) + len(i.value)
 }
 
 func (b *kvBucket) removeLocked(key string) {

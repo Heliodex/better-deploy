@@ -68,7 +68,7 @@ const (
 	identitySessionTTL = 30 * 24 * time.Hour
 	identityPasswordIter = 600_000
 	identityPasswordMin = 10
-	identityPasswordMax = 1024
+	identityPasswordMax = 1_024
 	identityEmailMax = 254
 	identityNameMax = 100
 	identityGroupMax = 32
@@ -97,7 +97,6 @@ var (
 	errIdentityEmail = errors.New("enter a valid email address")
 	errIdentityName = errors.New("enter a name")
 	errIdentityGroups = errors.New("groups are invalid")
-
 	// identityDummyHash is verified for unknown emails so a miss costs as much as a real password check.
 	identityDummyHash = sync.OnceValue(func() string {
 		hash, err := hashIdentityPassword("timing-equaliser-password")

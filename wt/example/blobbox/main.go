@@ -114,13 +114,13 @@ func (a *blobApp) migrate(ctx context.Context) error {
 	}
 
 	return a.store.Migrate(ctx, 2, storage.Statement{
-		SQL: `alter table files add column owner_id text not null default ''`,
+		SQL: "alter table files add column owner_id text not null default ''",
 	}, storage.Statement{
-		SQL: `alter table files add column owner_name text not null default ''`,
+		SQL: "alter table files add column owner_name text not null default ''",
 	})
 }
 
-func (a *blobApp) record(item fileRecord) (fileRecord, error) {
+func (*blobApp) record(item fileRecord) (fileRecord, error) {
 	link, err := app.BlobDownloadURL(item.Digest, time.Now().Add(time.Hour))
 	if err != nil {
 		return fileRecord{}, err
@@ -132,7 +132,7 @@ func (a *blobApp) record(item fileRecord) (fileRecord, error) {
 }
 
 func (a *blobApp) handleListFiles(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.store.Query(r.Context(), `select id, name, digest, size, content_type, owner_name, created_at from files order by created_at desc`)
+	rows, err := a.store.Query(r.Context(), "select id, name, digest, size, content_type, owner_name, created_at from files order by created_at desc")
 	if err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -196,7 +196,7 @@ func (a *blobApp) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 
 	var digest, ownerID string
 
-	err := a.store.QueryRow(r.Context(), `select digest, owner_id from files where id = ?`, id).Scan(&digest, &ownerID)
+	err := a.store.QueryRow(r.Context(), "select digest, owner_id from files where id = ?", id).Scan(&digest, &ownerID)
 	if errors.Is(err, storage.ErrNoRows) {
 		app.WriteError(w, http.StatusNotFound, "file not found")
 		return
@@ -212,7 +212,7 @@ func (a *blobApp) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := a.store.Exec(r.Context(), `delete from files where id = ?`, id); err != nil {
+	if _, err := a.store.Exec(r.Context(), "delete from files where id = ?", id); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -220,7 +220,7 @@ func (a *blobApp) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	// Identical uploads share one blob, so keep it while any other file still uses it.
 	var remaining int
 
-	err = a.store.QueryRow(r.Context(), `select count(*) from files where digest = ?`, digest).Scan(&remaining)
+	err = a.store.QueryRow(r.Context(), "select count(*) from files where digest = ?", digest).Scan(&remaining)
 	if err != nil {
 		app.Errorf("count files using blob %s: %v", digest, err)
 	}
@@ -305,7 +305,7 @@ func (a *blobApp) handleCreateFile(w http.ResponseWriter, r *http.Request) {
 		CreatedAt: time.Now().UTC().Format(app.TimestampFormat),
 	}
 
-	if _, err := a.store.Exec(r.Context(), `insert into files (id, name, digest, size, content_type, owner_id, owner_name, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)`, item.ID, item.Name, item.Digest, item.Size, item.ContentType, user.ID, user.Name, item.CreatedAt); err != nil {
+	if _, err := a.store.Exec(r.Context(), "insert into files (id, name, digest, size, content_type, owner_id, owner_name, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)", item.ID, item.Name, item.Digest, item.Size, item.ContentType, user.ID, user.Name, item.CreatedAt); err != nil {
 		app.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -319,7 +319,7 @@ func (a *blobApp) handleCreateFile(w http.ResponseWriter, r *http.Request) {
 	app.WriteJSON(w, http.StatusCreated, item)
 }
 
-func (a *blobApp) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
+func (*blobApp) handleCreateUpload(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireUser(w, r); !ok {
 		return
 	}

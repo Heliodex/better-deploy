@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
+	"modernc.org/sqlite/lib"
 )
 
 type (
@@ -66,7 +66,7 @@ const (
 	changeLogName = "changes.log"
 	defaultChangeLimit = 200
 	maxChangeEntrySize = 256 << 10
-	maxChangeLimit = 1000
+	maxChangeLimit = 1_000
 	maxChangeLogBytes = 1 << 20
 	maxCollectedChanges = 500
 	maxCollectedRowBytes = 256 << 10

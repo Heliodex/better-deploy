@@ -105,7 +105,7 @@ func (s *storageServer) databaseRows(ctx context.Context, app, table string, lim
 	err := s.withConn(ctx, app, func(conn *sql.Conn) error {
 		var name string
 
-		err := conn.QueryRowContext(ctx, `select name from sqlite_master where type = 'table' and name = ?`, table).Scan(&name)
+		err := conn.QueryRowContext(ctx, "select name from sqlite_master where type = 'table' and name = ?", table).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errDatabaseTableNotFound
 		}

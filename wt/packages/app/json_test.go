@@ -11,10 +11,10 @@ import (
 
 func TestJSONErrorField(t *testing.T) {
 	cases := map[string]string{
-		`field Name length: must be <= 40`: "name",
-		`field URL pattern match: must match ^https?`: "url",
+		"field Name length: must be <= 40": "name",
+		"field URL pattern match: must match ^https?": "url",
 		`field body pattern match: must match \S`: "body",
-		`json: cannot unmarshal number into Go struct field X.body of type string`: "fallback",
+		"json: cannot unmarshal number into Go struct field X.body of type string": "fallback",
 	}
 
 	for message, want := range cases {
@@ -39,7 +39,7 @@ func TestReadJSONRejectsMalformed(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	var out struct{}
-	if ReadJSON(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{`)), 1<<10, "text", &out) {
+	if ReadJSON(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{")), 1<<10, "text", &out) {
 		t.Fatal("malformed JSON was accepted")
 	}
 
@@ -63,7 +63,7 @@ func TestWriteJSONEncoding(t *testing.T) {
 
 	WriteJSON(w, http.StatusOK, map[string]string{"text": "bad \xff byte"})
 
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad \ufffd byte") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bad � byte") {
 		t.Errorf("invalid UTF-8: status = %d, body = %q", w.Code, w.Body.String())
 	}
 

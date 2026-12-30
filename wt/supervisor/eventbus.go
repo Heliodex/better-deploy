@@ -177,7 +177,6 @@ func (b *eventBus) subscribe(app, topic string, since *int64) (sub *busSubscribe
 
 	if since != nil {
 		after := *since
-
 		// A cursor ahead of the sequence is from before a supervisor restart, so it says nothing about the events since then.
 		if after > log.next {
 			gap = true

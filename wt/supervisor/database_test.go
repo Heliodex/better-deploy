@@ -253,7 +253,7 @@ func TestDatabaseRows(t *testing.T) {
 
 	resp := storageSQL(t, storage, token, "/v1/exec", map[string]any{
 		"params": []any{},
-		"sql": `create table mixed (id integer primary key, text_value text, blob_value blob)`,
+		"sql": "create table mixed (id integer primary key, text_value text, blob_value blob)",
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create mixed: %d %s", resp.StatusCode, readBody(t, resp))
@@ -263,7 +263,7 @@ func TestDatabaseRows(t *testing.T) {
 
 	resp = storageSQL(t, storage, token, "/v1/exec", map[string]any{
 		"params": []any{"hello", map[string]string{"$b64": "AAEC"}},
-		"sql": `insert into mixed (text_value, blob_value) values (?, ?)`,
+		"sql": "insert into mixed (text_value, blob_value) values (?, ?)",
 	})
 
 	if resp.StatusCode != http.StatusOK {
@@ -337,12 +337,30 @@ func TestDatabaseRowsValidation(t *testing.T) {
 		target string
 		status int
 	}{
-		{"/apps/notes/database/rows", http.StatusBadRequest},
-		{"/apps/notes/database/rows?table=missing", http.StatusNotFound},
-		{`/apps/notes/database/rows?table=items%22%3B%20drop%20table%20items`, http.StatusNotFound},
-		{"/apps/notes/database/rows?table=items&limit=0", http.StatusBadRequest},
-		{"/apps/notes/database/rows?table=items&limit=501", http.StatusBadRequest},
-		{"/apps/notes/database/rows?table=items&offset=-1", http.StatusBadRequest},
+		{
+			target: "/apps/notes/database/rows",
+			status: http.StatusBadRequest,
+		},
+		{
+			target: "/apps/notes/database/rows?table=missing",
+			status: http.StatusNotFound,
+		},
+		{
+			target: "/apps/notes/database/rows?table=items%22%3B%20drop%20table%20items",
+			status: http.StatusNotFound,
+		},
+		{
+			target: "/apps/notes/database/rows?table=items&limit=0",
+			status: http.StatusBadRequest,
+		},
+		{
+			target: "/apps/notes/database/rows?table=items&limit=501",
+			status: http.StatusBadRequest,
+		},
+		{
+			target: "/apps/notes/database/rows?table=items&offset=-1",
+			status: http.StatusBadRequest,
+		},
 	}
 
 	for _, tc := range cases {

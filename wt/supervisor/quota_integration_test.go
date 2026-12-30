@@ -15,7 +15,7 @@ import (
 func TestClearAppDataQuotaUsesAppOrAllocatedUID(t *testing.T) {
 	runner := &fakeQuotaRunner{}
 
-	uids, err := newUIDAllocator(filepath.Join(t.TempDir(), ".uids.json"), 20000)
+	uids, err := newUIDAllocator(filepath.Join(t.TempDir(), ".uids.json"), 20_000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestDataQuotaClearFailureDoesNotPanic(t *testing.T) {
 
 	s.clearAppDataQuota("demo", &app{
 		name: "demo",
-		uid: 20008,
+		uid: 20_008,
 	})
 
 	if len(runner.calls) != 1 {
@@ -90,7 +90,7 @@ func TestDataQuotaConfigPatchAppliesBeforePersist(t *testing.T) {
 	a := &app{
 		name: "demo",
 		dir: dir,
-		uid: 20006,
+		uid: 20_006,
 		cfg: cfg,
 	}
 	s.apps[a.name] = a
@@ -165,7 +165,7 @@ func TestDataQuotaConfigPatchFailureKeepsConfig(t *testing.T) {
 	a := &app{
 		name: "demo",
 		dir: dir,
-		uid: 20007,
+		uid: 20_007,
 		cfg: cfg,
 	}
 	s.apps[a.name] = a

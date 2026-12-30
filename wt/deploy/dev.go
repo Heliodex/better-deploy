@@ -159,11 +159,11 @@ func resolveDevConfig(args []string) (*devConfig, error) {
 
 	resolved := *port
 	if resolved == 0 {
-		resolved = 8080
+		resolved = 8_080
 
 		if value := strings.TrimSpace(os.Getenv("WT_DEV_PORT")); value != "" {
 			parsed, err := strconv.Atoi(value)
-			if err != nil || parsed < 1 || parsed > 65535 {
+			if err != nil || parsed < 1 || parsed > 65_535 {
 				return nil, fmt.Errorf("invalid WT_DEV_PORT %q", value)
 			}
 
@@ -176,7 +176,7 @@ func resolveDevConfig(args []string) (*devConfig, error) {
 		resolvedAdmin = resolved + 1
 	}
 
-	if resolvedAdmin < 1 || resolvedAdmin > 65535 || resolvedAdmin == resolved {
+	if resolvedAdmin < 1 || resolvedAdmin > 65_535 || resolvedAdmin == resolved {
 		return nil, errors.New("admin port must be between 1 and 65535 and differ from the app port")
 	}
 

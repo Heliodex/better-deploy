@@ -85,14 +85,14 @@ func TestExecQuotaCommandWrapsCommandAndOutput(t *testing.T) {
 	}
 }
 
-func (f *fakeQuotaRunner) run(bin string, args ...string) (string, error) {
-	f.calls = append(f.calls, quotaCall{
+func (r *fakeQuotaRunner) run(bin string, args ...string) (string, error) {
+	r.calls = append(r.calls, quotaCall{
 		bin: bin,
 		args: append([]string(nil), args...),
 	})
 
-	if f.respond != nil {
-		return f.respond(bin, args)
+	if r.respond != nil {
+		return r.respond(bin, args)
 	}
 
 	return "", nil
@@ -102,11 +102,11 @@ func TestDataQuotaApplyAndClearCommands(t *testing.T) {
 	runner := &fakeQuotaRunner{}
 	quota := newDataQuota(dataQuotaSetquota, "/srv/wt", t.TempDir(), "setquota", "findmnt", runner.run)
 
-	if err := quota.apply(20001, 256<<20, 100000); err != nil {
+	if err := quota.apply(20_001, 256<<20, 100_000); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := quota.clear(20001); err != nil {
+	if err := quota.clear(20_001); err != nil {
 		t.Fatal(err)
 	}
 
@@ -137,7 +137,7 @@ func TestDataQuotaDetectsAndCachesFilesystem(t *testing.T) {
 	quota := newDataQuota(dataQuotaSetquota, "", "/var/lib/wt", "setquota", "findmnt", runner.run)
 
 	for range 2 {
-		if err := quota.apply(20002, 64<<20, 50); err != nil {
+		if err := quota.apply(20_002, 64<<20, 50); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,7 +186,7 @@ func TestDataQuotaFilesystemDetectionErrors(t *testing.T) {
 			}
 			quota := newDataQuota(dataQuotaSetquota, "", "/var/lib/wt", "setquota", "findmnt", runner.run)
 
-			if err := quota.apply(20003, 1<<20, 1); err == nil {
+			if err := quota.apply(20_003, 1<<20, 1); err == nil {
 				t.Fatal("expected filesystem detection to fail")
 			}
 
@@ -212,11 +212,11 @@ func TestDataQuotaMonitorIsNoOp(t *testing.T) {
 		t.Fatal("monitor mode should not be enabled")
 	}
 
-	if err := quota.apply(20005, 1<<20, 5); err != nil {
+	if err := quota.apply(20_005, 1<<20, 5); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := quota.clear(20005); err != nil {
+	if err := quota.clear(20_005); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,7 +237,7 @@ func TestDataQuotaSetquotaFailureIsNotIgnored(t *testing.T) {
 	}
 	quota := newDataQuota(dataQuotaSetquota, "/srv/wt", t.TempDir(), "setquota", "findmnt", runner.run)
 
-	if err := quota.apply(20004, 16<<20, 10); err == nil || !strings.Contains(err.Error(), "quotafile not found") {
+	if err := quota.apply(20_004, 16<<20, 10); err == nil || !strings.Contains(err.Error(), "quotafile not found") {
 		t.Fatalf("error = %v, want the command failure", err)
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
+	"modernc.org/sqlite/lib"
 )
 
 // sqliteBackup is the slice of modernc.org/sqlite's connection API used by the online backup calls.
@@ -54,13 +54,34 @@ func configureStorageConn(_ context.Context, conn *sql.Conn) error {
 	for _, limit := range []struct {
 		id, value int
 	}{
-		{sqlite3.SQLITE_LIMIT_ATTACHED, 0},
-		{sqlite3.SQLITE_LIMIT_SQL_LENGTH, maxStorageSQL},
-		{sqlite3.SQLITE_LIMIT_LENGTH, maxStorageValue},
-		{sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, maxStorageParams},
-		{sqlite3.SQLITE_LIMIT_COLUMN, maxStorageColumns},
-		{sqlite3.SQLITE_LIMIT_EXPR_DEPTH, 100},
-		{sqlite3.SQLITE_LIMIT_COMPOUND_SELECT, 20},
+		{
+			id: sqlite3.SQLITE_LIMIT_ATTACHED,
+			value: 0,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_SQL_LENGTH,
+			value: maxStorageSQL,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_LENGTH,
+			value: maxStorageValue,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER,
+			value: maxStorageParams,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_COLUMN,
+			value: maxStorageColumns,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_EXPR_DEPTH,
+			value: 100,
+		},
+		{
+			id: sqlite3.SQLITE_LIMIT_COMPOUND_SELECT,
+			value: 20,
+		},
 	} {
 		if _, err := sqlite.Limit(conn, limit.id, limit.value); err != nil {
 			return err

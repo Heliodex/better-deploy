@@ -144,7 +144,7 @@ func (s *supervisor) cachedArtifact(key artifactKey) (string, time.Time, bool) {
 }
 
 // keepExistingArtifact handles a failed compile when the bundle already has a usable main.cwasm.
-func (s *supervisor) keepExistingArtifact(dir, cwasm string, recorded artifactInfo, recordErr error, current artifactInfo, requireEpoch bool, compileErr error) (bool, error) {
+func (*supervisor) keepExistingArtifact(dir, cwasm string, recorded artifactInfo, recordErr error, current artifactInfo, requireEpoch bool, compileErr error) (bool, error) {
 	if _, statErr := os.Stat(cwasm); statErr != nil {
 		return false, fmt.Errorf("compile main.wasm: %w", compileErr)
 	}
@@ -449,7 +449,7 @@ func writeArtifact(dir string, info artifactInfo) error {
 
 // correctArtifactEpoch records the epoch instrumentation a retained cwasm actually needs after wasmtime rejected the opposite setting.
 // Bundles from an older deploy can lack artefact.json or carry a stale epoch flag, and a runtime-only image cannot rebuild them.
-func (s *supervisor) correctArtifactEpoch(a *app, epoch bool) {
+func (*supervisor) correctArtifactEpoch(a *app, epoch bool) {
 	a.mu.Lock()
 
 	a.wasmEpoch = epoch

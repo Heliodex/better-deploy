@@ -88,7 +88,7 @@ const (
 	jobMaxAttempts = 20
 	jobMaxBodyBytes = 64 << 10
 	jobMaxConcurrency = 16
-	jobMaxJobs = 1000
+	jobMaxJobs = 1_000
 	jobMaxKeyBytes = 128
 	jobPollInterval = 250 * time.Millisecond
 	jobStatusCanceled = "canceled"

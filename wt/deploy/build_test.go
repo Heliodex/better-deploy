@@ -397,8 +397,8 @@ func TestPrepareBuildsSplitsPhases(t *testing.T) {
 
 	m := manifest{
 		Name: testAppName,
-		BuildComponent: "printf 'component\\n' >> build.log; printf wasm > main.wasm",
-		BuildStatic: "printf 'static\\n' >> build.log; mkdir -p static; printf html > static/index.html",
+		BuildComponent: `printf 'component\n' >> build.log; printf wasm > main.wasm`,
+		BuildStatic: `printf 'static\n' >> build.log; mkdir -p static; printf html > static/index.html`,
 	}
 	cfg := &deployConfig{
 		dir: dir,

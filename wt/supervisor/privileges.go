@@ -16,8 +16,8 @@ func dropPrivileges() {
 		return
 	}
 
-	uid := int(envInt64("WT_RUN_UID", 10001))
-	gid := int(envInt64("WT_RUN_GID", 10001))
+	uid := int(envInt64("WT_RUN_UID", 10_001))
+	gid := int(envInt64("WT_RUN_GID", 10_001))
 	appsDir := env("WT_APPS_DIR", "./apps")
 	stateDir := env("WT_STATE_DIR", "./state")
 

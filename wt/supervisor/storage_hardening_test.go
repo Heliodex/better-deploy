@@ -62,9 +62,18 @@ func TestStorageDatabaseFilesArePrivate(t *testing.T) {
 		path string
 		want os.FileMode
 	}{
-		{root, 0o700},
-		{filepath.Join(root, "demo"), 0o700},
-		{storage.databasePath("demo"), 0o600},
+		{
+			path: root,
+			want: 0o700,
+		},
+		{
+			path: filepath.Join(root, "demo"),
+			want: 0o700,
+		},
+		{
+			path: storage.databasePath("demo"),
+			want: 0o600,
+		},
 	} {
 		info, err := os.Stat(tc.path)
 		if err != nil {
@@ -163,7 +172,7 @@ func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {
 			t.Errorf("write connection %d temp_store = %d, want 1 (FILE)", i+1, got)
 		}
 
-		if got := storageConnPragma(t, conn, "pragma cache_size"); got != -2048 {
+		if got := storageConnPragma(t, conn, "pragma cache_size"); got != -2_048 {
 			t.Errorf("write connection %d cache_size = %d, want -2048", i+1, got)
 		}
 
@@ -175,7 +184,7 @@ func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {
 			t.Errorf("write connection %d foreign_keys = %d, want 1", i+1, got)
 		}
 
-		if got := storageConnPragma(t, conn, "pragma busy_timeout"); got != 5000 {
+		if got := storageConnPragma(t, conn, "pragma busy_timeout"); got != 5_000 {
 			t.Errorf("write connection %d busy_timeout = %d, want 5000", i+1, got)
 		}
 
@@ -240,7 +249,7 @@ func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {
 		t.Errorf("read temp_store = %d, want 1 (FILE)", got)
 	}
 
-	if got := storageConnPragma(t, read, "pragma cache_size"); got != -2048 {
+	if got := storageConnPragma(t, read, "pragma cache_size"); got != -2_048 {
 		t.Errorf("read cache_size = %d, want -2048", got)
 	}
 
@@ -252,7 +261,7 @@ func TestStoragePoolsApplyPragmasPerConnection(t *testing.T) {
 		t.Errorf("read foreign_keys = %d, want 1", got)
 	}
 
-	if got := storageConnPragma(t, read, "pragma busy_timeout"); got != 5000 {
+	if got := storageConnPragma(t, read, "pragma busy_timeout"); got != 5_000 {
 		t.Errorf("read busy_timeout = %d, want 5000", got)
 	}
 

@@ -38,18 +38,18 @@ func deployEnvFlag(flags *flag.FlagSet) *envAssignments {
 }
 
 // Set keeps one KEY=VALUE assignment. An empty value clears the key; an empty key is rejected.
-func (e *envAssignments) Set(value string) error {
+func (a *envAssignments) Set(value string) error {
 	if key, _, ok := strings.Cut(value, "="); !ok || strings.TrimSpace(key) == "" {
 		return fmt.Errorf("invalid --env %q: want KEY=VALUE", value)
 	}
 
-	*e = append(*e, value)
+	*a = append(*a, value)
 
 	return nil
 }
 
-func (e *envAssignments) String() string {
-	return strings.Join(*e, ", ")
+func (a *envAssignments) String() string {
+	return strings.Join(*a, ", ")
 }
 
 // parseDeployEnv folds assignments into a map. Later entries win, so `--env A=1 --env A=2` sends 2.

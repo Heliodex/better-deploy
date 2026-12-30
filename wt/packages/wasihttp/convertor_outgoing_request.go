@@ -9,8 +9,9 @@ import (
 	"net/http"
 	"time"
 
-	wasi "github.com/heliodex/better-deploy/wt/packages/v2/binding/imports/wasi_http_0_3_0_types"
 	wit "go.bytecodealliance.org/pkg/wit/types"
+
+	wasi "github.com/heliodex/better-deploy/wt/packages/v2/binding/imports/wasi_http_0_3_0_types"
 )
 
 // outgoingRequestOptions turns the request context deadline into wasi:http transport timeouts. The caller keeps the context as the cancellation signal.
@@ -84,7 +85,7 @@ func newOutgoingHTTPRequest(req *http.Request) (*wasi.Request, error) {
 			defer tx.Drop()
 			defer req.Body.Close()
 
-			buffer := make([]uint8, 16*1024)
+			buffer := make([]uint8, 16*1_024)
 
 			for !tx.ReaderDropped() {
 				if ctx.Err() != nil {

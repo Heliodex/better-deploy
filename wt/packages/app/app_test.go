@@ -41,7 +41,7 @@ func TestCallerRejectsStaleAndMissingSignatures(t *testing.T) {
 func TestCallerRejectsUnknownSignature(t *testing.T) {
 	t.Setenv("WT_APP_TOKEN", "key")
 
-	body := []byte(`legacy`)
+	body := []byte("legacy")
 	timestamp := time.Now().UTC().Format(time.RFC3339Nano)
 	request := httptest.NewRequest(http.MethodPost, "http://target.localhost/v1/items", bytes.NewReader(body))
 

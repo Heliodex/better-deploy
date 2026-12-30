@@ -44,9 +44,9 @@ const (
 )
 
 // probeTimeout returns an explicit --timeout, or a shorter default than API calls use, because an unrouted host often hangs.
-func (cfg clientOptions) probeTimeout() time.Duration {
-	if cfg.timeoutSet {
-		return cfg.timeout
+func (o clientOptions) probeTimeout() time.Duration {
+	if o.timeoutSet {
+		return o.timeout
 	}
 
 	return defaultProbeTimeout

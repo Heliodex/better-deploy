@@ -21,7 +21,7 @@ func assertOverview(t *testing.T, out string, fragments ...string) {
 func TestPrintOverviewHandlesBrokenAppJSON(t *testing.T) {
 	dir := t.TempDir()
 
-	if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte(`{`), privateFileMode); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "app.json"), []byte("{"), privateFileMode); err != nil {
 		t.Fatal(err)
 	}
 

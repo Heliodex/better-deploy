@@ -36,12 +36,12 @@ func TestMultiStatementWritesAreAtomic(t *testing.T) {
 
 	s := newTestStorage(t)
 
-	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text unique)`}); status != http.StatusOK {
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": "create table items (value text unique)"}); status != http.StatusOK {
 		t.Fatalf("create: %d %s", status, body)
 	}
 
 	for _, path := range []string{"/v1/exec", "/v1/write"} {
-		if status, body := storagePost(t, s, "demo", path, map[string]any{"sql": `insert into items values ('one'); insert into items values ('one')`}); status != http.StatusConflict {
+		if status, body := storagePost(t, s, "demo", path, map[string]any{"sql": "insert into items values ('one'); insert into items values ('one')"}); status != http.StatusConflict {
 			t.Fatalf("%s: %d %s", path, status, body)
 		}
 
@@ -61,7 +61,7 @@ func TestSessionBoundsRecordedWrites(t *testing.T) {
 
 	s := newTestStorage(t)
 
-	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": "create table items (value text)"}); status != http.StatusOK {
 		t.Fatalf("create: %d %s", status, body)
 	}
 
@@ -86,15 +86,15 @@ func TestSessionBoundsRecordedWrites(t *testing.T) {
 	large, medium := strings.Repeat("x", 900<<10), strings.Repeat("y", 100<<10)
 
 	for range 5 {
-		run(`delete from items where value = ?`, large)
+		run("delete from items where value = ?", large)
 	}
 
 	for range 40 {
-		run(`delete from items where value = ?`, medium)
+		run("delete from items where value = ?", medium)
 	}
 
-	run(`insert into items values ('one')`)
-	run(`insert into items values ('two')`)
+	run("insert into items values ('one')")
+	run("insert into items values ('two')")
 
 	var size int
 
@@ -130,7 +130,7 @@ func TestTransactionLogsReturningWrites(t *testing.T) {
 	s := newTestStorage(t)
 	s.bus = newEventBus()
 
-	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": `create table items (value text)`}); status != http.StatusOK {
+	if status, body := storagePost(t, s, "demo", "/v1/exec", map[string]any{"sql": "create table items (value text)"}); status != http.StatusOK {
 		t.Fatalf("create: %d %s", status, body)
 	}
 
@@ -138,9 +138,9 @@ func TestTransactionLogsReturningWrites(t *testing.T) {
 
 	if status, body := storagePost(t, s, "demo", "/v1/transaction", map[string]any{
 		"statements": []any{
-			map[string]any{"query": true, "sql": `select count(*) from items`},
-			map[string]any{"query": true, "sql": `insert into items values ('one'), ('two') returning value`},
-			map[string]any{"query": true, "sql": `select value from items`},
+			map[string]any{"query": true, "sql": "select count(*) from items"},
+			map[string]any{"query": true, "sql": "insert into items values ('one'), ('two') returning value"},
+			map[string]any{"query": true, "sql": "select value from items"},
 		},
 	}); status != http.StatusOK {
 		t.Fatalf("transaction: %d %s", status, body)
@@ -166,7 +166,7 @@ func TestTransactionSharesResponseBudget(t *testing.T) {
 	s := newTestStorage(t)
 	statement := map[string]any{
 		"query": true,
-		"sql": `with recursive n(i) as (select 1 union all select i + 1 from n where i < 7) select hex(zeroblob(500000)) from n`,
+		"sql": "with recursive n(i) as (select 1 union all select i + 1 from n where i < 7) select hex(zeroblob(500000)) from n",
 	}
 	status, body := storagePost(t, s, "demo", "/v1/transaction", map[string]any{"statements": []any{statement, statement, statement}})
 

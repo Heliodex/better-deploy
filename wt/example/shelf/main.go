@@ -14,7 +14,7 @@ import (
 
 	"github.com/heliodex/better-deploy/wt/packages/v2/app"
 	"github.com/heliodex/better-deploy/wt/packages/v2/storage"
-	wasihttp "github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
+	"github.com/heliodex/better-deploy/wt/packages/v2/wasihttp"
 )
 
 type (
@@ -86,7 +86,7 @@ const (
 	maxDescription = 600
 	maxTags = 8
 	maxTitle = 200
-	maxURL = 2000
+	maxURL = 2_000
 	pageSize = 12
 )
 
@@ -116,13 +116,13 @@ func handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err := store.Batch(r.Context(), storage.Statement{
-		SQL: `delete from tags where link_id = ?`,
+		SQL: "delete from tags where link_id = ?",
 		Args: []any{id},
 	}, storage.Statement{
-		SQL: `delete from clicks where link_id = ?`,
+		SQL: "delete from clicks where link_id = ?",
 		Args: []any{id},
 	}, storage.Statement{
-		SQL: `delete from links where id = ?`,
+		SQL: "delete from links where id = ?",
 		Args: []any{id},
 	})
 	if err != nil {
@@ -142,7 +142,7 @@ func handleGo(w http.ResponseWriter, r *http.Request) {
 
 	var target string
 
-	err := store.QueryRow(r.Context(), `select url from links where id = ?`, id).Scan(&target)
+	err := store.QueryRow(r.Context(), "select url from links where id = ?", id).Scan(&target)
 	if errors.Is(err, storage.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -153,7 +153,7 @@ func handleGo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, err := store.Exec(r.Context(), `insert into clicks (id, link_id, clicked_at) values (?, ?, ?)`, app.NewID(), id, time.Now().UTC().Format(app.TimestampFormat)); err != nil {
+	if _, err := store.Exec(r.Context(), "insert into clicks (id, link_id, clicked_at) values (?, ?, ?)", app.NewID(), id, time.Now().UTC().Format(app.TimestampFormat)); err != nil {
 		http.Error(w, "record click: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -162,7 +162,7 @@ func handleGo(w http.ResponseWriter, r *http.Request) {
 }
 
 func loadClicks(ctx context.Context, id string) ([]click, error) {
-	rows, err := store.Query(ctx, `select clicked_at from clicks where link_id = ? order by clicked_at desc limit 30`, id)
+	rows, err := store.Query(ctx, "select clicked_at from clicks where link_id = ? order by clicked_at desc limit 30", id)
 	if err != nil {
 		return nil, err
 	}
@@ -282,44 +282,44 @@ func seed(ctx context.Context) error {
 			clicks int
 		}{
 			{
-				"wasmtime",
-				"https://wasmtime.dev",
-				"Wasmtime",
-				"Fast, secure, and configurable WebAssembly runtime.",
-				[]string{"wasm", "runtime"},
-				6,
+				id: "wasmtime",
+				url: "https://wasmtime.dev",
+				title: "Wasmtime",
+				description: "Fast, secure, and configurable WebAssembly runtime.",
+				tags: []string{"wasm", "runtime"},
+				clicks: 6,
 			},
 			{
-				"wasi",
-				"https://wasi.dev",
-				"WASI",
-				"The WebAssembly System Interface.",
-				[]string{"wasm", "wasi"},
-				4,
+				id: "wasi",
+				url: "https://wasi.dev",
+				title: "WASI",
+				description: "The WebAssembly System Interface.",
+				tags: []string{"wasm", "wasi"},
+				clicks: 4,
 			},
 			{
-				"go",
-				"https://go.dev",
-				"The Go Programming Language",
-				"Build fast, reliable, and efficient software.",
-				[]string{"go", "language"},
-				5,
+				id: "go",
+				url: "https://go.dev",
+				title: "The Go Programming Language",
+				description: "Build fast, reliable, and efficient software.",
+				tags: []string{"go", "language"},
+				clicks: 5,
 			},
 			{
-				"components",
-				"https://component-model.bytecodealliance.org",
-				"Component Model",
-				"WebAssembly components, explained.",
-				[]string{"wasm", "components"},
-				3,
+				id: "components",
+				url: "https://component-model.bytecodealliance.org",
+				title: "Component Model",
+				description: "WebAssembly components, explained.",
+				tags: []string{"wasm", "components"},
+				clicks: 3,
 			},
 			{
-				"sqlite",
-				"https://sqlite.org",
-				"SQLite",
-				"Small, fast, self-contained SQL database.",
-				[]string{"sqlite", "database"},
-				2,
+				id: "sqlite",
+				url: "https://sqlite.org",
+				title: "SQLite",
+				description: "Small, fast, self-contained SQL database.",
+				tags: []string{"sqlite", "database"},
+				clicks: 2,
 			},
 		}
 		statements := make([]storage.Statement, 0, 64)
@@ -327,13 +327,13 @@ func seed(ctx context.Context) error {
 		for i, seed := range seeds {
 			createdAt := now.Add(-time.Duration(i*2) * 24 * time.Hour).Format(app.TimestampFormat)
 			statements = append(statements, storage.Statement{
-				SQL: `insert or ignore into links (id, url, title, description, created_at) values (?, ?, ?, ?, ?)`,
+				SQL: "insert or ignore into links (id, url, title, description, created_at) values (?, ?, ?, ?, ?)",
 				Args: []any{seed.id, seed.url, seed.title, seed.description, createdAt},
 			})
 
 			for _, tag := range seed.tags {
 				statements = append(statements, storage.Statement{
-					SQL: `insert or ignore into tags (link_id, tag) values (?, ?)`,
+					SQL: "insert or ignore into tags (link_id, tag) values (?, ?)",
 					Args: []any{seed.id, tag},
 				})
 			}
@@ -341,7 +341,7 @@ func seed(ctx context.Context) error {
 			for n := range seed.clicks {
 				clickedAt := now.Add(-time.Duration((n/2*3+i)%14) * 24 * time.Hour).Add(time.Duration(n) * time.Hour).Format(app.TimestampFormat)
 				statements = append(statements, storage.Statement{
-					SQL: `insert or ignore into clicks (id, link_id, clicked_at) values (?, ?, ?)`,
+					SQL: "insert or ignore into clicks (id, link_id, clicked_at) values (?, ?, ?)",
 					Args: []any{fmt.Sprintf("seed-%s-%d", seed.id, n), seed.id, clickedAt},
 				})
 			}
@@ -375,11 +375,11 @@ func migrate(ctx context.Context) error {
 			clicked_at text not null
 		)`,
 	}, storage.Statement{
-		SQL: `create index if not exists tags_tag_idx on tags(tag)`,
+		SQL: "create index if not exists tags_tag_idx on tags(tag)",
 	}, storage.Statement{
-		SQL: `create index if not exists clicks_link_idx on clicks(link_id, clicked_at)`,
+		SQL: "create index if not exists clicks_link_idx on clicks(link_id, clicked_at)",
 	}, storage.Statement{
-		SQL: `create index if not exists links_created_idx on links(created_at)`,
+		SQL: "create index if not exists links_created_idx on links(created_at)",
 	}); err != nil {
 		return err
 	}
@@ -423,7 +423,7 @@ func scanLink(scanner rowScanner) (link, error) {
 }
 
 func loadLink(ctx context.Context, id string) (link, error) {
-	return scanLink(store.QueryRow(ctx, `select `+linkColumns+` from links l where l.id = ?`, id))
+	return scanLink(store.QueryRow(ctx, "select "+linkColumns+" from links l where l.id = ?", id))
 }
 
 func tagPageURL(q, tag string) string {
@@ -472,7 +472,7 @@ func handleDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func loadTags(ctx context.Context, q string) ([]tagCount, error) {
-	rows, err := store.Query(ctx, `select tag, count(*) as count from tags group by tag order by count desc, tag asc limit 50`)
+	rows, err := store.Query(ctx, "select tag, count(*) as count from tags group by tag order by count desc, tag asc limit 50")
 	if err != nil {
 		return nil, err
 	}
@@ -500,7 +500,7 @@ func loadIndex(ctx context.Context, q, tag string, page int) (indexData, error) 
 
 	var total int64
 
-	if err := store.QueryRow(ctx, `select count(*) from links l `+linkFilter, args...).Scan(&total); err != nil {
+	if err := store.QueryRow(ctx, "select count(*) from links l "+linkFilter, args...).Scan(&total); err != nil {
 		return indexData{}, err
 	}
 
@@ -517,7 +517,7 @@ func loadIndex(ctx context.Context, q, tag string, page int) (indexData, error) 
 	offset := (page - 1) * pageSize
 	listArgs := slices.Concat(args, []any{pageSize, offset})
 
-	rows, err := store.Query(ctx, `select `+linkColumns+` from links l `+linkFilter+`
+	rows, err := store.Query(ctx, "select "+linkColumns+" from links l "+linkFilter+`
 		order by l.created_at desc, l.id desc
 		limit ? offset ?`, listArgs...)
 	if err != nil {
@@ -711,13 +711,13 @@ func handleCreate(w http.ResponseWriter, r *http.Request) {
 	id := app.NewID()
 	statements := make([]storage.Statement, 0, 1+len(input.Tags))
 	statements = append(statements, storage.Statement{
-		SQL: `insert into links (id, url, title, description, created_at) values (?, ?, ?, ?, ?)`,
+		SQL: "insert into links (id, url, title, description, created_at) values (?, ?, ?, ?, ?)",
 		Args: []any{id, input.URL, input.Title, input.Description, time.Now().UTC().Format(app.TimestampFormat)},
 	})
 
 	for _, tag := range input.Tags {
 		statements = append(statements, storage.Statement{
-			SQL: `insert into tags (link_id, tag) values (?, ?)`,
+			SQL: "insert into tags (link_id, tag) values (?, ?)",
 			Args: []any{id, tag},
 		})
 	}

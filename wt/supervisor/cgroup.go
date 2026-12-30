@@ -26,7 +26,7 @@ type (
 )
 
 const (
-	cgroupCPUPeriod = 100000
+	cgroupCPUPeriod = 100_000
 	cgroupRemoveTimeout = time.Second
 	// requiredControllers are the limits the untrusted mode relies on. Missing ones fail the launch.
 	requiredControllers = "cpu memory pids io"
@@ -119,7 +119,7 @@ func (m *cgroupManager) removeEmpty() {
 
 // cpuMax renders cpu.max for a millicore quota over a 100 ms period (1000 millicores means one core).
 func cpuMax(millicores int) string {
-	quota := max(int64(millicores)*cgroupCPUPeriod/1000, 1000)
+	quota := max(int64(millicores)*cgroupCPUPeriod/1_000, 1_000)
 
 	return fmt.Sprintf("%d %d", quota, cgroupCPUPeriod)
 }
@@ -270,11 +270,26 @@ func (m *cgroupManager) create(name string, cfg appConfig) (string, error) {
 	files := []struct {
 		name, value string
 	}{
-		{"cpu.max", cpuMax(cpu)},
-		{"memory.max", memoryMax(cfg.MemoryMB)},
-		{"memory.swap.max", "0"},
-		{"pids.max", strconv.Itoa(pids)},
-		{"io.weight", fmt.Sprintf("default %d", ioWeight)},
+		{
+			name: "cpu.max",
+			value: cpuMax(cpu),
+		},
+		{
+			name: "memory.max",
+			value: memoryMax(cfg.MemoryMB),
+		},
+		{
+			name: "memory.swap.max",
+			value: "0",
+		},
+		{
+			name: "pids.max",
+			value: strconv.Itoa(pids),
+		},
+		{
+			name: "io.weight",
+			value: fmt.Sprintf("default %d", ioWeight),
+		},
 	}
 
 	for _, file := range files {

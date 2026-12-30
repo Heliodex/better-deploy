@@ -294,7 +294,7 @@ func (s *supervisor) buildNamespacePlan(a *app, root string, clearGroups bool) (
 
 // namespaceIDs picks the host uid mapped to container uid 0.
 // Untrusted apps use their allocated uid; trusted apps may use namespaces only when the supervisor is not root, because there is no per-app uid to map to otherwise.
-func (s *supervisor) namespaceIDs(iso *isolationPlan) (int, int, bool, error) {
+func (*supervisor) namespaceIDs(iso *isolationPlan) (int, int, bool, error) {
 	if iso != nil && iso.uid > 0 {
 		if os.Geteuid() != 0 {
 			return 0, 0, false, errors.New("untrusted app namespaces need root")

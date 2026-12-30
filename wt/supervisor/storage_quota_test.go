@@ -30,7 +30,7 @@ func TestStoragePerAppQuotaReopensWhenRaised(t *testing.T) {
 
 		return storageSQL(t, s, token, "/v1/exec", body)
 	}
-	resp := exec(`create table blobs (id integer primary key, body text not null)`, nil)
+	resp := exec("create table blobs (id integer primary key, body text not null)", nil)
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("create table: %d %s", resp.StatusCode, readBody(t, resp))
@@ -43,7 +43,7 @@ func TestStoragePerAppQuotaReopensWhenRaised(t *testing.T) {
 	var failed *http.Response
 
 	for range 64 {
-		resp := exec(`insert into blobs (body) values (?)`, []any{chunk})
+		resp := exec("insert into blobs (body) values (?)", []any{chunk})
 		if resp.StatusCode != http.StatusOK {
 			failed = resp
 			break
@@ -78,7 +78,7 @@ func TestStoragePerAppQuotaReopensWhenRaised(t *testing.T) {
 
 	s.setQuota("quota", 0)
 
-	resp = exec(`insert into blobs (body) values (?)`, []any{"after raising the quota"})
+	resp = exec("insert into blobs (body) values (?)", []any{"after raising the quota"})
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("write after raising quota: %d %s", resp.StatusCode, readBody(t, resp))

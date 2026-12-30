@@ -21,7 +21,7 @@ func TestCookieLifecycle(t *testing.T) {
 	}
 
 	cookie := cookies[0]
-	if cookie.Name != "passport_session" || cookie.Value != "token" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 3600 {
+	if cookie.Name != "passport_session" || cookie.Value != "token" || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 3_600 {
 		t.Errorf("cookie = %+v", cookie)
 	}
 

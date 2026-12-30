@@ -73,7 +73,7 @@ func bindConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB *int64) {
 	bindString("WT_SETQUOTA", "setquota", "setquota binary for per-uid filesystem quotas", &cfg.setquota, "setquota")
 	bindString("WT_FINDMNT", "findmnt", "findmnt binary used to resolve the quota filesystem", &cfg.findmnt, "findmnt")
 	bindString("WT_DATA_QUOTA_FS", "data-quota-fs", "filesystem or mount point for per-uid quotas (default: resolve WT_STATE_DIR with findmnt)", &cfg.dataQuotaFS, "")
-	bindInt("WT_APP_UID_BASE", "app-uid-base", "first allocated uid/gid for apps in untrusted mode", &cfg.appUIDBase, 20000)
+	bindInt("WT_APP_UID_BASE", "app-uid-base", "first allocated uid/gid for apps in untrusted mode", &cfg.appUIDBase, 20_000)
 	bindBool("WT_IPV6_EGRESS", "ipv6-egress", "reject IPv6 egress from untrusted app uids", &cfg.ipv6Egress, true)
 	bindBool("WT_APP_NAMESPACES", "app-namespaces", "run apps in user, PID, mount, IPC and UTS namespaces (default on in untrusted mode)", &cfg.appNamespaces, untrusted)
 	bindBool("WT_APP_SECCOMP", "app-seccomp", "install the app seccomp filter (default on in untrusted mode)", &cfg.appSeccomp, untrusted)
@@ -227,7 +227,7 @@ func applyConfigFlags(cfg *config, diskBudgetMB, storageTempBudgetMB int64) {
 		log.Fatalf("%v", err)
 	}
 
-	if cfg.accessLogEvery < 1 || cfg.accessLogEvery > 10000 {
+	if cfg.accessLogEvery < 1 || cfg.accessLogEvery > 10_000 {
 		log.Fatalf("access-log-every must be between 1 and 10000")
 	}
 

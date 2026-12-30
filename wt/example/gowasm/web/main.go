@@ -60,7 +60,6 @@ func main() {
 	}))
 	button.Set("disabled", false)
 	setText(doc, "count", "Go runtime ready. Type a name.")
-
 	// Keep the program alive so the event callbacks stay registered.
 	select {}
 }

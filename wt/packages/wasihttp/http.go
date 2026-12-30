@@ -12,10 +12,11 @@ import (
 	"runtime/debug"
 	"strings"
 
+	wit "go.bytecodealliance.org/pkg/wit/types"
+
 	handler "github.com/heliodex/better-deploy/wt/packages/v2/binding/exports/export_wasi_http_0_3_0_handler"
 	_ "github.com/heliodex/better-deploy/wt/packages/v2/binding/exports/wit_exports" // Registers generated WIT exports.
 	wasi "github.com/heliodex/better-deploy/wt/packages/v2/binding/imports/wasi_http_0_3_0_types"
-	wit "go.bytecodealliance.org/pkg/wit/types"
 )
 
 var (
@@ -23,10 +24,8 @@ var (
 	defaultHandler = func(http.ResponseWriter, *http.Request) {
 		fmt.Fprintln(os.Stderr, "http handler undefined")
 	}
-
 	// handlerFn is the function called by the HTTP trigger.
 	handlerFn = defaultHandler
-
 	// handleErr is wit.Err instantiated for the handler result, so the call sites don't need explicit type arguments.
 	handleErr = wit.Err[*wasi.Response, wasi.ErrorCode]
 	wasiHandle = func(request *wasi.Request) wit.Result[*wasi.Response, wasi.ErrorCode] {
@@ -63,7 +62,6 @@ var (
 
 			// run the user's handler
 			handlerFn(httpRes, httpReq)
-
 			// If the user's handler never sent a response, send a default one here.
 			if err := httpRes.send(); err != nil {
 				httpRes.channel <- handleErr(wasi.MakeErrorCodeInternalError(wit.Some(fmt.Sprintf("failed to produce a response: %v\n", err))))
