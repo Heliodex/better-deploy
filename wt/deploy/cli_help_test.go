@@ -22,11 +22,11 @@ func TestHelpFlagVariants(t *testing.T) {
 }
 
 func TestHelpRejectsUnknownTopics(t *testing.T) {
-	if err := writeHelp(new(strings.Builder), []string{"nope"}); err == nil {
+	if err := writeHelp(&strings.Builder{}, []string{"nope"}); err == nil {
 		t.Error("unknown command was accepted")
 	}
 
-	if err := writeHelp(new(strings.Builder), []string{"jobs", "nope"}); err == nil {
+	if err := writeHelp(&strings.Builder{}, []string{"jobs", "nope"}); err == nil {
 		t.Error("unknown subcommand was accepted")
 	}
 }
